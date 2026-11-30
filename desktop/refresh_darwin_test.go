@@ -128,4 +128,11 @@ func TestActivateNativeWindowSafetyAndSelectors(t *testing.T) {
 	if !winOK {
 		t.Fatal("expected NSWindow to respond to makeKeyAndOrderFront:")
 	}
+	var hiddenActivated bool
+	runOnMainThread(func() {
+		hiddenActivated = probeActivateIfVisibleHiddenWindow()
+	})
+	if hiddenActivated {
+		t.Fatal("expected hidden window follow-up activation to return false")
+	}
 }

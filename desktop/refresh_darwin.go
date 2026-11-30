@@ -245,7 +245,6 @@ static int sumiInstallTrafficLightKeeper(NSWindow *window) {
 	}
 	SumiTrafficLightKeeper *existing = objc_getAssociatedObject(window, &sumiTrafficLightKeeperKey);
 	if (existing) {
-		[existing realign:nil];
 		return 1;
 	}
 	SumiTrafficLightKeeper *keeper = [[SumiTrafficLightKeeper alloc] initWithWindow:window];
@@ -293,13 +292,15 @@ static int sumiActivateWindow(void *nsWindowPtr) {
 		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
 		sumiInstallTrafficLightKeeper(window);
 		sumiActivateApp();
-		[window makeKeyAndOrderFront:nil];
+		if (![window isVisible] || ![window isKeyWindow]) {
+			[window makeKeyAndOrderFront:nil];
+		}
 		return 1;
 	}
 }
 
-// Re-asserts foreground focus only if the window is still visible, so a delayed follow-up
-// never resurrects a window that the user immediately hid or closed.
+// Re-asserts foreground focus only if the window is still visible and not yet active+key,
+// so a delayed follow-up never resurrects a closed window or redundantly steals focus.
 static int sumiActivateWindowIfVisible(void *nsWindowPtr) {
 	if (!nsWindowPtr || ![NSThread isMainThread]) {
 		return 0;
@@ -309,9 +310,26 @@ static int sumiActivateWindowIfVisible(void *nsWindowPtr) {
 		if (![window isVisible]) {
 			return 0;
 		}
+		if ([NSApp isActive] && [window isKeyWindow]) {
+			return 0;
+		}
 		sumiActivateApp();
 		[window makeKeyAndOrderFront:nil];
 		return 1;
+	}
+}
+
+static int sumiProbeActivateIfVisibleHiddenWindow(void) {
+	@autoreleasepool {
+		NSWindow *w = [[NSWindow alloc]
+			initWithContentRect:NSMakeRect(0, 0, 320, 200)
+			styleMask:NSWindowStyleMaskTitled
+			backing:NSBackingStoreBuffered
+			defer:NO];
+		[w orderOut:nil];
+		int res = sumiActivateWindowIfVisible((__bridge void *)w);
+		[w release];
+		return res;
 	}
 }
 
@@ -456,6 +474,10 @@ func probeActivationSelectors() (appResponds, winResponds bool) {
 	return appOK != 0, winOK != 0
 }
 
+func probeActivateIfVisibleHiddenWindow() bool {
+	return C.sumiProbeActivateIfVisibleHiddenWindow() != 0
+}
+
 func probeHighRefreshRateToggle() (before, after int, ok bool) {
 	var b, a, o C.int
 	C.sumiProbe60FPSCapToggle(&b, &a, &o)
@@ -541,22 +563,32 @@ func attachNativeWebViewConfig(app *application.App, window *application.Webview
 	return applyNow
 }
 
+var activateFollowUpGen atomic.Uint64
+
 func showAndActivateWindow(window *application.WebviewWindow, ensureConfigured func(), followUpDelay time.Duration) {
 	if window == nil {
 		return
 	}
+	gen := activateFollowUpGen.Add(1)
 	application.InvokeAsync(func() {
 		if ensureConfigured != nil {
 			ensureConfigured()
 		}
 		window.UnMinimise()
-		window.Show()
+		if !window.IsVisible() {
+			window.Show()
+		}
 		activateNativeWindow(window.NativeWindow())
-		window.Focus()
 	})
 	if followUpDelay > 0 {
 		time.AfterFunc(followUpDelay, func() {
+			if activateFollowUpGen.Load() != gen {
+				return
+			}
 			application.InvokeAsync(func() {
+				if activateFollowUpGen.Load() != gen {
+					return
+				}
 				activateNativeWindowIfVisible(window.NativeWindow())
 			})
 		})
