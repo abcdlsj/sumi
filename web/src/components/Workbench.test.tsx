@@ -208,6 +208,37 @@ describe("Workbench", () => {
     expect(within(titlebar!).getByText("Sumi Studio")).toBeTruthy();
   });
 
+  it("blends collapsed sidebar titlebar and shifts main header clear of traffic lights in desktop shell", async () => {
+    sessionStorage.setItem("sumi.shell", "desktop");
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { container } = render(
+        <QueryClientProvider client={qc}>
+          <Workbench spaceSlug="studio" onLogout={() => {}} />
+        </QueryClientProvider>,
+      );
+
+      const collapseBtn = await screen.findByRole("button", { name: "Collapse sidebar" });
+      fireEvent.click(collapseBtn);
+
+      await waitFor(() => {
+        const main = container.querySelector("main");
+        expect(main?.getAttribute("data-collapsed-main-offset")).toBe("true");
+      });
+      const titlebar = container.querySelector("[data-desktop-titlebar]") as HTMLElement | null;
+      expect(titlebar?.className).toContain("bg-panel");
+
+      const expandBtn = await screen.findByRole("button", { name: "Expand sidebar" });
+      fireEvent.click(expandBtn);
+      await waitFor(() => {
+        const main = container.querySelector("main");
+        expect(main?.getAttribute("data-collapsed-main-offset")).toBeNull();
+      });
+    } finally {
+      sessionStorage.removeItem("sumi.shell");
+    }
+  });
+
   it("patches agent.state_changed from SSE without refetching bootstrap", async () => {
     const bootSpy = vi.spyOn(api, "bootstrap");
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

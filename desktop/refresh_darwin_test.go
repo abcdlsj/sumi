@@ -87,22 +87,27 @@ func TestDisableNativeWebViewOverscroll(t *testing.T) {
 }
 
 func TestAlignTrafficLightsForCompactCorners(t *testing.T) {
-	var top, left, topGap float64
-	var aligned bool
+	var res trafficLightProbeResult
 	runOnMainThread(func() {
-		top, left, topGap, aligned = probeTrafficLightAlignment()
+		res = probeTrafficLightAlignment()
 	})
-	if !aligned {
-		t.Fatal("expected traffic lights alignment helper to succeed")
+	if !res.aligned {
+		t.Fatal("expected traffic lights alignment keeper to succeed")
 	}
-	if topGap < -0.5 || topGap > 0.5 {
-		t.Fatalf("expected titlebar container flush with window top (gap=0), got %.2f", topGap)
+	if res.containerTopGap < -0.5 || res.containerTopGap > 0.5 {
+		t.Fatalf("expected titlebar container flush with window top (gap=0), got %.2f", res.containerTopGap)
 	}
-	if top < 15.0 || top > 17.0 {
-		t.Fatalf("expected traffic lights top inset ~16pt, got %.2f", top)
+	if res.centerY < 25.0 || res.centerY > 27.0 {
+		t.Fatalf("expected traffic lights vertically centered on 52px header (~26pt), got %.2f", res.centerY)
 	}
-	if left < 15.0 || left > 17.0 {
-		t.Fatalf("expected traffic lights left inset ~16pt, got %.2f", left)
+	if res.left < 15.5 || res.left > 16.5 {
+		t.Fatalf("expected traffic lights left inset ~16pt, got %.2f", res.left)
+	}
+	if res.pitch < 19.0 || res.pitch > 25.0 {
+		t.Fatalf("expected native traffic light pitch (20-23pt), got %.2f", res.pitch)
+	}
+	if res.afterResizeCenterY < 25.0 || res.afterResizeCenterY > 27.0 {
+		t.Fatalf("expected keeper to preserve centerY ~26pt after resize, got %.2f", res.afterResizeCenterY)
 	}
 }
 

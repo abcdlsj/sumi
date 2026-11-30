@@ -121,12 +121,11 @@ static int sumiReadBoolSelector(id obj, NSString *selName) {
 }
 
 static const CGFloat sumiHeaderHeight = 52.0;
-static const CGFloat sumiTrafficLightTop = 16.0;
 static const CGFloat sumiTrafficLightLeft = 16.0;
 
-// Places the native traffic-light strip inside Sumi's 52px header without attaching
-// an NSToolbar (which inflates window corner radius on macOS 26).
-static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloat topInset, CGFloat leftInset) {
+// Places the native traffic-light strip vertically centered inside Sumi's 52px header
+// without attaching an NSToolbar (which inflates window corner radius on macOS 26).
+static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloat leftInset) {
 	if (!window) {
 		return 0;
 	}
@@ -165,6 +164,7 @@ static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloa
 	}
 
 	NSRect tbBounds = [titlebarView bounds];
+	CGFloat topInset = floor((headerHeight - closeFrame.size.height) / 2.0 + 0.5);
 	CGFloat targetY = round(tbBounds.size.height - topInset - closeFrame.size.height);
 	CGFloat pitch = [miniBtn frame].origin.x - closeFrame.origin.x;
 	if (pitch <= 0) {
@@ -202,6 +202,7 @@ static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloa
 			NSWindowDidBecomeKeyNotification,
 			NSWindowDidResignKeyNotification,
 			NSWindowDidExitFullScreenNotification,
+			NSWindowDidDeminiaturizeNotification,
 		];
 		for (NSNotificationName name in names) {
 			[nc addObserver:self selector:@selector(realign:) name:name object:window];
@@ -231,7 +232,7 @@ static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloa
 		return;
 	}
 	_applying = YES;
-	sumiAlignTrafficLights(win, sumiHeaderHeight, sumiTrafficLightTop, sumiTrafficLightLeft);
+	sumiAlignTrafficLights(win, sumiHeaderHeight, sumiTrafficLightLeft);
 	_applying = NO;
 }
 @end
@@ -321,7 +322,14 @@ static void sumiProbeActivationSelectors(int *appRespondsOut, int *winRespondsOu
 	*winRespondsOut = [[NSWindow class] instancesRespondToSelector:@selector(makeKeyAndOrderFront:)] ? 1 : 0;
 }
 
-static void sumiProbeTrafficLightAlignment(double *topFromWindowOut, double *leftOut, double *containerTopGapOut, int *alignedOut) {
+static void sumiProbeTrafficLightAlignment(
+	double *centerYOut,
+	double *leftOut,
+	double *containerTopGapOut,
+	double *pitchOut,
+	double *afterResizeCenterYOut,
+	int *alignedOut
+) {
 	@autoreleasepool {
 		NSWindow *w = [[NSWindow alloc]
 			initWithContentRect:NSMakeRect(0, 0, 800, 600)
@@ -331,16 +339,23 @@ static void sumiProbeTrafficLightAlignment(double *topFromWindowOut, double *lef
 		w.titlebarAppearsTransparent = YES;
 		w.titleVisibility = NSWindowTitleHidden;
 		[w layoutIfNeeded];
-		*alignedOut = sumiAlignTrafficLights(w, sumiHeaderHeight, sumiTrafficLightTop, sumiTrafficLightLeft);
+		*alignedOut = sumiInstallTrafficLightKeeper(w);
 		NSButton *closeBtn = [w standardWindowButton:NSWindowCloseButton];
+		NSButton *miniBtn = [w standardWindowButton:NSWindowMiniaturizeButton];
 		NSView *container = [[closeBtn superview] superview];
 		NSView *themeFrame = [container superview];
 		NSRect cFrame = [container frame];
 		NSRect tfBounds = [themeFrame bounds];
 		*containerTopGapOut = (double)(tfBounds.size.height - (cFrame.origin.y + cFrame.size.height));
 		NSRect btnInWin = [closeBtn convertRect:[closeBtn bounds] toView:nil];
-		*topFromWindowOut = (double)(w.frame.size.height - (btnInWin.origin.y + btnInWin.size.height));
+		*centerYOut = (double)(w.frame.size.height - (btnInWin.origin.y + btnInWin.size.height / 2.0));
 		*leftOut = (double)btnInWin.origin.x;
+		*pitchOut = (double)([miniBtn frame].origin.x - [closeBtn frame].origin.x);
+
+		[w setFrame:NSMakeRect(0, 0, 1024, 720) display:NO];
+		[w layoutIfNeeded];
+		NSRect afterWin = [closeBtn convertRect:[closeBtn bounds] toView:nil];
+		*afterResizeCenterYOut = (double)(w.frame.size.height - (afterWin.origin.y + afterWin.size.height / 2.0));
 		[w release];
 	}
 }
@@ -468,11 +483,27 @@ func probeWebViewOverscrollDisable() overscrollProbeResult {
 	}
 }
 
-func probeTrafficLightAlignment() (top, left, containerTopGap float64, aligned bool) {
-	var t, l, g C.double
+type trafficLightProbeResult struct {
+	centerY            float64
+	left               float64
+	containerTopGap    float64
+	pitch              float64
+	afterResizeCenterY float64
+	aligned            bool
+}
+
+func probeTrafficLightAlignment() trafficLightProbeResult {
+	var cy, l, g, p, rcy C.double
 	var ok C.int
-	C.sumiProbeTrafficLightAlignment(&t, &l, &g, &ok)
-	return float64(t), float64(l), float64(g), ok != 0
+	C.sumiProbeTrafficLightAlignment(&cy, &l, &g, &p, &rcy, &ok)
+	return trafficLightProbeResult{
+		centerY:            float64(cy),
+		left:               float64(l),
+		containerTopGap:    float64(g),
+		pitch:              float64(p),
+		afterResizeCenterY: float64(rcy),
+		aligned:            ok != 0,
+	}
 }
 
 // attachNativeWebViewConfig applies macOS WKWebView settings (120Hz ProMotion refresh and

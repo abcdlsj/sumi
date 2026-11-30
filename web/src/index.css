@@ -347,14 +347,16 @@ html.desktop {
   letter-spacing: -0.015em;
 }
 
-/* Desktop shell: 52px unified macOS toolbar aligns traffic lights with every pane header. */
-.titlebar-pad {
-  padding-top: var(--titlebar);
-}
+/* Desktop shell: 52px frameless macOS titlebar aligns traffic lights with every pane header. */
 html.desktop .titlebar-drag {
   --wails-draggable: drag;
   user-select: none;
   -webkit-user-select: none;
+}
+/* When sidebar collapses to the 56px rail in desktop mode, reserve the remaining 36px (56+36=92px)
+   in the main pane header so content never touches macOS 26 traffic lights (right edge ~76pt). */
+html.desktop [data-collapsed-main-offset="true"] header.titlebar-drag {
+  padding-left: 36px;
 }
 html.desktop .titlebar-drag button,
 html.desktop .titlebar-drag a,

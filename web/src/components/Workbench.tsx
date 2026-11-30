@@ -916,7 +916,7 @@ export function Workbench({
       style={{ gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detail ? panes.detail : 0}px` }}
     >
       {/* Navigation shell: in desktop mode a unified 52px header spans rail + sidebar so macOS traffic lights sit on one continuous surface. */}
-      <div className="relative flex flex-col min-w-0 min-h-0 border-r border-[var(--nav-edge)] bg-nav select-none">
+      <div className={`relative flex flex-col min-w-0 min-h-0 ${desktop && sidebarCollapsed ? "" : "border-r border-[var(--nav-edge)]"} bg-nav select-none`}>
         {!sidebarCollapsed && (
           <ResizeHandle
             label="Resize sidebar"
@@ -931,7 +931,7 @@ export function Workbench({
         {desktop && (
           <div
             data-desktop-titlebar
-            className={`h-[52px] ${sidebarCollapsed ? "pl-3 justify-center" : "pl-[92px] pr-3 gap-2"} border-b border-nav-line flex items-center shrink-0 titlebar-drag`}
+            className={`h-[52px] ${sidebarCollapsed ? "bg-panel border-b border-line" : "pl-[92px] pr-3 gap-2 border-b border-nav-line"} flex items-center shrink-0 titlebar-drag`}
           >
             {!sidebarCollapsed && (
               <>
@@ -941,7 +941,10 @@ export function Workbench({
             )}
           </div>
         )}
-        <div className="flex-1 min-h-0 grid" style={{ gridTemplateColumns: sidebarCollapsed ? "56px" : "56px minmax(0, 1fr)" }}>
+        <div
+          className={`flex-1 min-h-0 grid ${desktop && sidebarCollapsed ? "border-r border-[var(--nav-edge)]" : ""}`}
+          style={{ gridTemplateColumns: sidebarCollapsed ? "56px" : "56px minmax(0, 1fr)" }}
+        >
           {/* Rail */}
           <nav aria-label="Spaces" className={`bg-nav-rail flex flex-col items-center justify-between pb-3 ${sidebarCollapsed ? "" : "border-r border-nav-line"}`}>
             <div className="flex flex-col items-center gap-2 pt-3">
@@ -1359,7 +1362,10 @@ export function Workbench({
       </div>
 
       {/* Main */}
-      <main className="bg-panel flex flex-col min-w-0 min-h-0">
+      <main
+        data-collapsed-main-offset={desktop && sidebarCollapsed ? "true" : undefined}
+        className="bg-panel flex flex-col min-w-0 min-h-0"
+      >
         <div className="h-full min-h-0">
           <ErrorBoundary
             resetKey={mainView.kind === "conversation" ? `c:${mainView.convID}` : mainView.kind === "admin" ? `a:${mainView.tab}` : mainView.kind}

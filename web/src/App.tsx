@@ -6,6 +6,7 @@ import { WorkbenchSkeleton } from "./components/Skeletons";
 import { ErrorBoundary, ErrorState } from "./components/ui";
 import { Workbench } from "./components/Workbench";
 import { clearLastLocation, readLastSpace, writeLastSpace } from "./preferences";
+import { isDesktopShell } from "./shell";
 import { subscribeStartupHandoff } from "./updateHandoff";
 
 type Setup = { slug: string; step: "computer" | "agent" } | null;
@@ -51,7 +52,8 @@ export function App() {
   const isUnauth = meQ.error instanceof ApiError && meQ.error.status === 401;
   if (meQ.isError && !isUnauth) {
     return (
-      <div className="h-full bg-bg flex items-center justify-center">
+      <div className="relative h-full bg-bg flex items-center justify-center">
+        {isDesktopShell() && <div aria-hidden className="fixed inset-x-0 top-0 h-[52px] z-20 titlebar-drag" />}
         <ErrorState
           title="Couldn't reach Sumi server"
           message={meQ.error instanceof Error ? meQ.error.message : "Check that the server is running and try again."}
