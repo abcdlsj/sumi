@@ -274,8 +274,16 @@ static int sumiConfigureNativeWindowWebView(void *nsWindowPtr, int *refreshUnloc
 	}
 }
 
-// Forces macOS to activate Sumi even when a non-activating launcher (Raycast / Spotlight)
-// is dismissing its panel and returning focus to the previously active application.
+static void sumiActivateApp(void) {
+	if ([NSApp respondsToSelector:@selector(activate)]) {
+		[NSApp activate];
+	} else {
+		[NSApp activateIgnoringOtherApps:YES];
+	}
+}
+
+// Activates Sumi using macOS 14+ Cooperative Activation (with legacy fallback) so launcher
+// yields (Beck / Raycast / Spotlight) and Dock reopen bring the window cleanly to front.
 static int sumiActivateWindow(void *nsWindowPtr) {
 	if (!nsWindowPtr || ![NSThread isMainThread]) {
 		return 0;
@@ -283,7 +291,7 @@ static int sumiActivateWindow(void *nsWindowPtr) {
 	@autoreleasepool {
 		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
 		sumiInstallTrafficLightKeeper(window);
-		[NSApp activateIgnoringOtherApps:YES];
+		sumiActivateApp();
 		[window makeKeyAndOrderFront:nil];
 		return 1;
 	}
@@ -300,14 +308,16 @@ static int sumiActivateWindowIfVisible(void *nsWindowPtr) {
 		if (![window isVisible]) {
 			return 0;
 		}
-		[NSApp activateIgnoringOtherApps:YES];
+		sumiActivateApp();
 		[window makeKeyAndOrderFront:nil];
 		return 1;
 	}
 }
 
 static void sumiProbeActivationSelectors(int *appRespondsOut, int *winRespondsOut) {
-	*appRespondsOut = [[NSApplication class] instancesRespondToSelector:@selector(activateIgnoringOtherApps:)] ? 1 : 0;
+	BOOL hasActivate = [[NSApplication class] instancesRespondToSelector:@selector(activate)] ||
+		[[NSApplication class] instancesRespondToSelector:@selector(activateIgnoringOtherApps:)];
+	*appRespondsOut = hasActivate ? 1 : 0;
 	*winRespondsOut = [[NSWindow class] instancesRespondToSelector:@selector(makeKeyAndOrderFront:)] ? 1 : 0;
 }
 
