@@ -146,10 +146,10 @@ function AgentStatusLine({
     const singleActivity = busyHere.length === 1 ? activityLabel(busyHere[0].agent?.activity) : null;
     const label =
       names.length === 1
-        ? `${names[0]} is working on a reply…`
+        ? `${names[0]} is working`
         : names.length === 2
-          ? `${names[0]} and ${names[1]} are working here`
-          : `${names[0]}, ${names[1]} and ${names.length - 2} ${names.length - 2 === 1 ? "other" : "others"} are working here`;
+          ? `${names[0]} and ${names[1]} are working`
+          : `${names[0]}, ${names[1]} and ${names.length - 2} ${names.length - 2 === 1 ? "other" : "others"} are working`;
     statusContent = (
       <>
         <StatusDot state="working" ring="var(--panel)" size={7} />
@@ -162,20 +162,12 @@ function AgentStatusLine({
         >
           {busyHere.length === 1 ? (
             <>
-              <span className="font-semibold">{names[0]}</span> is working on a reply…
+              <span className="font-medium">{names[0]}</span> is working
             </>
           ) : (
             <span className="font-medium">{label}</span>
           )}
         </button>
-        {singleActivity && (
-          <span
-            title={singleActivity}
-            className={`font-mono text-caption truncate ${busyHere[0].agent?.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
-          >
-            · {singleActivity}
-          </span>
-        )}
         {canGovern && busyHere.length === 1 && (
           <button
             type="button"
@@ -213,7 +205,7 @@ function AgentStatusLine({
       const liveActivity = st === "working" ? activityLabel(subject.agent.activity) : null;
       const tone = st === "error" ? "text-danger" : st === "working" ? "text-busy" : "text-fg-3";
       let text = agentStatusText(boot, subject);
-      if (st === "working" && !elsewhere) text = "is working on a reply…";
+      if (st === "working" && !elsewhere) text = "is working";
       else if (elsewhere) text = `is busy in ${focus?.label ?? "another conversation"} · your message is queued`;
       else if (st === "idle") text = "is idle · ready for messages";
       else if (st === "offline") text = "is offline · messages wait until its computer reconnects";
@@ -235,16 +227,8 @@ function AgentStatusLine({
             onClick={() => onOpenDetail({ kind: "agent", memberID: subject.id })}
             className={`min-w-0 truncate hover:underline underline-offset-2 ${tone}`}
           >
-            <span className="font-semibold">{subject.display_name}</span> {text}
+            <span className="font-medium">{subject.display_name}</span> {text}
           </button>
-          {liveActivity && (
-            <span
-              title={liveActivity}
-              className={`font-mono text-caption truncate ${subject.agent.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
-            >
-              · {liveActivity}
-            </span>
-          )}
           {canGovern && st === "working" && (
             <button
               type="button"

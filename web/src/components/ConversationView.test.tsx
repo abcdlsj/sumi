@@ -451,7 +451,7 @@ describe("channel workflow and out-of-channel mentions", () => {
 });
 
 describe("live agent status and DM header details", () => {
-  it("shows live tool activity inline in AgentStatusLine when an agent works in the channel", async () => {
+  it("keeps the composer status line to who is working, with live activity only in the tooltip", async () => {
     const busyLin: Member = {
       ...lin,
       agent: {
@@ -463,7 +463,10 @@ describe("live agent status and DM header details", () => {
     };
     renderView(conv, { ...boot, members: [lisi, busyLin, sam] });
     await screen.findByText("message 2");
-    expect(screen.getByText(/Running bash/)).toBeTruthy();
+    const status = screen.getByRole("button", { name: /Lin is working/ });
+    expect(status.textContent).toBe("Lin is working");
+    expect(status.getAttribute("title")).toMatch(/Running bash/);
+    expect(screen.queryByText(/working on a reply/)).toBeNull();
   });
 
   it("offers inline Restart on DM agent error and opens agent detail from the DM header", async () => {
