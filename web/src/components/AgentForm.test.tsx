@@ -163,6 +163,35 @@ describe("AgentForm", () => {
     );
   });
 
+  it("configures an Antigravity (agy) agent with model, thinking effort and context window", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    const agyComputer: Computer = { ...computer, acp_providers: ["pi", "agy"] };
+    render(<AgentForm spaceSlug="s" computers={[agyComputer]} onCreated={() => {}} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: /Antigravity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "200000" } });
+    fireEvent.change(screen.getByLabelText(/agy model/), { target: { value: " gemini-4-hydrogen " } });
+    fireEvent.click(screen.getByRole("button", { name: /agy effort/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Low/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          driver_kind: "acp",
+          driver_config: {
+            provider: "agy",
+            agy_model: "gemini-4-hydrogen",
+            agy_effort: "low",
+            context_window: 200000,
+          },
+        }),
+      ),
+    );
+  });
+
   it("prefills from an existing agent copy with a unique name and copies driver settings", async () => {
     const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
     render(

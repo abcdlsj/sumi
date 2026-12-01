@@ -13,6 +13,7 @@ import {
   nameInput,
   type ACPProvider,
   type AgentCreateProposal,
+  type AgyEffort,
   type Computer,
   type DriverConfigInput,
   type DriverKind,
@@ -26,6 +27,16 @@ const PROVIDERS: { id: ACPProvider; name: string; desc: string }[] = [
   { id: "pi", name: "pi", desc: "Pi coding agent, uses your pi login" },
   { id: "codex", name: "Codex", desc: "OpenAI Codex CLI via ACP" },
   { id: "claude", name: "Claude Code", desc: "Claude Code CLI, driven natively" },
+  { id: "agy", name: "Antigravity", desc: "Google Antigravity CLI via ACP" },
+];
+
+const AGY_EFFORT_OPTIONS: { value: "" | AgyEffort; label: string; description: string }[] = [
+  { value: "", label: "Host default", description: "Use the model's default thinking level" },
+  { value: "low", label: "Low", description: "Minimal thinking tokens for fast replies" },
+  { value: "medium", label: "Medium", description: "Balanced reasoning depth and token usage" },
+  { value: "high", label: "High", description: "Deep reasoning for complex engineering tasks" },
+  { value: "xhigh", label: "Extra", description: "Extended reasoning effort where supported" },
+  { value: "max", label: "Max", description: "Maximum reasoning effort where supported" },
 ];
 
 export const ROLE_PRESETS = [
@@ -41,6 +52,8 @@ export interface DriverDraft {
   piProvider: string;
   piModel: string;
   piPackages: string;
+  agyModel: string;
+  agyEffort: "" | AgyEffort;
   /** Context window in tokens as typed; empty keeps the runtime default. */
   contextWindow: string;
   baseURL: string;
@@ -95,6 +108,8 @@ export function draftFromAgent(m?: Member, computer?: Computer): DriverDraft {
     piProvider: cfg?.pi_provider ?? "",
     piModel: cfg?.pi_model ?? "",
     piPackages: cfg?.pi_packages?.join(", ") ?? "",
+    agyModel: cfg?.agy_model ?? "",
+    agyEffort: cfg?.agy_effort ?? "",
     contextWindow: cfg?.context_window ? String(cfg.context_window) : "",
     baseURL: cfg?.base_url ?? "",
     model: cfg?.model ?? "",
@@ -113,6 +128,8 @@ export function draftFromTemplate(tpl: AgentTemplate, computer?: Computer): Driv
     piProvider: cfg.pi_provider ?? "",
     piModel: cfg.pi_model ?? "",
     piPackages: cfg.pi_packages?.join(", ") ?? "",
+    agyModel: cfg.agy_model ?? "",
+    agyEffort: cfg.agy_effort ?? "",
     contextWindow: cfg.context_window ? String(cfg.context_window) : "",
     baseURL: cfg.base_url ?? "",
     model: cfg.model ?? "",
@@ -130,6 +147,8 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
     piProvider: keep(fromTemplate.piProvider, current.piProvider),
     piModel: keep(fromTemplate.piModel, current.piModel),
     piPackages: keep(fromTemplate.piPackages, current.piPackages),
+    agyModel: keep(fromTemplate.agyModel, current.agyModel),
+    agyEffort: fromTemplate.agyEffort || current.agyEffort,
     contextWindow: keep(fromTemplate.contextWindow, current.contextWindow),
     baseURL: keep(fromTemplate.baseURL, current.baseURL),
     model: keep(fromTemplate.model, current.model),
@@ -176,6 +195,10 @@ export function driverInput(d: DriverDraft): DriverConfigInput {
       if (d.piProvider.trim()) cfg.pi_provider = d.piProvider.trim();
       if (d.piModel.trim()) cfg.pi_model = d.piModel.trim();
       if (packages.length > 0) cfg.pi_packages = packages;
+    }
+    if (d.provider === "agy") {
+      if (d.agyModel.trim()) cfg.agy_model = d.agyModel.trim();
+      if (d.agyEffort) cfg.agy_effort = d.agyEffort;
     }
     return cfg;
   }
@@ -239,6 +262,8 @@ export function DriverFields({
       draft.piProvider.trim() ||
       draft.piModel.trim() ||
       draft.piPackages.trim() ||
+      draft.agyModel.trim() ||
+      draft.agyEffort ||
       draft.contextWindow.trim(),
   );
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
@@ -257,7 +282,7 @@ export function DriverFields({
           onClick={() => set({ kind: "acp" })}
           icon={<Terminal />}
           title="Coding agent"
-          body="Run pi, Codex or Claude Code on the computer through ACP."
+          body="Run pi, Codex, Claude Code or Antigravity on the computer."
         />
         <KindCard
           active={draft.kind === "builtin"}
@@ -318,14 +343,22 @@ export function DriverFields({
                 value={draft.command}
                 onChange={(e) => set({ command: e.target.value })}
                 placeholder={
-                  draft.provider === "pi" ? "/path/to/pi" : draft.provider === "claude" ? "/path/to/claude" : "npx -y my-acp-agent --stdio"
+                  draft.provider === "pi"
+                    ? "/path/to/pi"
+                    : draft.provider === "claude"
+                      ? "/path/to/claude"
+                      : draft.provider === "agy"
+                        ? "/path/to/agy"
+                        : "npx -y my-acp-agent --stdio"
                 }
                 hint={
                   draft.provider === "pi"
                     ? "Overrides the default pi launcher command; Sumi appends --mode rpc and isolation flags."
                     : draft.provider === "claude"
                       ? "Overrides the default claude launcher command; Sumi appends -p stream-json and isolation flags."
-                      : "Overrides the default ACP launcher command. Leave empty to use the provider default."
+                      : draft.provider === "agy"
+                        ? "Overrides the default agy launcher command; Sumi appends acp and isolation flags."
+                        : "Overrides the default ACP launcher command. Leave empty to use the provider default."
                 }
                 error={errors.command}
                 autoComplete="off"
@@ -337,19 +370,46 @@ export function DriverFields({
                 leading={<Cpu />}
                 value={draft.contextWindow}
                 onChange={(e) => set({ contextWindow: e.target.value })}
-                placeholder={draft.provider === "claude" ? "200000" : "272000"}
+                placeholder={draft.provider === "claude" || draft.provider === "agy" ? "200000" : "272000"}
                 hint={
                   draft.provider === "pi"
                     ? "Tokens. Sets contextWindow for this agent's pi model. Leave empty to use the host models.json."
                     : draft.provider === "codex"
                       ? "Tokens. Sets model_context_window and a 75% auto-compact limit. Leave empty to use the host config.toml."
-                      : "Tokens, 100000–1000000. Sets CLAUDE_CODE_AUTO_COMPACT_WINDOW. Leave empty to inherit the environment."
+                      : draft.provider === "agy"
+                        ? "Tokens. Sets AGY_CLI_AUTO_COMPACT_OVERRIDE at 75% and clamps Sumi compaction thresholds. Leave empty for runtime default."
+                        : "Tokens, 100000–1000000. Sets CLAUDE_CODE_AUTO_COMPACT_WINDOW. Leave empty to inherit the environment."
                 }
                 error={errors.contextWindow}
                 inputMode="numeric"
                 autoComplete="off"
                 spellCheck={false}
               />
+              {draft.provider === "agy" && (
+                <div className="space-y-3 pt-2 border-t border-line">
+                  <p className="text-[12.5px] text-fg-3 leading-snug">
+                    Optional Antigravity ACP overrides. Leave empty to follow the host agy default.
+                  </p>
+                  <Field
+                    label="agy model"
+                    optional
+                    leading={<Bot />}
+                    value={draft.agyModel}
+                    onChange={(e) => set({ agyModel: e.target.value })}
+                    placeholder="gemini-4-hydrogen"
+                    hint="Model slug applied via ACP (e.g. gemini-4-neon, gemini-4-hydrogen, gemini-4-carbon)."
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <Select
+                    label="agy effort"
+                    optional
+                    value={draft.agyEffort}
+                    onChange={(v) => set({ agyEffort: v as "" | AgyEffort })}
+                    options={AGY_EFFORT_OPTIONS}
+                  />
+                </div>
+              )}
               {draft.provider === "pi" && (
                 <div className="space-y-3 pt-2 border-t border-line">
                   <p className="text-[12.5px] text-fg-3 leading-snug">

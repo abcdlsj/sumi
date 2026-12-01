@@ -1740,6 +1740,16 @@ function AgentDetail({
                       <span className="font-mono text-[13px] break-all">{cfg.pi_packages.join(", ")}</span>
                     </KV>
                   )}
+                  {cfg?.agy_model && (
+                    <KV label="agy model">
+                      <span className="font-mono text-[13px]">{cfg.agy_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.agy_effort && (
+                    <KV label="agy effort">
+                      <span className="font-mono text-[13px]">{cfg.agy_effort}</span>
+                    </KV>
+                  )}
                 </>
               ) : (
                 <>

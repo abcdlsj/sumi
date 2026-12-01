@@ -27,7 +27,8 @@ export interface Space {
   created_at: string;
 }
 
-export type ACPProvider = "pi" | "codex" | "claude";
+export type ACPProvider = "pi" | "codex" | "claude" | "agy";
+export type AgyEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** Browser-facing driver config; the API key is never returned, only whether one is set. */
 export interface DriverConfigView {
@@ -40,7 +41,10 @@ export interface DriverConfigView {
   pi_provider?: string;
   pi_model?: string;
   pi_packages?: string[];
-  /** pi, codex and claude: per-agent context window override in tokens. */
+  /** agy only: per-agent model slug and thinking effort applied via ACP session config options. */
+  agy_model?: string;
+  agy_effort?: AgyEffort;
+  /** pi, codex, claude and agy: per-agent context window override in tokens. */
   context_window?: number;
 }
 
@@ -52,6 +56,8 @@ export type DriverConfigInput =
       pi_provider?: string;
       pi_model?: string;
       pi_packages?: string[];
+      agy_model?: string;
+      agy_effort?: AgyEffort;
       context_window?: number;
     };
 

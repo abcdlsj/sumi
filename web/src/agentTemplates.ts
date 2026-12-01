@@ -34,6 +34,10 @@ function sanitizeDriverConfig(kind: DriverKind, raw?: DriverConfigView): Omit<Dr
         out.pi_packages = raw.pi_packages.map((p) => p.trim()).filter(Boolean);
       }
     }
+    if (raw.provider === "agy") {
+      if (raw.agy_model?.trim()) out.agy_model = raw.agy_model.trim();
+      if (raw.agy_effort) out.agy_effort = raw.agy_effort;
+    }
     return out;
   }
   const out: Omit<DriverConfigView, "api_key_set"> = {};
@@ -167,6 +171,10 @@ export function templateDriverSummary(tpl: Pick<AgentTemplate, "driver_kind" | "
   if (tpl.driver_kind === "acp") {
     const provider = tpl.driver_config.provider ?? "acp";
     if (provider === "pi" && tpl.driver_config.pi_model) return `pi · ${tpl.driver_config.pi_model}`;
+    if (provider === "agy") {
+      const detail = [tpl.driver_config.agy_model, tpl.driver_config.agy_effort].filter(Boolean).join(" · ");
+      if (detail) return `agy · ${detail}`;
+    }
     return provider;
   }
   return tpl.driver_config.model || "Model API";
