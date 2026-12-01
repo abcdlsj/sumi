@@ -10,6 +10,7 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
@@ -185,6 +186,21 @@ function NavItem({
       </span>
       <span className="truncate flex-1 text-left">{children}</span>
       {trailing}
+    </button>
+  );
+}
+
+/** The sidebar head names the Space as a button with a chevron, opening Space settings; the rail already shows its tile. */
+function SpaceHeaderButton({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Space settings"
+      className="titlebar-no-drag min-w-0 max-w-full h-8 pl-2 pr-1.5 -ml-0.5 rounded-control flex items-center gap-1 text-nav-fg-strong hover:bg-nav-hover active:bg-nav-fill-2 transition-colors"
+    >
+      <span className="truncate text-subhead font-semibold tracking-[-0.01em]">{name}</span>
+      <ChevronDown className="size-4 shrink-0 text-nav-fg-3" />
     </button>
   );
 }
@@ -955,7 +971,8 @@ export function Workbench({
           >
             {!sidebarCollapsed && (
               <>
-                <span className="text-subhead font-semibold text-nav-fg-strong truncate flex-1">{boot.space.name}</span>
+                <SpaceHeaderButton name={boot.space.name} onClick={() => setMainView({ kind: "admin", tab: "settings" })} />
+                <span className="flex-1" />
                 <UpdatePill status={updateStatus} onActivate={() => void triggerUpdate()} />
               </>
             )}
@@ -984,8 +1001,8 @@ export function Workbench({
                       className={`absolute -left-2.5 w-[3px] rounded-r-[2px] bg-nav-fg-strong transition-all duration-150 ${active ? "h-5 opacity-100" : "h-2 opacity-0 group-hover:opacity-60"}`}
                     />
                     <span
-                      className={`size-9 rounded-container text-callout font-semibold flex items-center justify-center transition-opacity ${
-                        active ? "ring-1 ring-white/20" : "opacity-60 hover:opacity-95"
+                      className={`size-9 rounded-control border-[1.5px] border-[var(--avatar-edge)] text-callout font-semibold flex items-center justify-center transition-[opacity,transform] active:scale-95 ${
+                        active ? "" : "opacity-55 hover:opacity-95"
                       }`}
                       style={{ background: accentSwatch(spAccent), color: accentForeground(spAccent) }}
                     >
@@ -1072,8 +1089,8 @@ export function Workbench({
           {!sidebarCollapsed && (
           <aside aria-label="Sidebar" className="bg-nav flex flex-col min-w-0 min-h-0">
             {!desktop && (
-              <div className="h-[52px] px-4 border-b border-nav-line flex items-center shrink-0">
-                <span className="text-subhead font-semibold text-nav-fg-strong truncate">{boot.space.name}</span>
+              <div className="h-[52px] px-2.5 border-b border-nav-line flex items-center shrink-0">
+                <SpaceHeaderButton name={boot.space.name} onClick={() => setMainView({ kind: "admin", tab: "settings" })} />
               </div>
             )}
             <div className="px-2.5 pt-3 pb-2 shrink-0">
