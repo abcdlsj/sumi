@@ -15,6 +15,7 @@ const (
 	codeUnavailable     = "unavailable"
 	codeInternal        = "internal"
 	codeHeld            = "held"
+	codeBatchFailed     = "batch_failed"
 )
 
 // EnvelopeError is the machine-readable `error` object of the CLI JSON envelope.
@@ -135,6 +136,8 @@ func hintFor(code string) string {
 		return "The Sumi server is unreachable right now; retry once shortly, then stop and report."
 	case "rate_limited":
 		return "Wait a minute before retrying."
+	case codeBatchFailed:
+		return "Inspect data.results and act only on rows with ok=true."
 	}
 	return ""
 }

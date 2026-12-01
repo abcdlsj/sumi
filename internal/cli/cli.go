@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -30,7 +31,16 @@ type Client struct {
 	driverToken string
 	httpClient  *http.Client
 	retryDelays []time.Duration
+
+	convsMu     sync.Mutex
+	convsCached bool
+	convsCache  []conversationRef
+	tasksMu     sync.Mutex
+	tasksCached bool
+	tasksCache  []taskRef
 }
+
+const cliBatchConcurrency = 4
 
 var defaultCLIRetryDelays = []time.Duration{
 	50 * time.Millisecond,
@@ -213,20 +223,20 @@ func (c *Client) Download(attachmentID string) (string, error) {
 	return path, nil
 }
 
-// uploadAll uploads each path and returns attachment IDs in order.
+// uploadAll uploads each path (with bounded concurrency for multiple files) and returns
+// attachment IDs in input order.
 func (c *Client) uploadAll(paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	ids := make([]string, 0, len(paths))
-	for _, p := range paths {
+	uploadOne := func(p string) (string, error) {
 		status, raw, err := c.Upload(p)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		if e, _ := responseError(status, raw); e != nil {
 			e.Message = "upload " + filepath.Base(p) + ": " + e.Message
-			return nil, e
+			return "", e
 		}
 		var parsed struct {
 			Attachment struct {
@@ -234,11 +244,88 @@ func (c *Client) uploadAll(paths []string) ([]string, error) {
 			} `json:"attachment"`
 		}
 		if err := json.Unmarshal(raw, &parsed); err != nil || parsed.Attachment.ID == "" {
-			return nil, fmt.Errorf("upload %s returned no attachment id", filepath.Base(p))
+			return "", fmt.Errorf("upload %s returned no attachment id", filepath.Base(p))
 		}
-		ids = append(ids, parsed.Attachment.ID)
+		return parsed.Attachment.ID, nil
+	}
+	if len(paths) == 1 {
+		id, err := uploadOne(paths[0])
+		if err != nil {
+			return nil, err
+		}
+		return []string{id}, nil
+	}
+	ids := make([]string, len(paths))
+	errs := make([]error, len(paths))
+	sem := make(chan struct{}, min(cliBatchConcurrency, len(paths)))
+	var wg sync.WaitGroup
+	for i, p := range paths {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, path string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			ids[idx], errs[idx] = uploadOne(path)
+		}(i, p)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
 	return ids, nil
+}
+
+type batchItemResult struct {
+	Target string         `json:"target"`
+	OK     bool           `json:"ok"`
+	Data   any            `json:"data,omitempty"`
+	Error  *EnvelopeError `json:"error,omitempty"`
+}
+
+func (c *Client) callData(method, path string, body any) (any, *EnvelopeError) {
+	status, raw, err := c.Do(method, path, body)
+	if err != nil {
+		return nil, localError(codeUnavailable, err)
+	}
+	if e, _ := responseError(status, raw); e != nil {
+		return nil, e
+	}
+	var parsed any
+	_ = json.Unmarshal(raw, &parsed)
+	return parsed, nil
+}
+
+// runBatch executes fn across items with bounded concurrency, preserving input order.
+func runBatch(items []string, fn func(item string) (any, *EnvelopeError)) ([]batchItemResult, int, int) {
+	results := make([]batchItemResult, len(items))
+	sem := make(chan struct{}, min(cliBatchConcurrency, len(items)))
+	var wg sync.WaitGroup
+	for i, item := range items {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, target string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			data, e := fn(target)
+			if e != nil {
+				results[idx] = batchItemResult{Target: target, OK: false, Error: e}
+				return
+			}
+			results[idx] = batchItemResult{Target: target, OK: true, Data: data}
+		}(i, item)
+	}
+	wg.Wait()
+	succeeded, failed := 0, 0
+	for _, r := range results {
+		if r.OK {
+			succeeded++
+		} else {
+			failed++
+		}
+	}
+	return results, succeeded, failed
 }
 
 // Run executes an Agent CLI command via cobra and writes a single JSON envelope to stdout.
@@ -272,6 +359,23 @@ func Run(args []string, stdout io.Writer) int {
 		var parsed any
 		_ = json.Unmarshal(raw, &parsed)
 		writeEnvelope(stdout, true, parsed, nil)
+		return nil
+	}
+	writeBatch := func(items []string, fn func(item string) (any, *EnvelopeError)) error {
+		results, succeeded, failed := runBatch(items, fn)
+		data := map[string]any{
+			"results":   results,
+			"succeeded": succeeded,
+			"failed":    failed,
+		}
+		if failed > 0 {
+			return fail(&EnvelopeError{
+				Code:    codeBatchFailed,
+				Message: fmt.Sprintf("%d of %d items failed", failed, len(items)),
+				Hint:    hintFor(codeBatchFailed),
+			}, data)
+		}
+		writeEnvelope(stdout, true, data, nil)
 		return nil
 	}
 	// resolveConv maps a user-facing target (`#channel`, `dm:@name`, `thread:<id>`, `task:#N`) to a
@@ -359,10 +463,9 @@ func Run(args []string, stdout io.Writer) int {
 				return err
 			}
 			if sendDiscard {
-				if _, err := loadDraft(convID); err != nil {
+				if err := discardDraft(convID); err != nil {
 					return fail(localError(codeInvalidArgument, err), nil)
 				}
-				deleteDraft(convID)
 				writeEnvelope(stdout, true, map[string]any{"draft_discarded": true}, nil)
 				return nil
 			}
@@ -436,18 +539,30 @@ func Run(args []string, stdout io.Writer) int {
 
 	var reactRemove bool
 	reactCmd := &cobra.Command{
-		Use:   "react <message_id> <emoji>",
-		Args:  cobra.ExactArgs(2),
-		Short: "Add or remove an emoji reaction on a message (" + strings.Join(domain.ReactionEmojis, ", ") + ")",
+		Use:   "react <message_id> <emoji>...",
+		Args:  cobra.MinimumNArgs(2),
+		Short: "Add or remove one or more emoji reactions on a message (" + strings.Join(domain.ReactionEmojis, ", ") + ")",
 		RunE: func(_ *cobra.Command, a []string) error {
-			if err := domain.ValidateReactionEmoji(a[1]); err != nil {
-				return fail(localError(codeInvalidArgument, err), nil)
+			msgID, emojis := a[0], a[1:]
+			for _, emoji := range emojis {
+				if err := domain.ValidateReactionEmoji(emoji); err != nil {
+					return fail(localError(codeInvalidArgument, err), nil)
+				}
 			}
 			method := http.MethodPut
 			if reactRemove {
 				method = http.MethodDelete
 			}
-			return call(method, "/messages/"+url.PathEscape(a[0])+"/reactions/"+url.PathEscape(a[1]), nil)
+			if len(emojis) == 1 {
+				return call(method, "/messages/"+url.PathEscape(msgID)+"/reactions/"+url.PathEscape(emojis[0]), nil)
+			}
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			return writeBatch(emojis, func(emoji string) (any, *EnvelopeError) {
+				return c.callData(method, "/messages/"+url.PathEscape(msgID)+"/reactions/"+url.PathEscape(emoji), nil)
+			})
 		},
 	}
 	reactCmd.Flags().BoolVar(&reactRemove, "remove", false, "remove your reaction instead of adding it")
@@ -460,27 +575,37 @@ func Run(args []string, stdout io.Writer) int {
 			return call(http.MethodPost, "/dm", map[string]any{"peer_member_id": a[0]})
 		},
 	})
-	root.AddCommand(&cobra.Command{
-		Use:  "follow <target>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			convID, err := resolveConv(a[0])
+	setFollow := func(targets []string, following bool) error {
+		if len(targets) == 1 {
+			convID, err := resolveConv(targets[0])
 			if err != nil {
 				return err
 			}
-			return call(http.MethodPut, "/conversations/"+convID+"/follow", map[string]any{"following": true})
-		},
+			return call(http.MethodPut, "/conversations/"+convID+"/follow", map[string]any{"following": following})
+		}
+		c, err := NewFromEnv()
+		if err != nil {
+			return fail(localError(codeUnauthenticated, err), nil)
+		}
+		return writeBatch(targets, func(target string) (any, *EnvelopeError) {
+			convID, e := resolveTarget(c, target)
+			if e != nil {
+				return nil, e
+			}
+			return c.callData(http.MethodPut, "/conversations/"+convID+"/follow", map[string]any{"following": following})
+		})
+	}
+	root.AddCommand(&cobra.Command{
+		Use:   "follow <target>...",
+		Short: "Follow one or more conversations",
+		Args:  cobra.MinimumNArgs(1),
+		RunE:  func(_ *cobra.Command, a []string) error { return setFollow(a, true) },
 	})
 	root.AddCommand(&cobra.Command{
-		Use:  "unfollow <target>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			convID, err := resolveConv(a[0])
-			if err != nil {
-				return err
-			}
-			return call(http.MethodPut, "/conversations/"+convID+"/follow", map[string]any{"following": false})
-		},
+		Use:   "unfollow <target>...",
+		Short: "Unfollow one or more conversations",
+		Args:  cobra.MinimumNArgs(1),
+		RunE:  func(_ *cobra.Command, a []string) error { return setFollow(a, false) },
 	})
 	setNotify := func(target, level string) error {
 		convID, err := resolveConv(target)
@@ -490,9 +615,25 @@ func Run(args []string, stdout io.Writer) int {
 		return call(http.MethodPut, "/conversations/"+convID+"/notify", map[string]any{"level": level})
 	}
 	root.AddCommand(&cobra.Command{
-		Use:  "mute <target>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error { return setNotify(a[0], "mute") },
+		Use:   "mute <target>...",
+		Short: "Mute one or more conversations",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if len(a) == 1 {
+				return setNotify(a[0], "mute")
+			}
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			return writeBatch(a, func(target string) (any, *EnvelopeError) {
+				convID, e := resolveTarget(c, target)
+				if e != nil {
+					return nil, e
+				}
+				return c.callData(http.MethodPut, "/conversations/"+convID+"/notify", map[string]any{"level": "mute"})
+			})
+		},
 	})
 	root.AddCommand(&cobra.Command{
 		Use:   "notify <target> all|mentions|mute",
@@ -509,20 +650,29 @@ func Run(args []string, stdout io.Writer) int {
 	})
 
 	root.AddCommand(&cobra.Command{
-		Use:   "attachment <attachment_id>",
-		Args:  cobra.ExactArgs(1),
-		Short: "Download an attachment to the current workspace",
+		Use:   "attachment <attachment_id>...",
+		Args:  cobra.MinimumNArgs(1),
+		Short: "Download one or more attachments to the current workspace",
 		RunE: func(_ *cobra.Command, a []string) error {
 			c, err := NewFromEnv()
 			if err != nil {
 				return fail(localError(codeUnauthenticated, err), nil)
 			}
-			path, err := c.Download(a[0])
-			if err != nil {
-				return fail(asEnvelopeError(err), nil)
+			if len(a) == 1 {
+				path, err := c.Download(a[0])
+				if err != nil {
+					return fail(asEnvelopeError(err), nil)
+				}
+				writeEnvelope(stdout, true, map[string]string{"path": path}, nil)
+				return nil
 			}
-			writeEnvelope(stdout, true, map[string]string{"path": path}, nil)
-			return nil
+			return writeBatch(a, func(attID string) (any, *EnvelopeError) {
+				path, err := c.Download(attID)
+				if err != nil {
+					return nil, asEnvelopeError(err)
+				}
+				return map[string]string{"path": path}, nil
+			})
 		},
 	})
 
@@ -590,27 +740,37 @@ func Run(args []string, stdout io.Writer) int {
 	taskCreateCmd.Flags().StringVar(&tcAssignee, "assignee", "", "assignee_member_id")
 	taskCmd.AddCommand(taskCreateCmd)
 
-	taskCmd.AddCommand(&cobra.Command{
-		Use:  "claim <task_id|#N>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := resolveTaskArg(a[0])
+	taskAction := func(action string, args []string) error {
+		if len(args) == 1 {
+			id, err := resolveTaskArg(args[0])
 			if err != nil {
 				return err
 			}
-			return call(http.MethodPost, "/tasks/"+id+"/claim", nil)
-		},
+			return call(http.MethodPost, "/tasks/"+id+"/"+action, nil)
+		}
+		c, err := NewFromEnv()
+		if err != nil {
+			return fail(localError(codeUnauthenticated, err), nil)
+		}
+		return writeBatch(args, func(raw string) (any, *EnvelopeError) {
+			id, e := resolveTaskID(c, raw)
+			if e != nil {
+				return nil, e
+			}
+			return c.callData(http.MethodPost, "/tasks/"+id+"/"+action, nil)
+		})
+	}
+	taskCmd.AddCommand(&cobra.Command{
+		Use:   "claim <task_id|#N>...",
+		Short: "Claim one or more tasks",
+		Args:  cobra.MinimumNArgs(1),
+		RunE:  func(_ *cobra.Command, a []string) error { return taskAction("claim", a) },
 	})
 	taskCmd.AddCommand(&cobra.Command{
-		Use:  "unclaim <task_id|#N>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := resolveTaskArg(a[0])
-			if err != nil {
-				return err
-			}
-			return call(http.MethodPost, "/tasks/"+id+"/unclaim", nil)
-		},
+		Use:   "unclaim <task_id|#N>...",
+		Short: "Unclaim one or more tasks",
+		Args:  cobra.MinimumNArgs(1),
+		RunE:  func(_ *cobra.Command, a []string) error { return taskAction("unclaim", a) },
 	})
 
 	var assignTo, assignReason string
@@ -780,27 +940,47 @@ func Run(args []string, stdout io.Writer) int {
 		},
 	})
 	chCmd.AddCommand(&cobra.Command{
-		Use:   "invite <target> <member_id>",
-		Short: "Add a member to a channel (needs channel.manage_members)",
-		Args:  cobra.ExactArgs(2),
+		Use:   "invite <target> <member_id>...",
+		Short: "Add one or more members to a channel (needs channel.manage_members)",
+		Args:  cobra.MinimumNArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
 			convID, err := resolveConv(a[0])
 			if err != nil {
 				return err
 			}
-			return call(http.MethodPost, "/conversations/"+convID+"/members", map[string]any{"member_id": a[1]})
+			members := a[1:]
+			if len(members) == 1 {
+				return call(http.MethodPost, "/conversations/"+convID+"/members", map[string]any{"member_id": members[0]})
+			}
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			return writeBatch(members, func(memberID string) (any, *EnvelopeError) {
+				return c.callData(http.MethodPost, "/conversations/"+convID+"/members", map[string]any{"member_id": memberID})
+			})
 		},
 	})
 	chCmd.AddCommand(&cobra.Command{
-		Use:   "remove <target> <member_id>",
-		Short: "Remove a member from a channel (needs channel.manage_members, or yourself)",
-		Args:  cobra.ExactArgs(2),
+		Use:   "remove <target> <member_id>...",
+		Short: "Remove one or more members from a channel (needs channel.manage_members, or yourself)",
+		Args:  cobra.MinimumNArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
 			convID, err := resolveConv(a[0])
 			if err != nil {
 				return err
 			}
-			return call(http.MethodDelete, "/conversations/"+convID+"/members/"+a[1], nil)
+			members := a[1:]
+			if len(members) == 1 {
+				return call(http.MethodDelete, "/conversations/"+convID+"/members/"+members[0], nil)
+			}
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			return writeBatch(members, func(memberID string) (any, *EnvelopeError) {
+				return c.callData(http.MethodDelete, "/conversations/"+convID+"/members/"+memberID, nil)
+			})
 		},
 	})
 	root.AddCommand(chCmd)

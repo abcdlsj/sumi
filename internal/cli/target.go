@@ -132,20 +132,11 @@ func findTaskByNumber(c *Client, digits string) (taskRef, *EnvelopeError) {
 	if err != nil || number <= 0 {
 		return taskRef{}, localError(codeInvalidArgument, fmt.Errorf("task target needs a task number: `#N` or `task:#N`"))
 	}
-	status, raw, err := c.Do(http.MethodGet, "/tasks?status=all", nil)
-	if err != nil {
-		return taskRef{}, localError(codeUnavailable, err)
-	}
-	if e, _ := responseError(status, raw); e != nil {
+	tasks, e := c.listTasks()
+	if e != nil {
 		return taskRef{}, e
 	}
-	var parsed struct {
-		Tasks []taskRef `json:"tasks"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return taskRef{}, localError(codeInternal, err)
-	}
-	for _, task := range parsed.Tasks {
+	for _, task := range tasks {
 		if task.Number == number {
 			return task, nil
 		}
@@ -175,6 +166,12 @@ func materializeTaskConversation(c *Client, taskID string) (string, *EnvelopeErr
 }
 
 func (c *Client) listConversations() ([]conversationRef, *EnvelopeError) {
+	c.convsMu.Lock()
+	defer c.convsMu.Unlock()
+	if c.convsCached {
+		return c.convsCache, nil
+	}
+
 	status, raw, err := c.Do(http.MethodGet, "/conversations", nil)
 	if err != nil {
 		return nil, localError(codeUnavailable, err)
@@ -188,7 +185,34 @@ func (c *Client) listConversations() ([]conversationRef, *EnvelopeError) {
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, localError(codeInternal, err)
 	}
+	c.convsCache = parsed.Conversations
+	c.convsCached = true
 	return parsed.Conversations, nil
+}
+
+func (c *Client) listTasks() ([]taskRef, *EnvelopeError) {
+	c.tasksMu.Lock()
+	defer c.tasksMu.Unlock()
+	if c.tasksCached {
+		return c.tasksCache, nil
+	}
+
+	status, raw, err := c.Do(http.MethodGet, "/tasks?status=all", nil)
+	if err != nil {
+		return nil, localError(codeUnavailable, err)
+	}
+	if e, _ := responseError(status, raw); e != nil {
+		return nil, e
+	}
+	var parsed struct {
+		Tasks []taskRef `json:"tasks"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, localError(codeInternal, err)
+	}
+	c.tasksCache = parsed.Tasks
+	c.tasksCached = true
+	return parsed.Tasks, nil
 }
 
 func targetNotFound(message string) *EnvelopeError {

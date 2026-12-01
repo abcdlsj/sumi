@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -50,6 +51,66 @@ func draftPath(convID string) (string, error) {
 	return filepath.Join(draftDir(), convID+".json"), nil
 }
 
+// withDraftLock serializes concurrent CLI processes operating on the same conversation's draft.
+func withDraftLock(convID string, fn func() error) error {
+	if _, err := draftPath(convID); err != nil {
+		return err
+	}
+	lockDir := filepath.Join(draftDir(), ".locks")
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		return err
+	}
+	lockPath := filepath.Join(lockDir, convID+".lock")
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	return fn()
+}
+
+// writeFileAtomicUnique writes via a unique temp file before renaming so concurrent callers never
+// clobber a shared .tmp path.
+func writeFileAtomicUnique(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}
+	if _, err := f.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 // saveDraft stores d as the conversation's draft. A different, unexpired draft already there is
 // moved to replaced/ first and its path returned, so a rewrite never silently loses text.
 func saveDraft(d draft) (string, error) {
@@ -60,23 +121,27 @@ func saveDraft(d draft) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
-	now := time.Now().UTC()
-	sweepExpiredDrafts(now)
-	if d.SavedAt.IsZero() {
-		d.SavedAt = now
-	}
-	replaced := ""
-	if old, err := loadDraft(d.ConversationID); err == nil && old.IdempotencyKey != d.IdempotencyKey && !old.expired(now) {
-		if replaced, err = archiveDraft(old); err != nil {
-			return "", err
+	var replaced string
+	err = withDraftLock(d.ConversationID, func() error {
+		now := time.Now().UTC()
+		sweepExpiredDrafts(now)
+		if d.SavedAt.IsZero() {
+			d.SavedAt = now
 		}
-	}
-	raw, _ := json.Marshal(d)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return "", err
-	}
-	return replaced, os.Rename(tmp, path)
+		if old, err := loadDraft(d.ConversationID); err == nil && old.IdempotencyKey != d.IdempotencyKey && !old.expired(now) {
+			r, err := archiveDraft(old)
+			if err != nil {
+				return err
+			}
+			replaced = r
+		}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		return writeFileAtomicUnique(path, raw, 0o600)
+	})
+	return replaced, err
 }
 
 func archiveDraft(d draft) (string, error) {
@@ -84,13 +149,32 @@ func archiveDraft(d draft) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	raw, _ := json.Marshal(d)
-	path := filepath.Join(dir, fmt.Sprintf("%s-%d.json", d.ConversationID, time.Now().UnixNano()))
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return "", err
+	}
+	pattern := fmt.Sprintf("%s-%020d-*.json", d.ConversationID, time.Now().UnixNano())
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	path := f.Name()
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
 		return "", err
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, d.ConversationID+"-*.json"))
-	sort.Strings(matches) // Names end in a fixed-width nanosecond timestamp, so this is oldest first.
+	sort.Strings(matches) // Names begin with a zero-padded nanosecond timestamp, so oldest is first.
 	for len(matches) > keepReplaced {
 		_ = os.Remove(matches[0])
 		matches = matches[1:]
@@ -117,10 +201,41 @@ func loadDraft(convID string) (draft, error) {
 	return d, nil
 }
 
-func deleteDraft(convID string) {
+func deleteDraftLocked(convID string) {
 	if path, err := draftPath(convID); err == nil {
 		_ = os.Remove(path)
 	}
+}
+
+func deleteDraft(convID string) {
+	path, err := draftPath(convID)
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return
+	}
+	_ = withDraftLock(convID, func() error {
+		deleteDraftLocked(convID)
+		return nil
+	})
+}
+
+func discardDraft(convID string) error {
+	path, err := draftPath(convID)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return errNoDraft
+	}
+	return withDraftLock(convID, func() error {
+		if _, err := loadDraft(convID); err != nil {
+			return err
+		}
+		deleteDraftLocked(convID)
+		return nil
+	})
 }
 
 // sweepExpiredDrafts removes stale top-level draft files older than draftTTL.
@@ -148,15 +263,28 @@ func sweepExpiredDrafts(now time.Time) {
 // settleDraftAfterSend runs after a successful send: the draft is deleted only when this send
 // was that draft (same Idempotency-Key) or it has expired. It reports whether one is still pending.
 func settleDraftAfterSend(convID, sentKey string) bool {
-	d, err := loadDraft(convID)
+	path, err := draftPath(convID)
 	if err != nil {
 		return false
 	}
-	if d.IdempotencyKey == sentKey || d.expired(time.Now()) {
-		deleteDraft(convID)
+	// Fast path: when no draft exists for this conversation, avoid creating .locks/ on normal sends.
+	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return false
 	}
-	return true
+	pending := false
+	_ = withDraftLock(convID, func() error {
+		d, err := loadDraft(convID)
+		if err != nil {
+			return nil
+		}
+		if d.IdempotencyKey == sentKey || d.expired(time.Now()) {
+			deleteDraftLocked(convID)
+			return nil
+		}
+		pending = true
+		return nil
+	})
+	return pending
 }
 
 // sendKey derives a stable Idempotency-Key from the logical message, so re-running the same
