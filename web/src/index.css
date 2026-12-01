@@ -52,8 +52,11 @@
   --nav-text: rgba(23, 21, 21, 0.86);
   --nav-text-2: rgba(23, 21, 21, 0.72);
   --nav-text-3: rgba(23, 21, 21, 0.52);
-  --nav-hover: rgba(23, 21, 21, 0.05);
+  --nav-hover: rgba(23, 21, 21, 0.04);
+  --nav-press: rgba(23, 21, 21, 0.078);
   --nav-active: var(--accent-soft);
+  /* Selected sidebar row: a bright tint of the Space accent under ink text, in both themes. */
+  --selected: #ffc2a3;
   --nav-fill: rgba(23, 21, 21, 0.04);
   --nav-fill-2: rgba(23, 21, 21, 0.08);
   --nav-line: rgba(23, 21, 21, 0.1);
@@ -114,7 +117,8 @@
   --nav-text: #dcdcd7;
   --nav-text-2: rgba(230, 230, 226, 0.7);
   --nav-text-3: rgba(230, 230, 226, 0.5);
-  --nav-hover: rgba(255, 255, 255, 0.06);
+  --nav-hover: rgba(255, 255, 255, 0.075);
+  --nav-press: rgba(255, 255, 255, 0.12);
   --nav-fill: rgba(255, 255, 255, 0.055);
   --nav-fill-2: rgba(255, 255, 255, 0.1);
   --nav-line: rgba(255, 255, 255, 0.085);
@@ -132,6 +136,7 @@
 
 /* Space accents; html[data-accent] is set from the active Space. Flame is the :root default. */
 [data-accent="gold"] {
+  --selected: #ffd440;
   --accent: #e8b42d;
   --accent-hover: #d9a520;
   --accent-fg: #1c1b19;
@@ -140,6 +145,7 @@
   --accent-ring: rgba(232, 180, 45, 0.25);
 }
 [data-accent="rose"] {
+  --selected: #ffbcd2;
   --accent: #e0457b;
   --accent-hover: #cd3a6e;
   --accent-fg: #ffffff;
@@ -148,6 +154,7 @@
   --accent-ring: rgba(224, 69, 123, 0.2);
 }
 [data-accent="iris"] {
+  --selected: #d0c8ff;
   --accent: #6c5ce7;
   --accent-hover: #5b4bd6;
   --accent-fg: #ffffff;
@@ -156,6 +163,7 @@
   --accent-ring: rgba(108, 92, 231, 0.2);
 }
 [data-accent="sky"] {
+  --selected: #b5d5ff;
   --accent: #2f80ed;
   --accent-hover: #2471d8;
   --accent-fg: #ffffff;
@@ -714,6 +722,140 @@ html.desktop .titlebar-drag textarea {
 .md hr {
   margin: 0.9em 0;
   border-color: var(--line);
+}
+
+/* Sidebar rows: 34px cells, 2px apart, with the highlight drawn on ::before so
+   hover, press and selection share one shape. Glyphs sit 16px from the sidebar edge. */
+.side-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--nav-text-strong);
+  text-align: left;
+}
+.side-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  transition: background-color 150ms ease-out;
+}
+.side-row:not([data-active]):hover::before {
+  background: var(--nav-hover);
+}
+.side-row:not([data-active]):active::before {
+  background: var(--nav-press);
+  transition: none;
+}
+.side-row[data-active] {
+  color: var(--sticker-ink);
+  font-weight: 600;
+}
+.side-row[data-active]::before {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--sticker-ink);
+}
+.side-row[data-active]:active::before {
+  background: color-mix(in srgb, var(--selected) 90%, var(--sticker-ink));
+}
+.side-row[data-tone="muted"]:not([data-active]) {
+  color: var(--nav-text-3);
+}
+.side-row[data-tone="unread"] .side-row-title {
+  font-weight: 600;
+}
+.side-row-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--nav-text-3);
+}
+.side-row-icon > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+.side-row[data-active] .side-row-icon,
+.side-row[data-active] .side-row-sub,
+.side-row[data-active] .side-row-meta {
+  color: var(--sticker-ink);
+}
+.side-row-title {
+  display: block;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.side-row-sub {
+  display: block;
+  min-width: 0;
+  flex: 1 1000 0%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--nav-text-3);
+}
+.side-row-meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--nav-text-3);
+}
+.side-row-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: inset 0 0 0 1.5px var(--sticker-ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 700;
+}
+.side-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  padding: 8px 2px 0 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--nav-text-3);
+}
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
