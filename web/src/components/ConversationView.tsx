@@ -7,7 +7,6 @@ import {
   Bell,
   BellOff,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Copy,
   CornerUpLeft,
@@ -273,33 +272,33 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
   const summaryAuthors = authors.slice(0, 3).join(", ") + (authors.length > 3 ? ` +${authors.length - 3}` : "");
   const lastAt = items[items.length - 1]?.created_at;
   return (
-    <div className="px-6 py-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-3 text-footnote text-fg-3 hover:text-fg transition-colors py-0.5"
-      >
-        <span className="w-[35px] flex justify-center shrink-0">
-          <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
-            {open ? <ChevronDown className="size-3 text-fg-3" /> : <ChevronRight className="size-3 text-fg-3" />}
+    <div className="px-6 pt-2">
+      <div className="flex items-center justify-center gap-2">
+        <span className="flex-1 min-w-3 h-px bg-line" />
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
+        >
+          <span className="truncate">
+            {items.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
           </span>
-        </span>
-        <span className="font-medium text-fg-2">{items.length} updates</span>
-        {summaryAuthors && <span className="text-fg-4 truncate">· {summaryAuthors}</span>}
-        {lastAt && (
-          <span title={formatTimestamp(lastAt)} className="tabular text-caption text-fg-4 shrink-0">
-            {formatClock(lastAt)}
-          </span>
-        )}
-      </button>
+          {lastAt && (
+            <span title={formatTimestamp(lastAt)} className="shrink-0">
+              {formatClock(lastAt)}
+            </span>
+          )}
+          <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+        <span className="flex-1 min-w-3 h-px bg-line" />
+      </div>
       {open && (
-        <div className="mt-1 ml-12 pl-3 border-l border-line space-y-1 animate-fade-in">
+        <div className="pt-1 pb-1 flex flex-col items-center gap-0.5 animate-fade-in">
           {items.map((m) => (
-            <div key={m.id} className="text-footnote text-fg-3 leading-relaxed">
-              <span className="font-medium text-fg-2">{m.author_display_name}</span>{" "}
-              {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-              <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-caption text-fg-4">
+            <div key={m.id} className="max-w-full truncate font-mono text-caption text-fg-4">
+              {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
+              <span title={formatTimestamp(m.created_at)} className="ml-2">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -347,24 +346,20 @@ function buildStreamEntries(messages: Message[], boundary: number, selfID: strin
 
 function DayDivider({ iso }: { iso: string }) {
   return (
-    <div className="sticky top-0 z-10 px-6 py-2.5 flex items-center gap-3 pointer-events-none">
-      <span className="flex-1 h-px bg-line" />
-      <span className="h-6 px-2.5 rounded-chip bg-panel border border-line-strong text-caption font-semibold text-fg-2 inline-flex items-center">
-        {formatDay(iso)}
-      </span>
-      <span className="flex-1 h-px bg-line" />
+    <div className="px-6 pt-5 pb-1 flex items-center gap-2 select-none">
+      <span className="flex-1 min-w-3 h-px bg-line" />
+      <span className="font-mono text-caption text-fg-4 whitespace-nowrap">{formatDay(iso)}</span>
+      <span className="flex-1 min-w-3 h-px bg-line" />
     </div>
   );
 }
 
 function UnreadDivider() {
   return (
-    <div data-unread-anchor="new" className="px-6 py-2 flex items-center gap-2.5 animate-fade-in">
-      <div className="flex-1 h-px bg-accent/70" />
-      <span className="h-[18px] px-1.5 rounded-[4px] bg-accent text-accent-fg text-label font-semibold uppercase tracking-[0.05em] inline-flex items-center">
-        New messages
-      </span>
-      <div className="flex-1 h-px bg-accent/70" />
+    <div data-unread-anchor="new" className="px-6 pt-3 pb-1 flex items-center gap-2 select-none animate-fade-in">
+      <div className="flex-1 min-w-3 h-px bg-accent/50" />
+      <span className="font-mono text-caption text-accent-text whitespace-nowrap">New messages</span>
+      <div className="flex-1 min-w-3 h-px bg-accent/50" />
     </div>
   );
 }
@@ -717,7 +712,7 @@ const MessageRow = memo(function MessageRow({
       {showDay && <DayDivider iso={m.created_at} />}
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
-        <article className="msg-row px-6 pt-5 flex items-start gap-3">
+        <article className="msg-row px-6 pt-3 pb-1 flex items-start gap-3">
           <div className="w-[35px] shrink-0">
             <button
               type="button"
@@ -757,23 +752,20 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-6 py-1.5 flex items-center gap-3 text-footnote text-fg-3">
-          <span className="w-[35px] flex justify-center shrink-0">
-            <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
-              <Sparkles className="size-3 text-fg-3" />
-            </span>
+        <div className="msg-row px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
+          <span className="flex-1 min-w-3 h-px bg-line" />
+          <span className="min-w-0 truncate">
+            {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
           </span>
-          <span className="min-w-0">
-            <span className="font-medium text-fg-2">{m.author_display_name}</span> {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-            <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-caption text-fg-4">
-              {formatClock(m.created_at)}
-            </span>
+          <span title={formatTimestamp(m.created_at)} className="shrink-0">
+            {formatClock(m.created_at)}
           </span>
+          <span className="flex-1 min-w-3 h-px bg-line" />
         </div>
       ) : (
         <article
-          className={`msg-row relative px-6 ${grouped ? "pt-1.5" : "pt-5"} flex items-start gap-3 group ${
-            highlighted ? "bg-accent-soft" : ""
+          className={`msg-row relative px-6 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-3 group transition-colors duration-150 ${
+            highlighted ? "bg-accent-soft" : toolbarPinned ? "bg-hover/60" : "hover:bg-hover/60"
           }`}
         >
           <div className="w-[35px] shrink-0">
@@ -921,7 +913,7 @@ const MessageRow = memo(function MessageRow({
                 toolbarPinned
                   ? "opacity-100 pointer-events-auto"
                   : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
-              } flex items-center gap-0.5 bg-card border border-line-strong rounded-control p-0.5 shadow-md z-20`}
+              } flex items-center gap-0.5 bg-card border border-line-seam rounded-container p-1 shadow-md z-20`}
             >
               <QuickReactionButton
                 reactions={m.reactions}
@@ -929,6 +921,7 @@ const MessageRow = memo(function MessageRow({
                 onToggle={(emoji, reacted) => onToggleReaction(m.id, emoji, reacted)}
               />
               <ReactionPickerButton
+                compact
                 reactions={m.reactions}
                 open={reactionPickerOpen}
                 onOpenChange={(open) => onReactionPickerChange(m.id, open)}
@@ -937,18 +930,20 @@ const MessageRow = memo(function MessageRow({
               <button
                 type="button"
                 title="Reply in thread"
+                aria-label="Reply"
                 onClick={() => onReply(m.id)}
-                className="h-7 px-2 rounded-chip text-footnote text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
+                className="size-7 rounded-chip text-fg-3 hover:bg-hover hover:text-fg flex items-center justify-center transition-colors"
               >
-                <CornerUpLeft className="size-3.5" /> Reply
+                <CornerUpLeft className="size-4" />
               </button>
               <button
                 type="button"
                 title="Create task from message"
+                aria-label="Create task"
                 onClick={() => onStartTask(m.id)}
-                className="h-7 px-2 rounded-chip text-footnote text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
+                className="size-7 rounded-chip text-fg-3 hover:bg-hover hover:text-fg flex items-center justify-center transition-colors"
               >
-                <ListPlus className="size-3.5" /> Task
+                <ListPlus className="size-4" />
               </button>
               <Menu
                 width={160}
@@ -960,11 +955,11 @@ const MessageRow = memo(function MessageRow({
                     aria-label="More message actions"
                     aria-expanded={open}
                     onClick={toggle}
-                    className={`size-7 rounded-chip text-fg-2 hover:bg-hover hover:text-fg flex items-center justify-center ${
+                    className={`size-7 rounded-chip text-fg-3 hover:bg-hover hover:text-fg flex items-center justify-center transition-colors ${
                       open ? "bg-hover text-fg" : ""
                     }`}
                   >
-                    <MoreHorizontal className="size-3.5" />
+                    <MoreHorizontal className="size-4" />
                   </button>
                 )}
               >

@@ -6,6 +6,21 @@ import { api, type Member, type Message, type ReactionGroup } from "../api";
 import { getReactionEmoji, REACTION_EMOJIS, type ReactionEmoji } from "../emojis";
 import { useAction, useFloatingPosition } from "./ui";
 
+/** Count that bumps once when it changes, never on first paint. */
+function ReactionCount({ n }: { n: number }) {
+  const prev = useRef(n);
+  const [bump, setBump] = useState(0);
+  useEffect(() => {
+    if (prev.current !== n) setBump((b) => b + 1);
+    prev.current = n;
+  }, [n]);
+  return (
+    <span key={bump} className={`inline-block font-mono text-label leading-none font-bold ${bump > 0 ? "animate-count-bump" : ""}`}>
+      {n}
+    </span>
+  );
+}
+
 export function EmojiIcon({ emoji, size = 13, className = "" }: { emoji: string; size?: number; className?: string }) {
   const meta = getReactionEmoji(emoji);
   return (
@@ -327,12 +342,12 @@ export function MessageReactions({
           onClick={() => onToggle(g.emoji, g.reacted)}
           className={`h-6 pl-1.5 pr-2 rounded-chip inline-flex items-center gap-1 text-footnote transition-colors ${
             g.reacted
-              ? "bg-accent-soft text-fg shadow-[inset_0_0_0_1.5px_var(--accent)]"
-              : "bg-hover text-fg-2 hover:bg-press"
+              ? "bg-accent-soft text-fg hover:brightness-95 active:brightness-90"
+              : "bg-hover text-fg-2 hover:bg-press active:bg-press"
           }`}
         >
           <EmojiIcon emoji={g.emoji} size={13} />
-          <span className="font-mono text-label leading-none font-bold">{g.count}</span>
+          <ReactionCount n={g.count} />
         </button>
       ))}
       <div className="relative">
