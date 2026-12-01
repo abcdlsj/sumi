@@ -847,6 +847,8 @@ func Run(args []string, stdout io.Writer) int {
 	_ = pairCmd.MarkFlagRequired("password")
 	root.AddCommand(pairCmd)
 
+	root.AddCommand(newAdminCommand(stdout, fail))
+
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil && exitCode == 0 {
 		exitCode = 2

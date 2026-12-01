@@ -39,6 +39,9 @@ func DBPath(root string) string { return filepath.Join(root, "sumi.db") }
 // ConfigPath is the desktop shell's config file inside root.
 func ConfigPath(root string) string { return filepath.Join(root, "desktop.json") }
 
+// AdminConfigPath stores the human operator CLI session and default space inside root (0600).
+func AdminConfigPath(root string) string { return filepath.Join(root, "admin.json") }
+
 // ComputerDir is the Computer daemon's state directory inside root.
 func ComputerDir(root string) string { return filepath.Join(root, "computer") }
 

@@ -10,7 +10,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sumi <server|computer|status|upgrade|version|pair|inbox|read|send|dm|members|follow|unfollow|mute|task|agent|channel>")
+		fmt.Fprintln(os.Stderr, "usage: sumi <server|computer|status|upgrade|version|pair|admin|inbox|read|send|dm|members|follow|unfollow|mute|task|agent|channel>")
 		os.Exit(2)
 	}
 	if code, handled := lifecycle.DispatchServiceCommand(os.Args[1:]); handled {
