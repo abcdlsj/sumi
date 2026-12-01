@@ -206,9 +206,10 @@ describe("AdminPanel", () => {
     expect(props.onTheme).toHaveBeenCalledWith("system");
 
     const fontGroup = screen.getByRole("tablist", { name: "Font family" });
-    fireEvent.click(within(fontGroup).getByRole("tab", { name: "Serif" }));
-    expect(document.documentElement.dataset.font).toBe("serif");
-    expect(readFontFamily()).toBe("serif");
+    expect(within(fontGroup).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Grotesk", "System"]);
+    fireEvent.click(within(fontGroup).getByRole("tab", { name: "System" }));
+    expect(document.documentElement.dataset.font).toBe("system");
+    expect(readFontFamily()).toBe("system");
 
     const sizeGroup = screen.getByRole("tablist", { name: "Text size" });
     fireEvent.click(within(sizeGroup).getByRole("tab", { name: "Large" }));

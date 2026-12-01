@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export type SendKeyPref = "enter" | "mod_enter";
 export type ChannelSortPref = "default" | "unread" | "name";
 export type LongMessagesPref = "expanded" | "collapsed";
-export type FontFamilyPref = "grotesk" | "inter" | "system" | "serif" | "mono";
+export type FontFamilyPref = "grotesk" | "system";
 export type FontSizePref = "sm" | "md" | "lg" | "xl";
 export type SpellCheckPref = "on" | "off";
 
@@ -252,7 +252,7 @@ export function useLongMessagesPref(): [LongMessagesPref, (next: LongMessagesPre
 
 export function readFontFamily(): FontFamilyPref {
   const v = readLS(FONT_FAMILY_KEY);
-  return v === "inter" || v === "system" || v === "serif" || v === "mono" ? v : "grotesk";
+  return v === "system" ? v : "grotesk";
 }
 
 export function applyFontFamily(pref: FontFamilyPref = readFontFamily()): void {

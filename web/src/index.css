@@ -323,17 +323,8 @@
   --code-line-height: 20px;
   --titlebar: 0px;
 }
-html[data-font="inter"] {
-  --font-ui: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-}
 html[data-font="system"] {
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-}
-html[data-font="serif"] {
-  --font-ui: "Iowan Old Style", Georgia, Cambria, "Songti SC", "STSong", "Noto Serif CJK SC", "Times New Roman", serif;
-}
-html[data-font="mono"] {
-  --font-ui: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
 }
 html[data-font-size="sm"] {
   --base-font-size: 13px;

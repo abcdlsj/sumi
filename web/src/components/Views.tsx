@@ -1114,10 +1114,7 @@ const SETTINGS_NAV: { id: SettingsSectionID; label: string; icon: ReactNode }[] 
 
 const FONT_FAMILY_LABELS: Record<FontFamilyPref, string> = {
   grotesk: "Grotesk",
-  inter: "Inter",
   system: "System",
-  serif: "Serif",
-  mono: "Mono",
 };
 
 const FONT_SIZE_LABELS: Record<FontSizePref, string> = {
@@ -1625,10 +1622,7 @@ export function AdminPanel({
                       onChange={setFontFamily}
                       options={[
                         { value: "grotesk", label: "Grotesk" },
-                        { value: "inter", label: "Inter" },
                         { value: "system", label: "System" },
-                        { value: "serif", label: "Serif" },
-                        { value: "mono", label: "Mono" },
                       ]}
                     />
                   </div>
