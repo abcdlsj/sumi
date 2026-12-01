@@ -437,7 +437,7 @@ describe("Workbench", () => {
     expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
   });
 
-  it("exposes working-agents popover, agent context menu, DM draft indicator, unread jump shortcut, and Unread palette group", async () => {
+  it("omits sidebar/rail working indicators while exposing agent context menu, DM draft indicator, unread jump shortcut, and Unread palette group", async () => {
     const dmLin = {
       id: "dm-lin",
       space_id: "sp-1",
@@ -474,11 +474,11 @@ describe("Workbench", () => {
     // DM row shows unsent draft pencil indicator.
     expect(within(sidebar).getByLabelText("Has draft")).toBeTruthy();
 
-    // Working-agents badge opens the shared popover.
-    fireEvent.click(within(sidebar).getByRole("button", { name: "1 working" }));
-    const pop = await screen.findByRole("dialog", { name: "Working now" });
-    expect(within(pop).getByText("Lin")).toBeTruthy();
-    fireEvent.keyDown(window, { key: "Escape" });
+    // Sidebar Agents header omits the working-count badge, and the rail Agents icon omits the breathing busy dot.
+    expect(within(sidebar).queryByRole("button", { name: /^\d+ working$/i })).toBeNull();
+    const railAgentsBtn = screen.getByRole("button", { name: "Agents" });
+    expect(railAgentsBtn.getAttribute("title")).toBe("Agents");
+    expect(railAgentsBtn.querySelector(".bg-nav-busy")).toBeNull();
 
     // Agent right-click context menu allows quick stop/inspect actions.
     fireEvent.contextMenu(within(sidebar).getByRole("button", { name: /Lin/ }));

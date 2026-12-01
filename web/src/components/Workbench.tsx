@@ -47,7 +47,6 @@ import { isDesktopShell } from "../shell";
 import { useTheme } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
 import { AgentForm } from "./AgentForm";
-import { WorkingAgentsPopover } from "./AgentVisibility";
 import { agentStatusText, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
@@ -264,8 +263,6 @@ export function Workbench({
   const [recentConvIDs, setRecentConvIDs] = useState<string[]>(() => readRecentConvs(spaceSlug));
   const [ctxMenu, setCtxMenu] = useState<{ conv: Conversation; x: number; y: number } | null>(null);
   const [agentCtxMenu, setAgentCtxMenu] = useState<{ member: Member; x: number; y: number } | null>(null);
-  const [workingPopOpen, setWorkingPopOpen] = useState(false);
-  const workingTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dm = useAction();
   const groupAct = useAction();
   const landed = useRef(false);
@@ -693,7 +690,6 @@ export function Workbench({
   );
   const dms = boot.conversations.filter((c) => c.kind === "dm");
   const agents = boot.members.filter((m) => m.kind === "agent");
-  const workingAgents = agents.filter((a) => a.agent?.runtime_state === "working");
   const errorAgents = agents.filter((a) => a.agent?.runtime_state === "error");
   const people = boot.members.filter((m) => m.kind === "human" && m.id !== boot.current_member.id);
   const onlineComputers = boot.computers.filter((c) => c.connection_status === "online").length;
@@ -907,10 +903,9 @@ export function Workbench({
     tab: AdminTab,
     icon: ReactNode,
     label: string,
-    opts?: { title?: string; dotTone?: "busy" | "danger" },
+    opts?: { title?: string; dotTone?: "danger" },
   ) => {
     const active = mainView.kind === "admin" && mainView.tab === tab;
-    const dotClass = opts?.dotTone === "danger" ? "bg-nav-danger" : "bg-nav-busy animate-breathe";
     return (
       <button
         key={tab}
@@ -922,8 +917,8 @@ export function Workbench({
         }`}
       >
         {icon}
-        {opts?.dotTone && (
-          <span className={`absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-[var(--nav-rail)] ${dotClass}`} />
+        {opts?.dotTone === "danger" && (
+          <span className="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-[var(--nav-rail)] bg-nav-danger" />
         )}
       </button>
     );
@@ -1058,13 +1053,8 @@ export function Workbench({
                 <PanelLeft className="size-[18px]" />
               </button>
               {railBtn("agents", <Bot />, "Agents", {
-                title:
-                  errorAgents.length > 0
-                    ? `Agents · ${errorAgents.length} error`
-                    : workingAgents.length > 0
-                      ? `Agents · ${workingAgents.length} working`
-                      : "Agents",
-                dotTone: errorAgents.length > 0 ? "danger" : workingAgents.length > 0 ? "busy" : undefined,
+                title: errorAgents.length > 0 ? `Agents · ${errorAgents.length} error` : "Agents",
+                dotTone: errorAgents.length > 0 ? "danger" : undefined,
               })}
               {railBtn("computers", <Monitor />, `Computers · ${onlineComputers} online`)}
               {railBtn("people", <Users />, "People")}
@@ -1267,48 +1257,7 @@ export function Workbench({
           })}
 
           <div>
-            <SectionLabel
-              action={
-                <div className="flex items-center gap-1">
-                  {workingAgents.length > 0 && (
-                    <>
-                      <button
-                        ref={workingTriggerRef}
-                        type="button"
-                        onClick={() => setWorkingPopOpen((v) => !v)}
-                        aria-expanded={workingPopOpen}
-                        aria-label={`${workingAgents.length} working`}
-                        title={`${workingAgents.length} ${workingAgents.length === 1 ? "agent" : "agents"} working right now`}
-                        className="h-5 px-1.5 rounded-[4px] bg-nav-fill hover:bg-nav-fill-2 text-[11px] font-medium text-nav-busy inline-flex items-center gap-1 transition-colors"
-                      >
-                        <span className="size-1.5 rounded-full bg-nav-busy animate-breathe shrink-0" />
-                        <span className="tabular">{workingAgents.length}</span>
-                      </button>
-                      <WorkingAgentsPopover
-                        boot={boot}
-                        agents={workingAgents}
-                        open={workingPopOpen}
-                        triggerRef={workingTriggerRef}
-                        align="left"
-                        onClose={() => setWorkingPopOpen(false)}
-                        onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
-                        onOpenDetail={setDetail}
-                        onStopAgent={
-                          canGovern
-                            ? (id) =>
-                                void groupAct.run(async () => {
-                                  await api.controlAgent(spaceSlug, id, "stop_turn");
-                                  void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                                })
-                            : undefined
-                        }
-                      />
-                    </>
-                  )}
-                  {canGovern && <SectionAdd label="New agent" onClick={() => openNewAgentDialog()} />}
-                </div>
-              }
-            >
+            <SectionLabel action={canGovern ? <SectionAdd label="New agent" onClick={() => openNewAgentDialog()} /> : undefined}>
               Agents
             </SectionLabel>
             <div className="space-y-0.5">
