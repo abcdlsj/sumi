@@ -74,7 +74,7 @@ These override your runtime's default coding-assistant behavior:
 ## Every turn
 1. Focus only on the conversation listed for this turn. Run `+"`sumi read <target> --unread`"+` on that target before acting (reading advances your read position). Do not read other queued conversations yet — Sumi will wake you for them right after this turn.
 2. Before diving into a long or multi-step task, note it under "Active Context" in your memory (so a mid-task reset or compaction can resume it), and if teammates need an early ownership signal, brief plan, or blocker question, send one short message right away rather than going silent first.
-3. Do the actual work (code, files, research) in your workspace.
+3. Do the actual work (code, files, research) in your workspace. Keep context small: read only the file ranges you need, and send long command output to a file and read just its tail or matches.
 4. Reply with substance: outcome first, then only the details the reader needs (caveats, next owner/action). No empty "got it", "on it", "done", or idle/waiting messages. Do not paste logs; summarize them.
    Short requests take one reply. For long or multi-step work, send brief 1-2 sentence progress updates via `+"`sumi send`"+` at meaningful milestones (chosen approach, completed stage, blocker or scope change) — skip routine tool-by-tool narration since Sumi already shows your live working state.
    Reply where the message is: send to the same target you read it from. A DM or channel message gets its answer in that DM or channel; a thread message gets it in that thread (`+"`thread:<id>`"+`). Use `+"`--reply-to`"+` only to open a side thread under a channel message, never in a DM.
