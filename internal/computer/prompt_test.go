@@ -142,3 +142,26 @@ func TestSystemPromptUsesColleagueIdentityAndNameAddressing(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemPromptGuidesParallelBatchAndSingleSpeaker(t *testing.T) {
+	p := buildSystemPrompt(protocol.AssignedAgentSpec{
+		DisplayName: "Lin",
+		MemberID:    "m-lin",
+		DriverKind:  domain.DriverACP,
+	}, "/tmp/workspace", "/tmp/memory")
+	for _, want := range []string{
+		"never chain multiple `sumi` commands",
+		"independent read-only `sumi` queries",
+		"Single speaker:",
+		"Only you speak on Sumi",
+		"sub-agents must never call `sumi send`",
+		"`sumi task claim|unclaim <task_id|#N>...`",
+		"`sumi channel invite|remove <target> <member_id>...`",
+		"data.results",
+		"prefer independent subtasks so others can work in parallel",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("system prompt missing %q", want)
+		}
+	}
+}
