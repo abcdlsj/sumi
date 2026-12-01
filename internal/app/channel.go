@@ -29,7 +29,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Member, in Cre
 	if !ok {
 		return domain.Conversation{}, domain.NewError(domain.CodePermissionDenied, "missing channel.create permission")
 	}
-	if err := domain.ValidateSlug(in.Slug); err != nil {
+	if err := domain.ValidateChannelSlug(in.Slug); err != nil {
 		return domain.Conversation{}, err
 	}
 	if in.Kind != domain.ConversationPublic && in.Kind != domain.ConversationPrivate {

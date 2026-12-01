@@ -384,6 +384,7 @@ type ChannelGroup struct {
 var (
 	displayNameRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 	slugRe        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	channelSlugRe = regexp.MustCompile(`^[a-z0-9]+([_-][a-z0-9]+)*$`)
 )
 
 func ValidateDisplayName(name string) error {
@@ -423,6 +424,13 @@ func ValidateSpaceAccent(accent string) error {
 func ValidateSlug(slug string) error {
 	if len(slug) < 1 || len(slug) > 32 || !slugRe.MatchString(slug) {
 		return NewError(CodeInvalidArgument, "slug must be 1-32 lowercase alphanumeric characters with single hyphens")
+	}
+	return nil
+}
+
+func ValidateChannelSlug(slug string) error {
+	if len(slug) < 1 || len(slug) > 32 || !channelSlugRe.MatchString(slug) {
+		return NewError(CodeInvalidArgument, "channel slug must be 1-32 lowercase alphanumeric characters with single hyphens or underscores")
 	}
 	return nil
 }

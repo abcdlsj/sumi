@@ -697,3 +697,17 @@ export function slugify(raw: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
 }
+
+/** Live-typing variant for channels: preserves single hyphens and underscores, e.g. "sumi_dev". */
+export function channelSlugInput(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/[_-]{2,}/g, (m) => m[0])
+    .replace(/^[_-]+/, "")
+    .slice(0, 32);
+}
+
+export function channelSlugify(raw: string): string {
+  return channelSlugInput(raw).replace(/[_-]+$/, "");
+}

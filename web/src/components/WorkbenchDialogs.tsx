@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Hash, Keyboard, Loader2, Lock, MessageSquare, Search } from "lucide-react";
-import { api, formatShortTime, formatTimestamp, slugInput, slugify, type ChannelGroup, type Member, type SearchHit } from "../api";
+import { api, channelSlugInput, channelSlugify, formatShortTime, formatTimestamp, slugInput, slugify, type ChannelGroup, type Member, type SearchHit } from "../api";
 import { isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { MemberAvatar } from "./Avatar";
 import { Button, Field, Modal, MultiSelectList, Segmented, useAction } from "./ui";
@@ -80,7 +80,7 @@ export function NewChannelDialog({
   async function submit(e: FormEvent) {
     e.preventDefault();
     await run(async () => {
-      const r = await api.createChannel(spaceSlug, slugify(slug), kind, topic.trim(), selectedMembers);
+      const r = await api.createChannel(spaceSlug, channelSlugify(slug), kind, topic.trim(), selectedMembers);
       await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
       onCreated(r.conversation.id);
     });
@@ -89,7 +89,7 @@ export function NewChannelDialog({
   return (
     <Modal open={open} onClose={onClose} label="New channel" title="New channel" description="Start with only the agents and people you invite; you can add more anytime.">
       <form onSubmit={submit} className="px-6 pb-6 pt-4 space-y-4">
-        <Field label="Name" autoFocus leading={<Hash />} value={slug} onChange={(e) => setSlug(slugInput(e.target.value))} placeholder="design-review" required />
+        <Field label="Name" autoFocus leading={<Hash />} value={slug} onChange={(e) => setSlug(channelSlugInput(e.target.value))} placeholder="sumi_dev" required />
         <Field label="Topic" optional value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What is this channel about?" />
         <div className="space-y-1.5">
           <div className="text-[13px] font-medium text-fg-2">Visibility</div>
