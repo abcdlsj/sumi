@@ -105,7 +105,7 @@ function CompactMessage({
             <button
               type="button"
               onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-              className="text-callout font-bold text-fg hover:underline underline-offset-2"
+              className="text-callout font-semibold text-fg hover:underline underline-offset-2"
             >
               {m.author_display_name}
             </button>
@@ -159,7 +159,7 @@ function CompactMessage({
           <button
             type="button"
             onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className="text-callout font-bold text-fg hover:underline underline-offset-2"
+            className="text-callout font-semibold text-fg hover:underline underline-offset-2"
           >
             {m.author_display_name}
           </button>
@@ -1643,7 +1643,7 @@ function AgentDetail({
           <MemberAvatar id={member.id} name={member.display_name} kind="agent" size="xl" state={st} ring="var(--panel)" />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 min-w-0">
-              <div className="font-display text-headline font-bold text-fg truncate">{member.display_name}</div>
+              <div className="font-display text-headline font-semibold text-fg truncate">{member.display_name}</div>
               <button
                 type="button"
                 title={`Copy @${member.display_name}`}
@@ -2027,7 +2027,7 @@ function HumanDetail({
         <div className="px-5 py-5 flex items-center gap-3.5">
           <MemberAvatar id={member.id} name={member.display_name} kind="human" size="xl" />
           <div className="min-w-0 flex-1">
-            <div className="font-display text-headline font-bold text-fg truncate">{member.display_name}</div>
+            <div className="font-display text-headline font-semibold text-fg truncate">{member.display_name}</div>
             <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
               <Badge className="capitalize">{member.access_level}</Badge>
               {isSelf && <Badge tone="accent">You</Badge>}

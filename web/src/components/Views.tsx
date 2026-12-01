@@ -1575,7 +1575,7 @@ export function AdminPanel({
                   onClick={() => jumpToSettings(item.id)}
                   className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors [&>svg]:size-4 ${
                     active
-                      ? "bg-hover text-fg font-bold"
+                      ? "bg-hover text-fg font-semibold"
                       : "text-fg-2 hover:bg-hover hover:text-fg font-medium"
                   }`}
                 >

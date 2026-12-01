@@ -168,7 +168,7 @@ function NavItem({
       aria-current={active ? "page" : undefined}
       className={`relative w-full h-8 px-2 rounded-control flex items-center gap-2 text-callout font-medium transition-colors duration-100 ${
         active
-          ? "bg-nav-active text-nav-fg-strong font-bold shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]"
+          ? "bg-nav-active text-nav-fg-strong font-semibold shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]"
           : dim
             ? "text-nav-fg-3 hover:bg-nav-hover"
             : bold

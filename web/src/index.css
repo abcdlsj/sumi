@@ -503,7 +503,7 @@ html.desktop .titlebar-drag textarea {
 .human-avatar {
   background: hsl(var(--avatar-h) 78% 86%);
   color: #171515;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .dark .human-avatar {
@@ -603,7 +603,7 @@ html.desktop .titlebar-drag textarea {
   text-underline-offset: 3px;
 }
 .md strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
 }
 .md ul {
@@ -659,7 +659,7 @@ html.desktop .titlebar-drag textarea {
 .md h2,
 .md h3,
 .md h4 {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
   line-height: 1.35;
 }

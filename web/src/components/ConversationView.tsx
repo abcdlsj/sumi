@@ -645,7 +645,7 @@ function MessageComposer({
               aria-label="Send"
               title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
               disabled={(!composer.trim() && draft.ids.length === 0) || draft.uploading || send.busy}
-              className="h-[30px] px-3 rounded-control border-[1.5px] border-sticker-ink bg-accent text-accent-fg shadow-sticker hover:bg-accent-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:border-line disabled:bg-subtle disabled:text-fg-4 disabled:shadow-none flex items-center justify-center gap-1.5 text-footnote font-bold transition-[background-color,transform,box-shadow]"
+              className="h-[30px] px-3 rounded-control border-[1.5px] border-sticker-ink bg-accent text-accent-fg shadow-sticker hover:bg-accent-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:border-line disabled:bg-subtle disabled:text-fg-4 disabled:shadow-none flex items-center justify-center gap-1.5 text-footnote font-semibold transition-[background-color,transform,box-shadow]"
             >
               <span>Send</span>
               <SendHorizontal className="size-3.5" />
@@ -764,7 +764,7 @@ const MessageRow = memo(function MessageRow({
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className="text-subhead font-bold text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
+                className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
               >
                 {m.author_display_name}
               </button>
@@ -835,7 +835,7 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className="text-subhead font-bold text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
+                    className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
                   >
                     {m.author_display_name}
                   </button>

@@ -423,8 +423,8 @@ export const MessageBody = memo(function MessageBody({
 
         const isSelf = member.id === selfID;
         const base = isSelf
-          ? "inline-flex items-baseline px-1 rounded-[4px] font-bold bg-accent-soft text-fg transition-colors"
-          : "inline-flex items-baseline px-1 rounded-[4px] font-bold bg-hover text-fg transition-colors";
+          ? "inline-flex items-baseline px-1 rounded-[4px] font-medium bg-accent-soft text-fg transition-colors"
+          : "inline-flex items-baseline px-1 rounded-[4px] font-medium bg-hover text-fg transition-colors";
         const hover = isSelf
           ? " hover:underline decoration-[1.5px] underline-offset-[3px]"
           : " hover:bg-press hover:underline decoration-[1.5px] underline-offset-[3px]";
