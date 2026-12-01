@@ -117,7 +117,7 @@ describe("AgentVisibility", () => {
     expect(onOpenConv).toHaveBeenCalledWith("c-eng");
   });
 
-  it("places each agent read receipt on the latest message at or below its read_seq as quiet text", () => {
+  it("shows read receipts only under the last text message, for agents that reached it", () => {
     const msgs = [makeMsg(1, lisi, "one"), makeMsg(2, lisi, "two"), makeMsg(3, lisi, "three")];
     const map = buildAgentReadMap(
       msgs,
@@ -128,19 +128,19 @@ describe("AgentVisibility", () => {
       [lisi, lin, kira],
     );
     expect(map.get("m-1")).toBeUndefined();
-    expect(map.get("m-2")?.map((m) => m.id)).toEqual([lin.id]);
+    expect(map.get("m-2")).toBeUndefined();
     expect(map.get("m-3")?.map((m) => m.id)).toEqual([kira.id]);
 
     const onSelect = vi.fn();
-    render(<AgentReadReceipts agents={map.get("m-2")} boot={boot} onSelectAgent={onSelect} />);
+    render(<AgentReadReceipts agents={map.get("m-3")} boot={boot} onSelectAgent={onSelect} />);
     const receipts = screen.getByTestId("agent-read-receipts");
-    expect(receipts.getAttribute("aria-label")).toContain("Lin");
+    expect(receipts.getAttribute("aria-label")).toContain("Kira");
     expect(within(receipts).queryByRole("img")).toBeNull();
-    fireEvent.click(within(receipts).getByRole("button", { name: "Lin" }));
-    expect(onSelect).toHaveBeenCalledWith(lin.id);
+    fireEvent.click(within(receipts).getByRole("button", { name: "Kira" }));
+    expect(onSelect).toHaveBeenCalledWith(kira.id);
   });
 
-  it("omits an agent's read receipt on its own message while keeping other agents who read it", () => {
+  it("omits the author of the last message from its read receipts", () => {
     const msgs = [makeMsg(1, lisi, "one"), makeMsg(2, lin, "reply from lin")];
     const map = buildAgentReadMap(
       msgs,

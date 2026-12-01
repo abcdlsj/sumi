@@ -161,22 +161,23 @@ export function buildAgentReadMap(
 ): Map<string, Member[]> {
   const map = new Map<string, Member[]>();
   if (!messages || messages.length === 0 || !agentReads || agentReads.length === 0) return map;
+  // Receipts only ever sit under the conversation's last text message.
+  let last: Message | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].kind === "text") {
+      last = messages[i];
+      break;
+    }
+  }
+  if (!last) return map;
   const byID = new Map(members.map((m) => [m.id, m]));
+  const readers: Member[] = [];
   for (const r of agentReads) {
     const member = byID.get(r.member_id);
-    if (!member || member.kind !== "agent") continue;
-    let target: Message | undefined;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].kind === "text" && messages[i].seq <= r.read_seq) {
-        target = messages[i];
-        break;
-      }
-    }
-    if (!target || target.author_member_id === member.id) continue;
-    const list = map.get(target.id);
-    if (list) list.push(member);
-    else map.set(target.id, [member]);
+    if (!member || member.kind !== "agent" || member.id === last.author_member_id) continue;
+    if (r.read_seq >= last.seq) readers.push(member);
   }
+  if (readers.length > 0) map.set(last.id, readers);
   return map;
 }
 
