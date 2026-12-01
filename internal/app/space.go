@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/abcdlsj/sumi/internal/domain"
+	"github.com/abcdlsj/sumi/internal/protocol"
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
@@ -315,6 +317,143 @@ func (s *Service) UpdateSpace(ctx context.Context, actor domain.Member, name, ac
 	}
 	s.dispatchPostCommit(events, nil)
 	return sp, nil
+}
+
+// DeleteSpace permanently removes a Space and all of its conversations, messages, tasks,
+// attachments metadata, and members, then instructs online Computers to retire its Agents.
+func (s *Service) DeleteSpace(ctx context.Context, actor domain.Member) error {
+	if actor.Kind != domain.MemberKindHuman || actor.AccessLevel != domain.AccessOwner {
+		return domain.NewError(domain.CodePermissionDenied, "only the space owner can delete a space")
+	}
+
+	type hostedRef struct {
+		agentID    string
+		computerID string
+		online     bool
+	}
+	var hosted []hostedRef
+	var unreferencedSHAs []string
+	var spaceSlug string
+
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var avatarSHA string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT slug, COALESCE(avatar_sha256, '') FROM spaces WHERE id = ?`, actor.SpaceID,
+		).Scan(&spaceSlug, &avatarSHA); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.NewError(domain.CodeNotFound, "space not found")
+			}
+			return domain.WrapError(domain.CodeInternal, "query space", err)
+		}
+
+		agentRows, err := tx.QueryContext(ctx,
+			`SELECT a.member_id, COALESCE(a.computer_id, ''), COALESCE(c.connection_status, '')
+			 FROM agents a
+			 LEFT JOIN computers c ON c.id = a.computer_id
+			 WHERE a.space_id = ?`,
+			actor.SpaceID,
+		)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "list space agents", err)
+		}
+		for agentRows.Next() {
+			var aid, cid, status string
+			if err := agentRows.Scan(&aid, &cid, &status); err != nil {
+				_ = agentRows.Close()
+				return domain.WrapError(domain.CodeInternal, "scan space agent", err)
+			}
+			hosted = append(hosted, hostedRef{agentID: aid, computerID: cid, online: status == "online"})
+		}
+		if err := agentRows.Err(); err != nil {
+			_ = agentRows.Close()
+			return domain.WrapError(domain.CodeInternal, "list space agents", err)
+		}
+		_ = agentRows.Close()
+
+		candidates := make(map[string]struct{})
+		if avatarSHA != "" {
+			candidates[avatarSHA] = struct{}{}
+		}
+		shaRows, err := tx.QueryContext(ctx, `SELECT DISTINCT sha256 FROM attachments WHERE space_id = ?`, actor.SpaceID)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "list space attachments", err)
+		}
+		for shaRows.Next() {
+			var sha string
+			if err := shaRows.Scan(&sha); err == nil && sha != "" {
+				candidates[sha] = struct{}{}
+			}
+		}
+		_ = shaRows.Close()
+
+		stmts := []string{
+			`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE space_id = ?)`,
+			`DELETE FROM attachments WHERE space_id = ?`,
+			`DELETE FROM tasks WHERE space_id = ?`,
+			`DELETE FROM messages WHERE space_id = ?`,
+			`DELETE FROM conversations WHERE space_id = ? AND parent_conversation_id IS NOT NULL`,
+			`DELETE FROM conversations WHERE space_id = ?`,
+			`DELETE FROM member_permissions WHERE space_id = ?`,
+			`DELETE FROM agents WHERE space_id = ?`,
+			`DELETE FROM channel_groups WHERE space_id = ?`,
+			`DELETE FROM members WHERE space_id = ?`,
+			`DELETE FROM events WHERE space_id = ?`,
+			`DELETE FROM spaces WHERE id = ?`,
+		}
+		for _, q := range stmts {
+			if _, err := tx.ExecContext(ctx, q, actor.SpaceID); err != nil {
+				return domain.WrapError(domain.CodeInternal, "delete space data", err)
+			}
+		}
+
+		for sha := range candidates {
+			if !objectReferencedTx(ctx, tx, sha) {
+				unreferencedSHAs = append(unreferencedSHAs, sha)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, sha := range unreferencedSHAs {
+		_ = s.store.Objects().Remove(sha)
+	}
+	s.activityMu.Lock()
+	for _, h := range hosted {
+		delete(s.activity, h.agentID)
+	}
+	s.activityMu.Unlock()
+
+	payload, _ := json.Marshal(map[string]any{"space_id": actor.SpaceID, "slug": spaceSlug})
+	s.hub.Publish(domain.SpaceEvent{
+		SpaceID:     actor.SpaceID,
+		Kind:        "space.deleted",
+		PayloadJSON: string(payload),
+		CreatedAt:   s.now(),
+	})
+
+	for _, h := range hosted {
+		if h.computerID != "" && h.online {
+			s.notifier.SendControl(h.computerID, protocol.AgentControlFrame{
+				AgentMemberID: h.agentID,
+				Action:        "retire",
+			})
+		}
+	}
+	return nil
+}
+
+func objectReferencedTx(ctx context.Context, tx *sql.Tx, sha string) bool {
+	var cnt int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM attachments WHERE sha256 = ?) + (SELECT COUNT(*) FROM spaces WHERE avatar_sha256 = ?)`,
+		sha, sha,
+	).Scan(&cnt); err != nil {
+		return true
+	}
+	return cnt > 0
 }
 
 // placeableComputerStatusTx enforces who may place an Agent on a Computer: a Human only on a

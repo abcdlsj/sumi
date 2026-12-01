@@ -598,6 +598,23 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 		close(sendCh)
 	}()
 
+	// Retire any locally tracked agents no longer assigned by the Server (e.g. retired or space deleted while offline).
+	assigned := make(map[string]struct{}, len(ack.HelloAck.Agents))
+	for _, sp := range ack.HelloAck.Agents {
+		assigned[sp.MemberID] = struct{}{}
+	}
+	var staleIDs []string
+	d.mu.RLock()
+	for id := range d.agents {
+		if _, ok := assigned[id]; !ok {
+			staleIDs = append(staleIDs, id)
+		}
+	}
+	d.mu.RUnlock()
+	for _, id := range staleIDs {
+		d.retireAgent(id)
+	}
+
 	// Provision all assigned agents and trigger initial inbox check on reconnect.
 	for _, sp := range ack.HelloAck.Agents {
 		d.provisionAndWake(ctx, sp, "reconnect")

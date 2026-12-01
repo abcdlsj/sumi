@@ -135,6 +135,7 @@ func (s *Server) registerRoutes() {
 	r.Route("/api/v1/spaces/{spaceSlug}", func(r chi.Router) {
 		r.Get("/bootstrap", s.handleBootstrap)
 		r.Patch("/", s.asHuman(s.handleUpdateSpace))
+		r.Delete("/", s.asHuman(s.handleDeleteSpace))
 		r.Get("/events", s.handleSSE)
 
 		r.Get("/members", s.asHuman(s.handleListMembers))
@@ -143,6 +144,8 @@ func (s *Server) registerRoutes() {
 		r.Get("/computers", s.handleListComputers)
 
 		r.Post("/agents", s.asHuman(s.handleCreateAgent))
+		r.Patch("/agents/{agentID}", s.asHuman(s.handleUpdateAgentProfile))
+		r.Delete("/agents/{agentID}", s.asHuman(s.handleRetireAgent))
 		r.Post("/action-cards/{messageID}/dismiss", s.asHuman(s.handleDismissActionCard))
 		r.Post("/agents/{agentID}/control", s.asHuman(s.handleControlAgent))
 		r.Put("/agents/{agentID}/driver", s.asHuman(s.handleUpdateAgentDriver))
@@ -162,6 +165,7 @@ func (s *Server) registerRoutes() {
 		r.Put("/conversations/{convID}/group", s.asHuman(s.handleSetConversationGroup))
 		r.Post("/conversations/{convID}/archive", s.asHuman(s.handleArchiveChannel))
 		r.Post("/conversations/{convID}/unarchive", s.asHuman(s.handleUnarchiveChannel))
+		r.Delete("/conversations/{convID}", s.asHuman(s.handleDeleteChannel))
 		r.Post("/dm", s.asHuman(s.handleCreateDM))
 		r.Get("/conversations/{convID}/messages", s.asHuman(s.handleListMessages))
 		r.Post("/conversations/{convID}/messages", s.asHuman(s.handleSendMessage))

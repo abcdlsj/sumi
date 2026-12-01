@@ -274,6 +274,163 @@ func (s *Service) UpdateAgentDriver(ctx context.Context, actor domain.Member, ag
 	return s.GetMember(ctx, actor.SpaceID, agentMemberID)
 }
 
+// UpdateAgentProfile updates an Agent's display_name and/or role_text and re-provisions its Computer.
+func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, agentMemberID string, displayName, roleText *string) (domain.Member, error) {
+	ok, err := hasPermission(ctx, s.store.ReadDB(), actor, domain.PermAgentCreate)
+	if err != nil {
+		return domain.Member{}, err
+	}
+	if !ok {
+		return domain.Member{}, domain.NewError(domain.CodePermissionDenied, "missing agent.create permission")
+	}
+	if displayName == nil && roleText == nil {
+		return domain.Member{}, domain.NewError(domain.CodeInvalidArgument, "display_name or role_text is required")
+	}
+	var newName string
+	if displayName != nil {
+		newName = strings.TrimSpace(*displayName)
+		if err := domain.ValidateDisplayName(newName); err != nil {
+			return domain.Member{}, err
+		}
+	}
+
+	var spec protocol.AssignedAgentSpec
+	var computerID, compStatus string
+	var events []domain.SpaceEvent
+	err = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var compID, status sql.NullString
+		var dk, cfgJSON string
+		row := tx.QueryRowContext(ctx,
+			`SELECT `+agentSpecColumns+`, a.computer_id, c.connection_status
+			 FROM agents a JOIN members m ON m.id = a.member_id
+			 LEFT JOIN computers c ON c.id = a.computer_id
+			 WHERE a.member_id = ? AND a.space_id = ? AND m.retired_at IS NULL`,
+			agentMemberID, actor.SpaceID,
+		)
+		if err := row.Scan(&spec.MemberID, &spec.SpaceID, &spec.DisplayName, &spec.RoleText, &dk, &cfgJSON, &compID, &status); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.NewError(domain.CodeNotFound, "agent not found")
+			}
+			return domain.WrapError(domain.CodeInternal, "query agent", err)
+		}
+		computerID, compStatus = compID.String, status.String
+		spec.DriverKind = domain.DriverKind(dk)
+		spec.DriverConfig = domain.ParseDriverConfig(cfgJSON)
+
+		if displayName != nil && newName != spec.DisplayName {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE members SET display_name = ? WHERE id = ?`, newName, agentMemberID,
+			); err != nil {
+				if store.IsUniqueViolation(err) {
+					return domain.NewError(domain.CodeConflict, "display_name already taken in this space")
+				}
+				return domain.WrapError(domain.CodeInternal, "update agent name", err)
+			}
+			spec.DisplayName = newName
+		}
+		if roleText != nil {
+			trimmed := strings.TrimSpace(*roleText)
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE agents SET role_text = ? WHERE member_id = ?`, trimmed, agentMemberID,
+			); err != nil {
+				return domain.WrapError(domain.CodeInternal, "update agent role", err)
+			}
+			spec.RoleText = trimmed
+		}
+
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "agent.updated", map[string]any{
+			"member_id": agentMemberID,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return domain.Member{}, err
+	}
+	s.dispatchPostCommit(events, nil)
+	if computerID != "" && compStatus == "online" {
+		s.notifier.SendControl(computerID, protocol.AgentControlFrame{
+			AgentMemberID: agentMemberID,
+			Action:        "provision",
+			Spec:          &spec,
+		})
+	}
+	return s.GetMember(ctx, actor.SpaceID, agentMemberID)
+}
+
+// RetireAgent soft-retires an Agent, removing its channel memberships and permissions,
+// freeing its display name for reuse, and instructing its hosting Computer to stop its sidecar.
+func (s *Service) RetireAgent(ctx context.Context, actor domain.Member, agentMemberID string) error {
+	if actor.Kind != domain.MemberKindHuman || (actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin) {
+		return domain.NewError(domain.CodePermissionDenied, "only owner or admin can retire an agent")
+	}
+	now := s.now()
+	var compID, compStatus string
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var cid, status sql.NullString
+		err := tx.QueryRowContext(ctx,
+			`SELECT a.computer_id, c.connection_status
+			 FROM agents a
+			 JOIN members m ON m.id = a.member_id
+			 LEFT JOIN computers c ON c.id = a.computer_id
+			 WHERE a.member_id = ? AND a.space_id = ? AND m.kind = 'agent' AND m.retired_at IS NULL`,
+			agentMemberID, actor.SpaceID,
+		).Scan(&cid, &status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.NewError(domain.CodeNotFound, "agent not found")
+		}
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "query agent", err)
+		}
+		compID, compStatus = cid.String, status.String
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE members SET retired_at = ? WHERE id = ?`,
+			store.FormatTime(now), agentMemberID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "retire member", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE agents SET runtime_state = 'offline', focus_conversation_id = NULL, last_error_code = '', last_error_detail = '', runtime_state_updated_at = ? WHERE member_id = ?`,
+			store.FormatTime(now), agentMemberID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "update retired agent", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_members WHERE member_id = ?`, agentMemberID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "remove retired agent from channels", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM member_permissions WHERE member_id = ?`, agentMemberID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "revoke retired agent permissions", err)
+		}
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "agent.retired", map[string]any{
+			"member_id": agentMemberID,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.activityMu.Lock()
+	delete(s.activity, agentMemberID)
+	s.activityMu.Unlock()
+	s.dispatchPostCommit(events, nil)
+	if compID != "" && compStatus == "online" {
+		s.notifier.SendControl(compID, protocol.AgentControlFrame{
+			AgentMemberID: agentMemberID,
+			Action:        "retire",
+		})
+	}
+	return nil
+}
+
 // GetMember returns one non-retired member with its Browser-safe agent projection.
 
 func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agentMemberID string, state domain.RuntimeState, focusConvID, errorCode, errorDetail string, activity *domain.AgentActivity) error {
@@ -341,12 +498,12 @@ func (s *Service) ControlAgent(ctx context.Context, actor domain.Member, agentMe
 	if actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin {
 		return domain.NewError(domain.CodePermissionDenied, "only owner or admin can control agent runtime")
 	}
-	if action != "restart" && action != "reset_session" && action != "stop_turn" {
-		return domain.NewError(domain.CodeInvalidArgument, "action must be restart, reset_session, or stop_turn")
+	if action != "restart" && action != "reset_session" && action != "reset_memory" && action != "stop_turn" {
+		return domain.NewError(domain.CodeInvalidArgument, "action must be restart, reset_session, reset_memory, or stop_turn")
 	}
 	var compID string
 	err := s.store.ReadDB().QueryRowContext(ctx,
-		`SELECT computer_id FROM agents WHERE member_id = ? AND space_id = ?`,
+		`SELECT a.computer_id FROM agents a JOIN members m ON m.id = a.member_id WHERE a.member_id = ? AND a.space_id = ? AND m.retired_at IS NULL`,
 		agentMemberID, actor.SpaceID,
 	).Scan(&compID)
 	if errors.Is(err, sql.ErrNoRows) || compID == "" {

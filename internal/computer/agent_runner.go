@@ -138,6 +138,58 @@ func (d *Daemon) provisionAgent(spec protocol.AssignedAgentSpec) *hostedAgent {
 	return ag
 }
 
+// retireAgent cancels any in-flight turn, closes the sidecar/driver, and unregisters the agent locally.
+func (d *Daemon) retireAgent(agentID string) {
+	d.mu.Lock()
+	ag := d.agents[agentID]
+	if ag != nil {
+		delete(d.agents, agentID)
+		if ag.driverToken != "" {
+			delete(d.tokenToAgent, ag.driverToken)
+		}
+	}
+	d.mu.Unlock()
+	if ag == nil {
+		return
+	}
+	ag.mu.Lock()
+	cancelTurn := ag.cancelTurn
+	drv := ag.drv
+	ag.drv = nil
+	ag.dirty = false
+	ag.stopRequested = true
+	ag.pendingRetry = nil
+	ag.stopSteerTimerLocked()
+	ag.resetBreakerLocked()
+	ag.resetWakeGuardLocked()
+	ag.mu.Unlock()
+	if cancelTurn != nil {
+		cancelTurn(errTurnStopped)
+	}
+	if drv != nil {
+		go func() { _ = drv.Close() }()
+	}
+}
+
+// resetAgentMemory clears notes/ and resets MEMORY.md back to the blank template while preserving workspace/.
+func resetAgentMemory(memoryDir string) error {
+	if strings.TrimSpace(memoryDir) == "" {
+		return nil
+	}
+	if err := os.RemoveAll(filepath.Join(memoryDir, "notes")); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(memoryDir, 0o700); err != nil {
+		return err
+	}
+	memFile := filepath.Join(memoryDir, "MEMORY.md")
+	tmp := memFile + ".tmp"
+	if err := os.WriteFile(tmp, []byte(memoryTemplate), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, memFile)
+}
+
 // ensureAgentHome makes an Agent Home's storage usable again and reports whether it had to be
 // rebuilt. It only runs at provisioning otherwise, so an externally removed workspace would
 // fail every turn until the spec changes or the Computer restarts.
@@ -313,6 +365,40 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 			d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
 			d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_session")
 		}
+	case "reset_memory":
+		d.mu.RLock()
+		ag := d.agents[ctrl.AgentMemberID]
+		d.mu.RUnlock()
+		if ag == nil {
+			return
+		}
+		ag.mu.Lock()
+		cancelTurn := ag.cancelTurn
+		drv := ag.drv
+		memDir := ag.memoryDir
+		if ag.busy {
+			ag.dirty = false
+			ag.stopRequested = true
+		}
+		ag.pendingRetry = nil
+		ag.resetBreakerLocked()
+		ag.resetWakeGuardLocked()
+		ag.mu.Unlock()
+		if cancelTurn != nil {
+			cancelTurn(errTurnStopped)
+		}
+		if drv != nil {
+			_ = drv.ResetSession()
+		}
+		if err := resetAgentMemory(memDir); err != nil {
+			d.logger.Warn("Reset memory failed", "agent_id", ctrl.AgentMemberID, "error", err.Error())
+		}
+		if drv != nil {
+			d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
+			d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_memory")
+		}
+	case "retire":
+		d.retireAgent(ctrl.AgentMemberID)
 	case "restart":
 		d.mu.RLock()
 		ag := d.agents[ctrl.AgentMemberID]

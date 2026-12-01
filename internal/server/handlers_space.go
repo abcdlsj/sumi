@@ -127,6 +127,14 @@ func (s *Server) handleUpdateSpace(w http.ResponseWriter, r *http.Request, actor
 	writeJSON(w, http.StatusOK, map[string]any{"space": sp})
 }
 
+func (s *Server) handleDeleteSpace(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.DeleteSpace(r.Context(), actor); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	members, err := s.svc.ListMembers(r.Context(), actor.SpaceID)
 	if err != nil {
@@ -243,6 +251,31 @@ func (s *Server) handleUpdateAgentDriver(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agent": agent})
+}
+
+func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		DisplayName *string `json:"display_name"`
+		RoleText    *string `json:"role_text"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	agent, err := s.svc.UpdateAgentProfile(r.Context(), actor, chi.URLParam(r, "agentID"), body.DisplayName, body.RoleText)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agent": agent})
+}
+
+func (s *Server) handleRetireAgent(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.RetireAgent(r.Context(), actor, chi.URLParam(r, "agentID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleControlAgent(w http.ResponseWriter, r *http.Request, actor domain.Member) {

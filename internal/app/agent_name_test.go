@@ -68,18 +68,14 @@ func TestCreateAgentRejectsAutoNameWhenPoolExhausted(t *testing.T) {
 	svc, _, space, owner, comp := setupTestService(t)
 	ctx := context.Background()
 
-	// Occupy every pool name, including a retired member to prove it still counts.
+	// Occupy every pool name with active members.
 	created := store.FormatTime(time.Now().UTC())
 	if err := svc.Store().WithWriteTx(ctx, func(tx *sql.Tx) error {
 		for i, name := range agentNamePool {
-			var retired any
-			if i == 0 {
-				retired = created
-			}
 			_, err := tx.ExecContext(ctx,
-				`INSERT INTO members (id, space_id, user_id, kind, display_name, access_level, created_at, retired_at)
-				 VALUES (?, ?, NULL, 'agent', ?, 'member', ?, ?)`,
-				fmt.Sprintf("filler-%d", i), space.ID, name, created, retired,
+				`INSERT INTO members (id, space_id, user_id, kind, display_name, access_level, created_at)
+				 VALUES (?, ?, NULL, 'agent', ?, 'member', ?)`,
+				fmt.Sprintf("filler-%d", i), space.ID, name, created,
 			)
 			if err != nil {
 				return err
@@ -103,7 +99,26 @@ func TestCreateAgentRejectsAutoNameWhenPoolExhausted(t *testing.T) {
 		t.Fatalf("expected the error to demand an explicit display_name, got %q", domainErr.Message)
 	}
 
-	// An explicit name still works once the pool is drained.
+	// Retiring one pool member frees its display name for reuse.
+	if err := svc.Store().WithWriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE members SET retired_at = ? WHERE id = 'filler-0'`, created)
+		return err
+	}); err != nil {
+		t.Fatalf("retire filler-0: %v", err)
+	}
+	reused, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		RoleText:   "Generalist",
+		ComputerID: comp.ID,
+		DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("expected retired pool name to be reused, got %v", err)
+	}
+	if reused.DisplayName != agentNamePool[0] {
+		t.Fatalf("expected reused pool name %q, got %q", agentNamePool[0], reused.DisplayName)
+	}
+
+	// An explicit name still works once the pool is drained again.
 	explicit, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
 		DisplayName: "Kira",
 		RoleText:    "Generalist",

@@ -565,6 +565,119 @@ func (s *Service) UnarchiveChannel(ctx context.Context, actor domain.Member, cha
 	return conv, nil
 }
 
+// DeleteChannel permanently removes a non-#general channel along with its child threads, tasks,
+// messages, and attachment rows so the slug can be reused cleanly for a fresh context phase.
+func (s *Service) DeleteChannel(ctx context.Context, actor domain.Member, channelID string) error {
+	if actor.Kind != domain.MemberKindHuman || (actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin) {
+		return domain.NewError(domain.CodePermissionDenied, "only owners and admins can delete channels")
+	}
+	var events []domain.SpaceEvent
+	var unreferencedSHAs []string
+
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		c, err := loadConvMeta(ctx, tx, channelID)
+		if err != nil {
+			return err
+		}
+		if c.SpaceID != actor.SpaceID {
+			return domain.NewError(domain.CodePermissionDenied, "conversation belongs to another space")
+		}
+		if c.Kind != domain.ConversationPublic && c.Kind != domain.ConversationPrivate {
+			return domain.NewError(domain.CodeInvalidArgument, "only public or private channels can be deleted")
+		}
+		if strings.EqualFold(c.Slug, "general") {
+			return domain.NewError(domain.CodeInvalidArgument, "cannot delete #general channel")
+		}
+
+		// Collect attachment ids/hashes referenced by messages in this channel or its child conversations.
+		attRows, err := tx.QueryContext(ctx,
+			`SELECT DISTINCT a.id, a.sha256
+			 FROM message_attachments ma
+			 JOIN messages m ON m.id = ma.message_id
+			 JOIN attachments a ON a.id = ma.attachment_id
+			 WHERE m.conversation_id = ?
+			    OR m.conversation_id IN (SELECT id FROM conversations WHERE parent_conversation_id = ?)`,
+			c.ID, c.ID,
+		)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "list channel attachments", err)
+		}
+		var attIDs []string
+		candidates := make(map[string]struct{})
+		for attRows.Next() {
+			var aid, sha string
+			if err := attRows.Scan(&aid, &sha); err == nil {
+				attIDs = append(attIDs, aid)
+				if sha != "" {
+					candidates[sha] = struct{}{}
+				}
+			}
+		}
+		_ = attRows.Close()
+
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM message_attachments
+			 WHERE message_id IN (
+				SELECT id FROM messages
+				WHERE conversation_id = ?
+				   OR conversation_id IN (SELECT id FROM conversations WHERE parent_conversation_id = ?)
+			 )`,
+			c.ID, c.ID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete channel message attachments", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE channel_id = ?`, c.ID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete channel tasks", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM messages
+			 WHERE conversation_id = ?
+			    OR conversation_id IN (SELECT id FROM conversations WHERE parent_conversation_id = ?)`,
+			c.ID, c.ID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete channel messages", err)
+		}
+		for _, aid := range attIDs {
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM attachments WHERE id = ? AND NOT EXISTS (SELECT 1 FROM message_attachments WHERE attachment_id = ?)`,
+				aid, aid,
+			); err != nil {
+				return domain.WrapError(domain.CodeInternal, "delete channel attachment", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE parent_conversation_id = ?`, c.ID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete child conversations", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, c.ID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete channel", err)
+		}
+
+		for sha := range candidates {
+			if !objectReferencedTx(ctx, tx, sha) {
+				unreferencedSHAs = append(unreferencedSHAs, sha)
+			}
+		}
+
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.deleted", map[string]any{
+			"conversation_id": c.ID,
+			"slug":            c.Slug,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, sha := range unreferencedSHAs {
+		_ = s.store.Objects().Remove(sha)
+	}
+	s.dispatchPostCommit(events, nil)
+	return nil
+}
+
 // ListArchivedChannels returns archived public/private channels visible to viewer.
 func (s *Service) ListArchivedChannels(ctx context.Context, viewer domain.Member) ([]domain.Conversation, error) {
 	isAdmin := viewer.Kind == domain.MemberKindHuman && (viewer.AccessLevel == domain.AccessOwner || viewer.AccessLevel == domain.AccessAdmin)

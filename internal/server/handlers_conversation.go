@@ -75,6 +75,14 @@ func (s *Server) handleUnarchiveChannel(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv})
 }
 
+func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.DeleteChannel(r.Context(), actor, chi.URLParam(r, "convID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleCreateChannelGroup(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
 		Name string `json:"name"`

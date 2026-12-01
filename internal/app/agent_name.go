@@ -18,12 +18,11 @@ var agentNamePool = []string{
 	"Quinn", "Rosa", "Sam", "Tara", "Theo", "Vera",
 }
 
-// pickAgentDisplayNameTx returns the first pool name not yet used in the Space.
-// Uniqueness is case-insensitive and covers retired members, matching
-// idx_members_space_name. An exhausted pool is an error: the caller must name
-// the Agent explicitly rather than get a numbered placeholder.
+// pickAgentDisplayNameTx returns the first pool name not yet used by an active member in the Space.
+// Uniqueness is case-insensitive over non-retired members, matching idx_members_space_name.
+// An exhausted pool is an error: the caller must name the Agent explicitly rather than get a numbered placeholder.
 func pickAgentDisplayNameTx(ctx context.Context, tx *sql.Tx, spaceID string) (string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT lower(display_name) FROM members WHERE space_id = ?`, spaceID)
+	rows, err := tx.QueryContext(ctx, `SELECT lower(display_name) FROM members WHERE space_id = ? AND retired_at IS NULL`, spaceID)
 	if err != nil {
 		return "", domain.WrapError(domain.CodeInternal, "list member names", err)
 	}
