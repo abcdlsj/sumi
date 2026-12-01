@@ -641,15 +641,6 @@ function MessageComposer({
   );
 }
 
-/** Small mono tag after an agent's name so agent and human speakers read apart at a glance. */
-function AgentBadge() {
-  return (
-    <span className="self-center h-[15px] px-1 rounded-[3px] border border-line-strong font-mono text-[10px] leading-[13px] font-bold uppercase text-fg-3">
-      agent
-    </span>
-  );
-}
-
 /** Memoized single message row so scroll-state flips and single-row menus skip reconciling unchanged rows. */
 const MessageRow = memo(function MessageRow({
   spaceSlug,
@@ -752,7 +743,6 @@ const MessageRow = memo(function MessageRow({
               >
                 {m.author_display_name}
               </button>
-              {m.author_kind === "agent" && <AgentBadge />}
               <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
                 {formatClock(m.created_at)}
               </span>
@@ -824,8 +814,7 @@ const MessageRow = memo(function MessageRow({
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
-                {m.author_kind === "agent" && <AgentBadge />}
-                <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
+                  <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
                   {formatClock(m.created_at)}
                 </span>
               </div>
