@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { activityLabel, api, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
+import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
@@ -1433,8 +1433,12 @@ function AgentDetail({
   const act = useAction();
   const toast = useToast();
   const spellCheck = useSpellCheckAttr();
-  const [pending, setPending] = useState<"restart" | "reset_session" | "stop_turn" | null>(null);
+  const [pending, setPending] = useState<"restart" | "reset_session" | "reset_memory" | "stop_turn" | "retire" | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [roleDraft, setRoleDraft] = useState("");
+  const [confirmAction, setConfirmAction] = useState<"reset_memory" | "retire" | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
   const [tab, setTab] = useState<"overview" | "workspace" | "memory">(initialFilePath ? "workspace" : (initialTab ?? "overview"));
@@ -1453,11 +1457,27 @@ function AgentDetail({
   const st = ag.runtime_state;
   const cfg = ag.driver_config;
 
-  async function control(action: "restart" | "reset_session" | "stop_turn") {
+  async function control(action: "restart" | "reset_session" | "reset_memory" | "stop_turn") {
     setPending(action);
-    await act.run(() => api.controlAgent(spaceSlug, member!.id, action));
+    const ok = await act.run(() => api.controlAgent(spaceSlug, member!.id, action));
     setPending(null);
+    if (ok && action === "reset_memory") {
+      setConfirmAction(null);
+      toast(`Cleared memory and reset session for ${member!.display_name}`, "success");
+    }
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+  }
+
+  async function retire() {
+    setPending("retire");
+    const ok = await act.run(() => api.retireAgent(spaceSlug, member!.id));
+    setPending(null);
+    if (ok) {
+      setConfirmAction(null);
+      toast(`Retired ${member!.display_name}`, "success");
+      await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      onClose();
+    }
   }
 
   function submitTemplate(e: FormEvent) {
@@ -1516,6 +1536,29 @@ function AgentDetail({
                       }}
                     >
                       Save as template
+                    </MenuItem>
+                    <div className="my-1 border-t border-line" />
+                    <MenuItem
+                      icon={<Eraser className="text-warm" />}
+                      hint="Reset session & wipe MEMORY.md + notes/"
+                      onSelect={() => {
+                        close();
+                        setTab("overview");
+                        setConfirmAction("reset_memory");
+                      }}
+                    >
+                      Fresh start (clear memory)
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Trash2 className="text-danger" />}
+                      hint="Stop sidecar and free @name for reuse"
+                      onSelect={() => {
+                        close();
+                        setTab("overview");
+                        setConfirmAction("retire");
+                      }}
+                    >
+                      Retire agent
                     </MenuItem>
                   </>
                 )}
@@ -1684,13 +1727,53 @@ function AgentDetail({
             <KV label="Session">1 active session</KV>
           </div>
           {canGovern && (
-            <div className="mt-3 flex gap-2">
-              <Button variant="secondary" size="sm" className="flex-1" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
-                Restart
-              </Button>
-              <Button variant="secondary" size="sm" className="flex-1" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
-                Reset session
-              </Button>
+            <div className="mt-3 space-y-2">
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" className="flex-1" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
+                  Restart
+                </Button>
+                <Button variant="secondary" size="sm" className="flex-1" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
+                  Reset session
+                </Button>
+              </div>
+              {confirmAction === "reset_memory" ? (
+                <div className="rounded-[5px] border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-[12.5px] text-fg leading-relaxed">
+                    Reset runtime session and wipe <code className="font-mono">MEMORY.md</code> &amp; <code className="font-mono">notes/</code>? Workspace files stay intact.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="danger" icon={<Eraser />} loading={pending === "reset_memory"} onClick={() => void control("reset_memory")}>
+                      Confirm fresh start
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "retire" ? (
+                <div className="rounded-[5px] border border-danger/40 bg-danger-soft/35 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-[12.5px] text-fg leading-relaxed">
+                    Retire <span className="font-semibold">@{member.display_name}</span>? Its sidecar will stop, it will leave all channels, and the name becomes reusable.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="danger" icon={<Trash2 />} loading={pending === "retire"} onClick={() => void retire()}>
+                      Confirm retire
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Button variant="ghost" size="sm" className="flex-1 text-fg-2" icon={<Eraser />} onClick={() => setConfirmAction("reset_memory")}>
+                    Fresh start
+                  </Button>
+                  <Button variant="ghost" size="sm" className="flex-1 text-danger hover:text-danger" icon={<Trash2 />} onClick={() => setConfirmAction("retire")}>
+                    Retire
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </Section>
@@ -1766,8 +1849,80 @@ function AgentDetail({
           )}
         </Section>
 
-        <Section title="Role">
-          {ag.role_text ? (
+        <Section
+          title="Role"
+          action={
+            canGovern && !editingProfile ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Pencil />}
+                onClick={() => {
+                  setNameDraft(member.display_name);
+                  setRoleDraft(ag.role_text);
+                  setEditingProfile(true);
+                }}
+              >
+                Edit role
+              </Button>
+            ) : null
+          }
+        >
+          {editingProfile ? (
+            <form
+              className="space-y-2.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleanName = nameInput(nameDraft).trim();
+                if (!cleanName) return;
+                void act.run(async () => {
+                  await api.updateAgentProfile(spaceSlug, member.id, {
+                    display_name: cleanName,
+                    role_text: roleDraft.trim(),
+                  });
+                  setEditingProfile(false);
+                  toast(`Updated ${cleanName}`, "success");
+                  await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                });
+              }}
+            >
+              <div>
+                <label className="block text-[12px] text-fg-3 mb-1" htmlFor="agent-profile-name">
+                  Display name
+                </label>
+                <input
+                  id="agent-profile-name"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(nameInput(e.target.value))}
+                  maxLength={32}
+                  required
+                  className="w-full h-8 px-2.5 rounded-[5px] border border-line-strong bg-card font-mono text-[13px] text-fg outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] text-fg-3 mb-1" htmlFor="agent-profile-role">
+                  Role instructions
+                </label>
+                <textarea
+                  id="agent-profile-role"
+                  rows={4}
+                  value={roleDraft}
+                  spellCheck={spellCheck}
+                  onChange={(e) => setRoleDraft(e.target.value)}
+                  placeholder="What this agent owns and how it works…"
+                  className="w-full px-2.5 py-2 rounded-[5px] border border-line-strong bg-card text-[13px] text-fg outline-none focus:border-accent resize-y"
+                />
+              </div>
+              <div className="flex justify-end gap-1.5">
+                <Button type="button" size="sm" variant="ghost" onClick={() => setEditingProfile(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" loading={act.busy} disabled={!nameDraft.trim()}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          ) : ag.role_text ? (
             <p className="rounded-[5px] border border-line bg-subtle/45 px-3 py-2.5 text-[13.5px] text-fg-2 whitespace-pre-wrap leading-relaxed">
               {ag.role_text}
             </p>

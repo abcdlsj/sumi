@@ -386,6 +386,8 @@ export const api = {
     }),
   updateSpace: (spaceSlug: string, patch: { name?: string; accent?: SpaceAccent }) =>
     request<{ space: Space }>(`/api/v1/spaces/${spaceSlug}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteSpace: (spaceSlug: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}`, { method: "DELETE" }),
   listConversationMembers: (spaceSlug: string, convID: string) =>
     request<{ members: Member[] }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/members`),
   inviteToChannel: (spaceSlug: string, convID: string, member_id: string) =>
@@ -482,6 +484,10 @@ export const api = {
   unarchiveChannel: (spaceSlug: string, convID: string) =>
     request<{ conversation: Conversation }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/unarchive`, {
       method: "POST",
+    }),
+  deleteChannel: (spaceSlug: string, convID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}`, {
+      method: "DELETE",
     }),
   createChannelGroup: (spaceSlug: string, name: string) =>
     request<{ group: ChannelGroup }>(`/api/v1/spaces/${spaceSlug}/channel-groups`, {
@@ -600,12 +606,21 @@ export const api = {
     request<{ action_card: ActionCardPayload }>(`/api/v1/spaces/${spaceSlug}/action-cards/${messageID}/dismiss`, {
       method: "POST",
     }),
+  updateAgentProfile: (spaceSlug: string, agentID: string, payload: { display_name?: string; role_text?: string }) =>
+    request<{ agent: Member }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  retireAgent: (spaceSlug: string, agentID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}`, {
+      method: "DELETE",
+    }),
   updateAgentDriver: (spaceSlug: string, agentID: string, driver_kind: DriverKind, driver_config: DriverConfigInput) =>
     request<{ agent: Member }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/driver`, {
       method: "PUT",
       body: JSON.stringify({ driver_kind, driver_config }),
     }),
-  controlAgent: (spaceSlug: string, agentID: string, action: "restart" | "reset_session" | "stop_turn") =>
+  controlAgent: (spaceSlug: string, agentID: string, action: "restart" | "reset_session" | "reset_memory" | "stop_turn") =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/control`, {
       method: "POST",
       body: JSON.stringify({ action }),

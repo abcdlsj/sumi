@@ -238,6 +238,30 @@ describe("AdminPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(props.onLogout).toHaveBeenCalledTimes(1);
   });
+
+  it("allows owners to rename and delete a space after confirming its slug", async () => {
+    vi.spyOn(api, "listArchivedChannels").mockResolvedValue({ conversations: [] });
+    const updateSpace = vi.spyOn(api, "updateSpace").mockResolvedValue({
+      space: { ...sampleBoot.space, name: "Factory" },
+    });
+    const deleteSpace = vi.spyOn(api, "deleteSpace").mockResolvedValue({ ok: true });
+    const onSpaceDeleted = vi.fn();
+    renderAdmin("settings", { onSpaceDeleted });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Space name" }), { target: { value: "Factory" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateSpace).toHaveBeenCalledWith("studio", { name: "Factory" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete space" }));
+    const confirmBtn = screen.getByRole("button", { name: "Confirm delete" }) as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Confirm space slug" }), { target: { value: "studio" } });
+    expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(deleteSpace).toHaveBeenCalledWith("studio"));
+    expect(onSpaceDeleted).toHaveBeenCalledWith("studio");
+  });
 });
 
 describe("InboxView and TasksView polish", () => {

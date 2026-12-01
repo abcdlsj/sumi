@@ -590,6 +590,36 @@ describe("AgentDetail activity", () => {
     renderPane({ kind: "agent", memberID: lin.id }, memberView);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
+
+  it("supports editing agent role, fresh start (reset_memory), and retiring an agent", async () => {
+    const updateProfile = vi.spyOn(api, "updateAgentProfile").mockResolvedValue({ agent: lin });
+    const ctrl = vi.spyOn(api, "controlAgent").mockResolvedValue({ ok: true });
+    const retire = vi.spyOn(api, "retireAgent").mockResolvedValue({ ok: true });
+    const onClose = vi.fn();
+
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={roster} target={{ kind: "agent", memberID: lin.id }} onClose={onClose} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit role" }));
+    fireEvent.change(screen.getByLabelText("Role instructions"), { target: { value: "Release pipeline agent" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith("s", lin.id, { display_name: "Lin", role_text: "Release pipeline agent" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Fresh start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm fresh start" }));
+    await waitFor(() => expect(ctrl).toHaveBeenCalledWith("s", lin.id, "reset_memory"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Retire" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm retire" }));
+    await waitFor(() => expect(retire).toHaveBeenCalledWith("s", lin.id));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
 });
 
 describe("HumanDetail and thread @mentions", () => {

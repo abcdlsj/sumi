@@ -23,6 +23,7 @@ import {
   SendHorizontal,
   Sparkles,
   Square,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -1026,6 +1027,7 @@ export function ConversationView({
   onReviewAgentProposal,
   onArchived,
   onUnarchived,
+  onDeleted,
 }: {
   spaceSlug: string;
   boot: BootstrapData;
@@ -1038,6 +1040,7 @@ export function ConversationView({
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
   onArchived?: (conv: Conversation) => void;
   onUnarchived?: (conv: Conversation) => void;
+  onDeleted?: () => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -1049,6 +1052,7 @@ export function ConversationView({
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
   const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const taskAction = useAction();
   const notify = useAction();
   const archiveAct = useAction();
@@ -1416,6 +1420,18 @@ export function ConversationView({
                         Archive channel
                       </MenuItem>
                     )}
+                    {canGovern && conv.slug !== "general" && (
+                      <MenuItem
+                        icon={<Trash2 className="text-danger" />}
+                        hint="Permanently delete channel and history"
+                        onSelect={() => {
+                          close();
+                          setConfirmDelete(true);
+                        }}
+                      >
+                        Delete channel
+                      </MenuItem>
+                    )}
                   </>
                 );
               }}
@@ -1556,23 +1572,36 @@ export function ConversationView({
             </div>
           </div>
           {canGovern && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ArchiveRestore />}
-              loading={archiveAct.busy}
-              onClick={() =>
-                void archiveAct.run(async () => {
-                  const res = await api.unarchiveChannel(spaceSlug, conv.id);
-                  toast(`Unarchived #${conv.slug}`, "success");
-                  await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                  await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
-                  onUnarchived?.(res.conversation);
-                })
-              }
-            >
-              Unarchive
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              {conv.slug !== "general" && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<Trash2 className="text-danger" />}
+                  disabled={archiveAct.busy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ArchiveRestore />}
+                loading={archiveAct.busy}
+                onClick={() =>
+                  void archiveAct.run(async () => {
+                    const res = await api.unarchiveChannel(spaceSlug, conv.id);
+                    toast(`Unarchived #${conv.slug}`, "success");
+                    await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                    await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
+                    onUnarchived?.(res.conversation);
+                  })
+                }
+              >
+                Unarchive
+              </Button>
+            </div>
           )}
         </div>
       ) : (
@@ -1621,6 +1650,39 @@ export function ConversationView({
             }
           >
             Archive channel
+          </Button>
+        </div>
+      </Modal>
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        label="Delete channel"
+        title={`Delete #${conv.slug} permanently?`}
+        description="Removes this channel along with all of its messages, threads, and tasks so you can recreate it with a fresh history. This cannot be undone."
+        width={440}
+      >
+        <div className="px-6 pb-6 pt-4 flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            icon={<Trash2 />}
+            loading={archiveAct.busy}
+            onClick={() =>
+              void archiveAct.run(async () => {
+                await api.deleteChannel(spaceSlug, conv.id);
+                setConfirmDelete(false);
+                toast(`Deleted #${conv.slug}`, "success");
+                await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
+                await qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+                onDeleted?.();
+              })
+            }
+          >
+            Delete channel
           </Button>
         </div>
       </Modal>

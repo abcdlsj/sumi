@@ -989,6 +989,7 @@ function ArchivedChannelsSection({
   const toast = useToast();
   const act = useAction();
   const [busyID, setBusyID] = useState<string | null>(null);
+  const [confirmDeleteID, setConfirmDeleteID] = useState<string | null>(null);
   const archivedQ = useQuery({
     queryKey: ["archived-channels", spaceSlug],
     queryFn: () => api.listArchivedChannels(spaceSlug).then((r) => r.conversations),
@@ -1034,26 +1035,64 @@ function ArchivedChannelsSection({
                   </Button>
                 )}
                 {canGovern && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={<ArchiveRestore />}
-                    loading={busyID === c.id && act.busy}
-                    disabled={act.busy}
-                    onClick={() => {
-                      setBusyID(c.id);
-                      void act
-                        .run(async () => {
-                          await api.unarchiveChannel(spaceSlug, c.id);
-                          toast(`Unarchived #${c.slug}`, "success");
-                          await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
-                          await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                        })
-                        .finally(() => setBusyID(null));
-                    }}
-                  >
-                    Unarchive
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<ArchiveRestore />}
+                      loading={busyID === c.id && act.busy}
+                      disabled={act.busy}
+                      onClick={() => {
+                        setBusyID(c.id);
+                        void act
+                          .run(async () => {
+                            await api.unarchiveChannel(spaceSlug, c.id);
+                            toast(`Unarchived #${c.slug}`, "success");
+                            await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
+                            await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                          })
+                          .finally(() => setBusyID(null));
+                      }}
+                    >
+                      Unarchive
+                    </Button>
+                    {c.slug !== "general" &&
+                      (confirmDeleteID === c.id ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={busyID === c.id && act.busy}
+                            onClick={() => {
+                              setBusyID(c.id);
+                              void act
+                                .run(async () => {
+                                  await api.deleteChannel(spaceSlug, c.id);
+                                  setConfirmDeleteID(null);
+                                  toast(`Deleted #${c.slug}`, "success");
+                                  await qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
+                                  await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                                })
+                                .finally(() => setBusyID(null));
+                            }}
+                          >
+                            Confirm
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmDeleteID(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : (
+                        <IconButton
+                          label={`Delete #${c.slug}`}
+                          disabled={act.busy}
+                          onClick={() => setConfirmDeleteID(c.id)}
+                          className="hover:text-danger"
+                        >
+                          <Trash2 />
+                        </IconButton>
+                      ))}
+                  </>
                 )}
               </div>
             </div>
@@ -1100,6 +1139,7 @@ export function AdminPanel({
   onCopyAgent,
   onConnectComputer,
   onOpenArchivedChannel,
+  onSpaceDeleted,
   theme,
   onTheme,
   onLogout,
@@ -1116,10 +1156,18 @@ export function AdminPanel({
   onCopyAgent?: (agent: Member) => void;
   onConnectComputer: () => void;
   onOpenArchivedChannel?: (conv: Conversation) => void;
+  onSpaceDeleted?: (slug: string) => void;
   theme: ThemePref;
   onTheme: (t: ThemePref) => void;
   onLogout: () => void;
 }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const spaceAct = useAction();
+  const [editingSpaceName, setEditingSpaceName] = useState(false);
+  const [spaceNameDraft, setSpaceNameDraft] = useState(boot.space.name);
+  const [confirmDeleteSpace, setConfirmDeleteSpace] = useState(false);
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState("");
   const humans = boot.members.filter((m) => m.kind === "human");
   const agents = boot.members.filter((m) => m.kind === "agent");
   const onlineComputers = boot.computers.filter((c) => c.connection_status === "online").length;
@@ -1696,16 +1744,65 @@ export function AdminPanel({
                 <div className="divide-y divide-line border-y border-line">
                   <div className="py-3 flex items-center gap-4">
                     <span className="w-36 shrink-0 text-[13px] text-fg-3">Name</span>
-                    <span className="flex items-center gap-2 text-[14px] font-semibold text-fg min-w-0">
-                      <span
-                        aria-hidden
-                        className="size-5 rounded-[4px] text-[11px] font-bold inline-flex items-center justify-center shrink-0"
-                        style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
+                    {editingSpaceName ? (
+                      <form
+                        className="flex-1 min-w-0 flex items-center gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const next = spaceNameDraft.trim();
+                          if (!next) return;
+                          void spaceAct.run(async () => {
+                            await api.updateSpace(boot.space.slug, { name: next });
+                            setEditingSpaceName(false);
+                            toast("Space renamed", "success");
+                            await qc.invalidateQueries({ queryKey: ["bootstrap", boot.space.slug] });
+                            await qc.invalidateQueries({ queryKey: ["me"] });
+                          });
+                        }}
                       >
-                        {(boot.space.name[0] ?? "S").toUpperCase()}
-                      </span>
-                      <span className="truncate">{boot.space.name}</span>
-                    </span>
+                        <input
+                          autoFocus
+                          value={spaceNameDraft}
+                          onChange={(e) => setSpaceNameDraft(e.target.value)}
+                          onKeyDown={(e) => e.key === "Escape" && setEditingSpaceName(false)}
+                          aria-label="Space name"
+                          maxLength={64}
+                          className="flex-1 h-8 px-2.5 rounded-[5px] border border-accent bg-card text-[13.5px] text-fg outline-none shadow-[var(--ring)]"
+                        />
+                        <Button type="submit" size="sm" loading={spaceAct.busy} disabled={!spaceNameDraft.trim()}>
+                          Save
+                        </Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setEditingSpaceName(false)}>
+                          Cancel
+                        </Button>
+                      </form>
+                    ) : (
+                      <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-[14px] font-semibold text-fg min-w-0">
+                          <span
+                            aria-hidden
+                            className="size-5 rounded-[4px] text-[11px] font-bold inline-flex items-center justify-center shrink-0"
+                            style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
+                          >
+                            {(boot.space.name[0] ?? "S").toUpperCase()}
+                          </span>
+                          <span className="truncate">{boot.space.name}</span>
+                        </span>
+                        {boot.current_member.access_level !== "member" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Pencil />}
+                            onClick={() => {
+                              setSpaceNameDraft(boot.space.name);
+                              setEditingSpaceName(true);
+                            }}
+                          >
+                            Rename
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="py-3 flex items-center gap-4">
                     <span className="w-36 shrink-0 text-[13px] text-fg-3">Address</span>
@@ -1731,6 +1828,72 @@ export function AdminPanel({
                     </div>
                   </div>
                 </div>
+                {boot.current_member.access_level === "owner" && (
+                  <div className="mt-4 rounded-[6px] border border-danger/35 bg-danger-soft/35 px-4 py-3.5">
+                    {!confirmDeleteSpace ? (
+                      <div className="flex items-center justify-between gap-4 flex-wrap">
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-semibold text-fg">Delete this space</div>
+                          <div className="text-[12.5px] text-fg-3 mt-0.5">
+                            Permanently deletes all channels, messages, tasks, and agents in /{boot.space.slug}.
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          icon={<Trash2 />}
+                          onClick={() => {
+                            setDeleteConfirmSlug("");
+                            setConfirmDeleteSpace(true);
+                          }}
+                        >
+                          Delete space
+                        </Button>
+                      </div>
+                    ) : (
+                      <form
+                        className="space-y-3"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (deleteConfirmSlug.trim() !== boot.space.slug) return;
+                          void spaceAct.run(async () => {
+                            await api.deleteSpace(boot.space.slug);
+                            setConfirmDeleteSpace(false);
+                            toast(`Deleted space /${boot.space.slug}`, "success");
+                            onSpaceDeleted?.(boot.space.slug);
+                          });
+                        }}
+                      >
+                        <div className="text-[13px] text-fg">
+                          Type <code className="font-mono font-semibold text-danger">{boot.space.slug}</code> to permanently delete this space and stop all hosted agents in it.
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            autoFocus
+                            value={deleteConfirmSlug}
+                            onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                            placeholder={boot.space.slug}
+                            aria-label="Confirm space slug"
+                            className="h-8 px-2.5 w-52 rounded-[5px] border border-line-strong bg-card font-mono text-[13px] text-fg outline-none focus:border-danger"
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            variant="danger"
+                            icon={<Trash2 />}
+                            loading={spaceAct.busy}
+                            disabled={deleteConfirmSlug.trim() !== boot.space.slug}
+                          >
+                            Confirm delete
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDeleteSpace(false)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
               </section>
 
               <section

@@ -115,14 +115,17 @@ const SSE_EVENTS = [
   "task.updated",
   "agent.created",
   "agent.updated",
+  "agent.retired",
   "agent.state_changed",
   "computer.changed",
   "conversation.created",
   "conversation.updated",
+  "conversation.deleted",
   "channel_groups.changed",
   "member.permissions_changed",
   "conversation.members_changed",
   "space.updated",
+  "space.deleted",
 ];
 
 /** Remount (and replay the slide-in) only when the panel shows a different object. */
@@ -225,6 +228,7 @@ export function Workbench({
   spaces = [],
   onSwitchSpace,
   onSpaceCreated,
+  onSpaceDeleted,
   initialPeerID,
   onLogout,
 }: {
@@ -232,6 +236,7 @@ export function Workbench({
   spaces?: Space[];
   onSwitchSpace?: (slug: string) => void;
   onSpaceCreated?: (slug: string) => void;
+  onSpaceDeleted?: (slug: string) => void;
   initialPeerID?: string;
   onLogout: () => void;
 }) {
@@ -502,13 +507,29 @@ export function Workbench({
           return;
         case "conversation.created":
         case "conversation.updated":
+        case "conversation.deleted":
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["archived-channels", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+          if (kind === "conversation.deleted" && convID) {
+            setMainViewState((prev) => (prev.kind === "conversation" && prev.convID === convID ? { kind: "inbox" } : prev));
+            setDetail((prev) => (prev && "convID" in prev && prev.convID === convID ? null : prev));
+          }
           return;
+        case "agent.retired": {
+          const retiredID = typeof p.member_id === "string" ? p.member_id : "";
+          void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          if (retiredID) {
+            setDetail((prev) => (prev?.kind === "agent" && prev.memberID === retiredID ? null : prev));
+          }
+          return;
+        }
         case "space.updated":
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["me"] });
+          return;
+        case "space.deleted":
+          onSpaceDeleted?.(spaceSlug);
           return;
         default:
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
@@ -1385,6 +1406,11 @@ export function Workbench({
                 onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
                 onArchived={(archived) => setMainView({ kind: "conversation", convID: archived.id, archivedConv: archived })}
                 onUnarchived={(restored) => setMainView({ kind: "conversation", convID: restored.id })}
+                onDeleted={() => {
+                  setDetail((prev) => (prev && "convID" in prev && prev.convID === activeConv.id ? null : prev));
+                  const general = boot.conversations.find((c) => c.kind === "public" && c.slug === "general" && !c.archived_at);
+                  setMainView(general ? { kind: "conversation", convID: general.id } : { kind: "inbox" });
+                }}
               />
             )}
             {mainView.kind === "inbox" && (
@@ -1414,6 +1440,7 @@ export function Workbench({
                   setDialog("computer");
                 }}
                 onOpenArchivedChannel={(conv) => setMainView({ kind: "conversation", convID: conv.id, archivedConv: conv })}
+                onSpaceDeleted={onSpaceDeleted}
                 theme={theme}
                 onTheme={setTheme}
                 onLogout={onLogout}

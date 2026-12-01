@@ -27,8 +27,9 @@ export function App() {
   const user = meQ.isSuccess ? meQ.data.user : null;
   const spaces = meQ.isSuccess ? meQ.data.spaces : [];
   const savedSlug = readLastSpace();
+  const validSelected = selectedSlug && spaces.some((s) => s.slug === selectedSlug) ? selectedSlug : "";
   const activeSlug =
-    selectedSlug ||
+    validSelected ||
     (savedSlug && spaces.some((s) => s.slug === savedSlug) ? savedSlug : "") ||
     spaces[0]?.slug ||
     "";
@@ -116,7 +117,16 @@ export function App() {
             setOpenPeer("");
             setSelectedSlug(slug);
             writeLastSpace(slug);
-            setSetup({ slug, step: "computer" });
+            void qc.invalidateQueries({ queryKey: ["me"] });
+          }}
+          onSpaceDeleted={(deletedSlug) => {
+            setOpenPeer("");
+            const remaining = spaces.filter((s) => s.slug !== deletedSlug);
+            const next = remaining[0]?.slug ?? "";
+            setSelectedSlug(next);
+            if (next) writeLastSpace(next);
+            else clearLastLocation();
+            qc.removeQueries({ queryKey: ["bootstrap", deletedSlug] });
             void qc.invalidateQueries({ queryKey: ["me"] });
           }}
           initialPeerID={openPeer}
