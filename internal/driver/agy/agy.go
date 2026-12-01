@@ -1,6 +1,7 @@
 // Package agy drives Google Antigravity CLI through its official `agy acp` stdio server,
 // providing isolated runtime state, native system-prompt append, model/effort config,
-// mid-turn steering, real-time usage tracking, compaction, session recycling and tool budgets.
+// mid-turn steering, real-time usage tracking, per-model auto-compact defaults,
+// session recycling and per-turn tool budgets.
 package agy
 
 import (
@@ -28,30 +29,78 @@ import (
 )
 
 const (
-	DefaultSoftCompactionTokens = 150_000
-	softCompactionWindowRatio   = 0.75
+	// Per-model default auto-compaction thresholds passed via AGY_CLI_AUTO_COMPACT_OVERRIDE
+	// when neither driver_config.context_window nor a host env override is set.
+	// Calibrated from real Sumi multi-agent session distributions (p50-p75 working sweet spot).
+	DefaultAutoCompactLight    = 120_000 // hydrogen / flash / haiku
+	DefaultAutoCompactBalanced = 160_000 // carbon / sonnet / default
+	DefaultAutoCompactFlagship = 200_000 // neon / orchestrator / opus
 
-	DefaultHardRecycleTokens     = 400_000
-	hardRecycleWindowRatio       = 0.85
-	DefaultMaxCompactionFailures = 3
+	autoCompactWindowRatio = 0.75
+
+	// Per-model hard recycle ceilings (2x the auto-compact target, clamped to 85% effectiveWindow).
+	DefaultHardRecycleLight    = 240_000
+	DefaultHardRecycleBalanced = 320_000
+	DefaultHardRecycleFlagship = 400_000
+	hardRecycleWindowRatio     = 0.85
 
 	DefaultColdRecycleIdle      = 60 * time.Minute
 	DefaultColdRecycleMinTokens = 64_000
 
-	DefaultCompactTimeout  = 5 * time.Minute
-	maxCompactBackoffTurns = 4
-
 	DefaultMaxTurnToolCalls = 240
 
-	initializeTimeout    = 60 * time.Second
-	sessionTimeout       = 60 * time.Second
-	configOptionTimeout  = 15 * time.Second
-	cancelSettleTimeout  = 5 * time.Second
-	stderrTailBytes      = 2048
-	sumiAgentName        = "sumi"
-	AutoCompactEnv       = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
-	compactionPromptText = "/compact Preserve active Sumi conversation targets (#channel, task:#N, dm:@name, thread:<id>), open commitments or handoffs owed to teammates, workspace file changes made so far, and key facts needed to stay aligned with MEMORY.md."
+	initializeTimeout   = 60 * time.Second
+	sessionTimeout      = 60 * time.Second
+	configOptionTimeout = 15 * time.Second
+	cancelSettleTimeout = 5 * time.Second
+	stderrTailBytes     = 2048
+	sumiAgentName       = "sumi"
+	AutoCompactEnv      = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
 )
+
+// ModelAutoCompactDefault returns the recommended engine auto-compaction threshold for a model slug.
+func ModelAutoCompactDefault(model string) int {
+	switch modelTier(model) {
+	case tierLight:
+		return DefaultAutoCompactLight
+	case tierFlagship:
+		return DefaultAutoCompactFlagship
+	default:
+		return DefaultAutoCompactBalanced
+	}
+}
+
+// ModelHardRecycleDefault returns the hot turn-end session recycle ceiling for a model slug.
+func ModelHardRecycleDefault(model string) int {
+	switch modelTier(model) {
+	case tierLight:
+		return DefaultHardRecycleLight
+	case tierFlagship:
+		return DefaultHardRecycleFlagship
+	default:
+		return DefaultHardRecycleBalanced
+	}
+}
+
+type tier int
+
+const (
+	tierBalanced tier = iota
+	tierLight
+	tierFlagship
+)
+
+func modelTier(model string) tier {
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.Contains(m, "hydrogen"), strings.Contains(m, "flash"), strings.Contains(m, "haiku"), strings.Contains(m, "-mini"):
+		return tierLight
+	case strings.Contains(m, "neon"), strings.Contains(m, "orchestrator"), strings.Contains(m, "opus"):
+		return tierFlagship
+	default:
+		return tierBalanced
+	}
+}
 
 type Config struct {
 	// Binary is the agy executable; defaults to "agy".
@@ -72,14 +121,11 @@ type Config struct {
 	ContextWindow int
 
 	// The knobs below mirror pi.Config and claude.Config: zero uses the default, negative disables.
-	SoftCompactionTokens  int
-	CompactTimeout        time.Duration
-	HardRecycleTokens     int
-	MaxCompactionFailures int
-	ColdRecycleIdle       time.Duration
-	ColdRecycleMinTokens  int
-	MaxTurnToolCalls      int
-	Now                   func() time.Time
+	HardRecycleTokens    int
+	ColdRecycleIdle      time.Duration
+	ColdRecycleMinTokens int
+	MaxTurnToolCalls     int
+	Now                  func() time.Time
 }
 
 // activeTurnHandle coordinates concurrent mid-turn Steer with the single active RunTurn loop.
@@ -110,15 +156,13 @@ type Driver struct {
 	proc                  *process
 	activeTurn            atomic.Pointer[activeTurnHandle]
 	sessionID             string
+	activeModel           string
 	sysPromptHash         string
 	canLoad               bool
 	canResume             bool
 	canAppendSystemPrompt bool
 	resumed               bool
 	sentFirstTurn         bool
-	compactArmed          bool
-	compactFailStreak     int
-	compactSkipTurns      int
 	lastActiveAt          time.Time
 	lastContextTokens     int
 	lastContextWindow     int
@@ -127,7 +171,7 @@ type Driver struct {
 }
 
 func New(cfg Config) *Driver {
-	return &Driver{cfg: cfg, compactArmed: true, closed: make(chan struct{})}
+	return &Driver{cfg: cfg, closed: make(chan struct{})}
 }
 
 func knob(v, def int) int {
@@ -147,21 +191,18 @@ func (d *Driver) now() time.Time {
 	return time.Now()
 }
 
-func (d *Driver) softLimit() int {
-	return knob(d.cfg.SoftCompactionTokens, DefaultSoftCompactionTokens)
-}
-func (d *Driver) hardLimit() int { return knob(d.cfg.HardRecycleTokens, DefaultHardRecycleTokens) }
-func (d *Driver) maxFailures() int {
-	return knob(d.cfg.MaxCompactionFailures, DefaultMaxCompactionFailures)
-}
-func (d *Driver) maxToolCalls() int { return knob(d.cfg.MaxTurnToolCalls, DefaultMaxTurnToolCalls) }
-
-func (d *Driver) compactTimeout() time.Duration {
-	if d.cfg.CompactTimeout > 0 {
-		return d.cfg.CompactTimeout
+func (d *Driver) resolvedModel() string {
+	if d.cfg.Model != "" {
+		return d.cfg.Model
 	}
-	return DefaultCompactTimeout
+	return d.activeModel
 }
+
+func (d *Driver) hardLimit() int {
+	return knob(d.cfg.HardRecycleTokens, ModelHardRecycleDefault(d.resolvedModel()))
+}
+
+func (d *Driver) maxToolCalls() int { return knob(d.cfg.MaxTurnToolCalls, DefaultMaxTurnToolCalls) }
 
 func (d *Driver) effectiveWindow(reported int) int {
 	if d.cfg.ContextWindow > 0 && reported > 0 {
@@ -200,29 +241,16 @@ func windowThreshold(window, limit int, ratio float64) int {
 	return limit
 }
 
-func compactionThreshold(window, soft int) int {
-	return windowThreshold(window, soft, softCompactionWindowRatio)
-}
-
 func shouldHardRecycle(tokens, window, hard int) bool {
 	t := windowThreshold(window, hard, hardRecycleWindowRatio)
 	return t > 0 && tokens > t
 }
 
-func compactBackoffTurns(failStreak int) int {
-	if failStreak <= 0 {
-		return 0
-	}
-	return min(1<<min(failStreak-1, 2), maxCompactBackoffTurns)
-}
-
 func (d *Driver) resetSessionStateLocked() {
 	d.sessionID = ""
+	d.activeModel = ""
 	d.resumed = false
 	d.sentFirstTurn = false
-	d.compactArmed = true
-	d.compactFailStreak = 0
-	d.compactSkipTurns = 0
 	d.lastActiveAt = time.Time{}
 	d.lastContextTokens = 0
 	d.lastContextWindow = 0
@@ -265,6 +293,7 @@ func (d *Driver) GracefulClose(timeoutSeconds int) error {
 	p := d.proc
 	d.proc = nil
 	d.sessionID = ""
+	d.activeModel = ""
 	d.resumed = false
 	d.canLoad = false
 	d.canResume = false
@@ -279,6 +308,7 @@ func (d *Driver) GracefulClose(timeoutSeconds int) error {
 
 func (d *Driver) stopLocked() {
 	d.sessionID = ""
+	d.activeModel = ""
 	d.resumed = false
 	d.canLoad = false
 	d.canResume = false
@@ -301,34 +331,40 @@ func (d *Driver) isClosed() bool {
 type savedSession struct {
 	SessionID         string `json:"session_id"`
 	Fingerprint       string `json:"fingerprint,omitempty"`
+	ActiveModel       string `json:"active_model,omitempty"`
 	LastActiveAt      string `json:"last_active_at,omitempty"`
 	LastContextTokens int    `json:"last_context_tokens,omitempty"`
 	LastContextWindow int    `json:"last_context_window,omitempty"`
 }
 
-func (d *Driver) loadSavedSession() (id string, lastActive time.Time, tokens, window int) {
+func (d *Driver) loadSavedSession() (id, activeModel string, lastActive time.Time, tokens, window int) {
 	if d.cfg.SessionFile == "" {
-		return "", time.Time{}, 0, 0
+		return "", "", time.Time{}, 0, 0
 	}
 	raw, err := os.ReadFile(d.cfg.SessionFile)
 	if err != nil {
-		return "", time.Time{}, 0, 0
+		return "", "", time.Time{}, 0, 0
 	}
 	var s savedSession
 	if json.Unmarshal(raw, &s) != nil || s.SessionID == "" || s.Fingerprint != d.cfg.Fingerprint {
-		return "", time.Time{}, 0, 0
+		return "", "", time.Time{}, 0, 0
 	}
 	if s.LastActiveAt != "" {
 		if t, err := time.Parse(time.RFC3339Nano, s.LastActiveAt); err == nil {
 			lastActive = t
 		}
 	}
-	effWindow := d.effectiveWindow(s.LastContextWindow)
-	if d.shouldColdRecycle(lastActive, s.LastContextTokens) || shouldHardRecycle(s.LastContextTokens, effWindow, d.hardLimit()) {
-		_ = d.forgetSession()
-		return "", time.Time{}, 0, 0
+	modelForLimit := d.cfg.Model
+	if modelForLimit == "" {
+		modelForLimit = s.ActiveModel
 	}
-	return s.SessionID, lastActive, s.LastContextTokens, s.LastContextWindow
+	hardLimit := knob(d.cfg.HardRecycleTokens, ModelHardRecycleDefault(modelForLimit))
+	effWindow := d.effectiveWindow(s.LastContextWindow)
+	if d.shouldColdRecycle(lastActive, s.LastContextTokens) || shouldHardRecycle(s.LastContextTokens, effWindow, hardLimit) {
+		_ = d.forgetSession()
+		return "", "", time.Time{}, 0, 0
+	}
+	return s.SessionID, s.ActiveModel, lastActive, s.LastContextTokens, s.LastContextWindow
 }
 
 func (d *Driver) persistSession() {
@@ -338,6 +374,7 @@ func (d *Driver) persistSession() {
 	rec := savedSession{
 		SessionID:         d.sessionID,
 		Fingerprint:       d.cfg.Fingerprint,
+		ActiveModel:       d.activeModel,
 		LastContextTokens: d.lastContextTokens,
 		LastContextWindow: d.lastContextWindow,
 	}
@@ -384,14 +421,17 @@ func (d *Driver) buildArgs() []string {
 }
 
 func (d *Driver) buildEnv(base []string) []string {
-	if d.cfg.ContextWindow <= 0 {
+	if d.cfg.ContextWindow > 0 {
+		limit := int(float64(d.cfg.ContextWindow) * autoCompactWindowRatio)
+		if limit <= 0 {
+			limit = d.cfg.ContextWindow
+		}
+		return setEnv(base, AutoCompactEnv, strconv.Itoa(limit))
+	}
+	if hasEnv(base, AutoCompactEnv) {
 		return base
 	}
-	limit := int(float64(d.cfg.ContextWindow) * softCompactionWindowRatio)
-	if limit <= 0 {
-		limit = d.cfg.ContextWindow
-	}
-	return setEnv(base, AutoCompactEnv, strconv.Itoa(limit))
+	return setEnv(base, AutoCompactEnv, strconv.Itoa(ModelAutoCompactDefault(d.cfg.Model)))
 }
 
 func hashText(s string) string {
@@ -470,8 +510,15 @@ func (d *Driver) sessionMeta(sysPrompt string) map[string]any {
 	}
 }
 
+type sessionOpenResult struct {
+	SessionID string `json:"sessionId"`
+	Models    *struct {
+		CurrentModelID string `json:"currentModelId"`
+	} `json:"models"`
+}
+
 func (d *Driver) openSessionLocked(ctx context.Context, p *process, in driver.TurnInput) error {
-	if saved, lastActive, tokens, window := d.loadSavedSession(); saved != "" && (d.canResume || d.canLoad) {
+	if saved, savedModel, lastActive, tokens, window := d.loadSavedSession(); saved != "" && (d.canResume || d.canLoad) {
 		params := map[string]any{
 			"sessionId":  saved,
 			"cwd":        in.WorkDir,
@@ -485,10 +532,15 @@ func (d *Driver) openSessionLocked(ctx context.Context, p *process, in driver.Tu
 			method = "session/resume"
 		}
 		loadCtx, cancel := context.WithTimeout(ctx, sessionTimeout)
-		_, err := p.call(loadCtx, method, params)
+		res, err := p.call(loadCtx, method, params)
 		cancel()
 		if err == nil {
 			d.sessionID = saved
+			d.activeModel = savedModel
+			var out sessionOpenResult
+			if json.Unmarshal(res, &out) == nil && out.Models != nil && out.Models.CurrentModelID != "" {
+				d.activeModel = out.Models.CurrentModelID
+			}
 			d.resumed = true
 			d.lastActiveAt = lastActive
 			d.lastContextTokens = tokens
@@ -522,14 +574,15 @@ func (d *Driver) openSessionLocked(ctx context.Context, p *process, in driver.Tu
 		d.stopLocked()
 		return classifyStartOrConfigError("agy acp session/new", err, p)
 	}
-	var out struct {
-		SessionID string `json:"sessionId"`
-	}
+	var out sessionOpenResult
 	if err := json.Unmarshal(res, &out); err != nil || out.SessionID == "" {
 		d.stopLocked()
 		return startFailure("agy acp session/new: %v", errors.New("missing sessionId"), p)
 	}
 	d.sessionID = out.SessionID
+	if out.Models != nil && out.Models.CurrentModelID != "" {
+		d.activeModel = out.Models.CurrentModelID
+	}
 	d.resumed = false
 	d.sentFirstTurn = false
 	if err := d.applyConfigOptionsLocked(ctx, p); err != nil {
@@ -552,6 +605,7 @@ func (d *Driver) applyConfigOptionsLocked(ctx context.Context, p *process) error
 		if err != nil {
 			return driver.Fail(domain.AgentErrDriverConfigInvalid, fmt.Errorf("agy model %q rejected: %w", d.cfg.Model, err))
 		}
+		d.activeModel = d.cfg.Model
 	}
 	if d.cfg.Effort != "" {
 		cctx, cancel := context.WithTimeout(ctx, configOptionTimeout)
@@ -793,7 +847,7 @@ func (d *Driver) runTurnLocked(ctx context.Context, in driver.TurnInput) (driver
 				return driver.TurnResult{}, nil, true
 			}
 			if budgetReason != "" {
-				d.postTurnStatsAndCompact(ctx, p, in, obs, nil)
+				d.postTurnStatsAndRecycle(obs, nil)
 				return driver.TurnResult{ToolCalls: obs.toolCalls()}, driver.Fail(domain.AgentErrTurnBudgetExceeded, errors.New(budgetReason)), false
 			}
 			d.persistSession()
@@ -808,7 +862,7 @@ func (d *Driver) runTurnLocked(ctx context.Context, in driver.TurnInput) (driver
 			res.InputTokens = pr.Usage.InputTokens + pr.Usage.CachedReadTokens + pr.Usage.CachedWriteTokens
 			res.OutputTokens = pr.Usage.OutputTokens + pr.Usage.ThoughtTokens
 		}
-		d.postTurnStatsAndCompact(ctx, p, in, obs, &pr)
+		d.postTurnStatsAndRecycle(obs, &pr)
 		if budgetReason != "" {
 			return res, driver.Fail(domain.AgentErrTurnBudgetExceeded, errors.New(budgetReason)), false
 		}
@@ -883,48 +937,10 @@ func (d *Driver) cancelTurnLocked(p *process, h *activeTurnHandle) (rpcResponse,
 	}
 }
 
-type compactionOutcome int
-
-const (
-	compactionCompleted compactionOutcome = iota
-	compactionRefused
-	compactionFailed
-)
-
-func (d *Driver) compactLocked(ctx context.Context, p *process, in driver.TurnInput) (compactionOutcome, int, int) {
-	obs := newTurnObserver(in, 0)
-	fn := obs.handle
-	p.onUpdate.Store(&fn)
-	defer p.onUpdate.Store(nil)
-
-	cctx, cancel := context.WithTimeout(ctx, d.compactTimeout())
-	defer cancel()
-	res, err := p.call(cctx, "session/prompt", map[string]any{
-		"sessionId": d.sessionID,
-		"prompt": []map[string]any{
-			{"type": "text", "text": compactionPromptText},
-		},
-	})
-	if err != nil {
-		if cctx.Err() != nil {
-			p.notify("session/cancel", map[string]any{"sessionId": d.sessionID})
-			return compactionFailed, 0, 0
-		}
-		if isCompactRefusal(err.Error()) {
-			return compactionRefused, 0, 0
-		}
-		return compactionFailed, 0, 0
-	}
-	var pr promptResult
-	_ = json.Unmarshal(res, &pr)
-	used, size := obs.usageSnapshot()
-	if used == 0 && pr.Usage != nil && pr.Usage.TotalTokens > 0 {
-		used = pr.Usage.TotalTokens
-	}
-	return compactionCompleted, used, size
-}
-
-func (d *Driver) postTurnStatsAndCompact(ctx context.Context, p *process, in driver.TurnInput, obs *turnObserver, pr *promptResult) {
+// postTurnStatsAndRecycle records observed context usage and recycles the session when it
+// exceeds the model's hot hard ceiling. Compaction inside a turn is delegated to agy's engine
+// via AGY_CLI_AUTO_COMPACT_OVERRIDE because custom --agent disables /compact slash interception.
+func (d *Driver) postTurnStatsAndRecycle(obs *turnObserver, pr *promptResult) {
 	defer d.persistSession()
 	used, size := obs.usageSnapshot()
 	if used == 0 && pr != nil && pr.Usage != nil && pr.Usage.TotalTokens > 0 {
@@ -938,43 +954,7 @@ func (d *Driver) postTurnStatsAndCompact(ctx context.Context, p *process, in dri
 	}
 	d.lastContextTokens = used
 	effWindow := d.effectiveWindow(d.lastContextWindow)
-	threshold := compactionThreshold(effWindow, d.softLimit())
-	if threshold > 0 {
-		switch {
-		case d.lastContextTokens <= threshold:
-			d.compactArmed, d.compactFailStreak, d.compactSkipTurns = true, 0, 0
-		case !d.compactArmed:
-		case d.compactSkipTurns > 0:
-			d.compactSkipTurns--
-		default:
-			in.Emit(driver.Activity{})
-			outcome, postUsed, postSize := d.compactLocked(ctx, p, in)
-			switch outcome {
-			case compactionRefused:
-				d.compactSkipTurns = 0
-			case compactionFailed:
-				d.compactFailStreak++
-				d.compactSkipTurns = compactBackoffTurns(d.compactFailStreak)
-			case compactionCompleted:
-				d.compactFailStreak, d.compactSkipTurns = 0, 0
-				if postSize > 0 {
-					d.lastContextWindow = postSize
-					effWindow = d.effectiveWindow(d.lastContextWindow)
-					threshold = compactionThreshold(effWindow, d.softLimit())
-				}
-				if postUsed > 0 {
-					d.lastContextTokens = postUsed
-					d.compactArmed = postUsed <= threshold
-				} else {
-					d.compactSkipTurns = 1
-				}
-			}
-		}
-	}
-	hitHard := shouldHardRecycle(d.lastContextTokens, effWindow, d.hardLimit())
-	maxFails := d.maxFailures()
-	hitFails := maxFails > 0 && d.compactFailStreak >= maxFails && threshold > 0 && d.lastContextTokens > threshold
-	if hitHard || hitFails {
+	if shouldHardRecycle(d.lastContextTokens, effWindow, d.hardLimit()) {
 		d.recycleSessionLocked()
 	}
 }
@@ -982,16 +962,6 @@ func (d *Driver) postTurnStatsAndCompact(ctx context.Context, p *process, in dri
 func isStaleSessionError(msg string) bool {
 	lower := strings.ToLower(msg)
 	for _, s := range []string{"not found", "no conversation", "unknown session", "invalid session"} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func isCompactRefusal(msg string) bool {
-	lower := strings.ToLower(msg)
-	for _, s := range []string{"nothing to compact", "not enough messages", "no messages to compact", "already compacting"} {
 		if strings.Contains(lower, s) {
 			return true
 		}
@@ -1036,6 +1006,16 @@ func startFailure(format string, err error, p *process) error {
 		}
 	}
 	return driver.Fail(domain.AgentErrDriverStartFailed, errors.New(msg))
+}
+
+func hasEnv(env []string, key string) bool {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) && len(kv) > len(prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func setEnv(env []string, key, value string) []string {
