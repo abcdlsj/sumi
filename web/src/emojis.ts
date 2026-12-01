@@ -7,7 +7,7 @@ export interface EmojiDef {
   src: string;
 }
 
-// Artwork is Fluent Emoji Color (github.com/microsoft/fluentui-emoji), MIT.
+// Artwork is Tossface (github.com/toss/tossface).
 export const REACTION_EMOJIS: EmojiDef[] = [
   { code: "thumbsup", label: "Agree / LGTM", src: "/emoji/1f44d.svg" },
   { code: "eyes", label: "Looking into it", src: "/emoji/1f440.svg" },
