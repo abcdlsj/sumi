@@ -911,9 +911,9 @@ function ThemeCard({
   const preview = (cls: string) => (
     <div className={`${cls} flex-1 h-full flex overflow-hidden`}>
       <div className="w-[26%] h-full border-r flex flex-col gap-1 p-1.5" style={{ background: "var(--swatch-nav)", borderColor: "var(--swatch-line)" }}>
-        <span className="h-1.5 w-3/4 rounded-[1px] bg-white/30" />
-        <span className="h-1 w-full rounded-[1px] bg-white/15" />
-        <span className="h-1 w-2/3 rounded-[1px] bg-white/15" />
+        <span className="h-1.5 w-3/4 rounded-[1px]" style={{ background: "var(--swatch-bar)" }} />
+        <span className="h-1 w-full rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
+        <span className="h-1 w-2/3 rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
       </div>
       <div className="flex-1 h-full p-1.5 flex flex-col gap-1.5" style={{ background: "var(--swatch-canvas)" }}>
         <span className="h-1.5 w-2/5 rounded-[1px]" style={{ background: "var(--swatch-bar)" }} />
@@ -1575,11 +1575,11 @@ export function AdminPanel({
                   onClick={() => jumpToSettings(item.id)}
                   className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors [&>svg]:size-4 ${
                     active
-                      ? "bg-hover text-fg font-semibold"
-                      : "text-fg-2 hover:bg-subtle hover:text-fg font-medium"
+                      ? "bg-hover text-fg font-bold"
+                      : "text-fg-2 hover:bg-hover hover:text-fg font-medium"
                   }`}
                 >
-                            <span className={active ? "text-fg" : "text-fg-3"}>{item.icon}</span>
+                  <span className={`size-4 flex items-center justify-center [&>svg]:size-4 ${active ? "text-fg" : "text-fg-3"}`}>{item.icon}</span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );

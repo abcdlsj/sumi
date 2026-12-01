@@ -27,8 +27,8 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 border border-transparent",
-  secondary: "bg-card text-fg border border-line-strong shadow-[var(--shadow-xs)] hover:bg-subtle active:bg-press",
+  primary: "bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 border-[1.5px] border-sticker-ink font-bold",
+  secondary: "bg-card text-fg border border-line-strong hover:bg-hover active:bg-press",
   soft: "bg-accent-soft text-accent-text hover:brightness-95 active:brightness-90 border border-transparent",
   ghost: "text-fg-2 hover:bg-hover hover:text-fg active:bg-press border border-transparent",
   danger: "bg-card text-danger border border-line-strong hover:bg-danger-soft hover:border-danger active:brightness-95",

@@ -538,18 +538,18 @@ html.desktop .titlebar-drag textarea {
 
 /* Miniature theme preview swatches for the Appearance settings cards. */
 .theme-swatch-light {
-  --swatch-nav: #1d222b;
+  --swatch-nav: #faf7ef;
   --swatch-canvas: #ffffff;
-  --swatch-line: #dfe2e8;
-  --swatch-bar: #d0d5df;
-  --swatch-bar-2: #e6e9ef;
+  --swatch-line: rgba(23, 21, 21, 0.18);
+  --swatch-bar: rgba(23, 21, 21, 0.22);
+  --swatch-bar-2: rgba(23, 21, 21, 0.1);
 }
 .theme-swatch-dark {
-  --swatch-nav: #14181f;
-  --swatch-canvas: #1b1f27;
-  --swatch-line: #2d3340;
-  --swatch-bar: #495264;
-  --swatch-bar-2: #303746;
+  --swatch-nav: #121211;
+  --swatch-canvas: #1d1d1b;
+  --swatch-line: rgba(250, 250, 245, 0.16);
+  --swatch-bar: rgba(250, 250, 245, 0.3);
+  --swatch-bar-2: rgba(250, 250, 245, 0.14);
 }
 
 .scroll-thin {
