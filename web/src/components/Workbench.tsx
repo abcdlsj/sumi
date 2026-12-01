@@ -166,17 +166,23 @@ function NavItem({
       onClick={onClick}
       title={title}
       aria-current={active ? "page" : undefined}
-      className={`relative w-full h-8 px-2 rounded-control flex items-center gap-2 text-callout font-medium transition-colors duration-100 ${
+      className={`group/nav relative w-full h-8 pl-2.5 pr-2 rounded-control flex items-center gap-2 text-callout transition-colors duration-100 ${
         active
-          ? "bg-nav-active text-nav-fg-strong font-semibold shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]"
+          ? "bg-nav-active text-nav-fg-strong font-medium"
           : dim
-            ? "text-nav-fg-3 hover:bg-nav-hover"
+            ? "text-nav-fg-3 hover:bg-nav-hover active:bg-nav-fill-2"
             : bold
-              ? "text-nav-fg-strong font-semibold hover:bg-nav-hover"
-              : "text-nav-fg-2 hover:bg-nav-hover hover:text-nav-fg"
+              ? "text-nav-fg-strong font-medium hover:bg-nav-hover active:bg-nav-fill-2"
+              : "text-nav-fg-2 hover:bg-nav-hover hover:text-nav-fg active:bg-nav-fill-2"
       }`}
     >
-      <span className="size-4 flex items-center justify-center shrink-0 [&>svg]:size-[15px] opacity-85">{icon}</span>
+      <span
+        className={`size-4 flex items-center justify-center shrink-0 [&>svg]:size-[15px] [&>svg]:stroke-[1.75] ${
+          active ? "text-accent-text" : "text-nav-fg-3 group-hover/nav:text-nav-fg-2"
+        }`}
+      >
+        {icon}
+      </span>
       <span className="truncate flex-1 text-left">{children}</span>
       {trailing}
     </button>
@@ -186,7 +192,7 @@ function NavItem({
 function Count({ n, tone = "warm" }: { n: number; tone?: "warm" | "muted" }) {
   return (
     <span
-      className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
+      className={`min-w-[18px] h-[18px] px-1.5 rounded-chip font-mono text-label leading-none font-bold inline-flex items-center justify-center ${
         tone === "warm" ? "bg-accent text-accent-fg" : "bg-nav-fill-2 text-nav-fg-2"
       }`}
     >
@@ -197,8 +203,8 @@ function Count({ n, tone = "warm" }: { n: number; tone?: "warm" | "muted" }) {
 
 function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="px-2 mb-1 h-6 flex items-center justify-between">
-      <span className="text-label font-semibold uppercase tracking-[0.06em] text-nav-fg-3">{children}</span>
+    <div className="pl-2.5 pr-1 mb-0.5 h-7 flex items-center justify-between">
+      <span className="text-caption font-semibold text-nav-fg-3">{children}</span>
       {action}
     </div>
   );
@@ -206,7 +212,7 @@ function SectionLabel({ children, action }: { children: ReactNode; action?: Reac
 
 function SectionAdd({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} className="size-6 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center">
+    <button onClick={onClick} title={label} aria-label={label} className="size-6 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong active:bg-nav-fill-2 flex items-center justify-center transition-colors">
       <Plus className="size-3.5" />
     </button>
   );
@@ -836,7 +842,7 @@ export function Workbench({
                   <Pencil className="size-3 text-nav-fg-3" aria-label="Has draft" />
                 </span>
               )}
-              {c.mention_count > 0 ? <Count n={c.mention_count} /> : c.unread_count > 0 && !muted ? <span className="size-2 rounded-full bg-nav-fg-strong shrink-0 mr-1" /> : null}
+              {c.mention_count > 0 ? <Count n={c.mention_count} /> : c.unread_count > 0 && !muted ? <span className="size-1.5 rounded-full bg-nav-fg-strong shrink-0 mr-1.5" /> : null}
             </span>
           }
         >
@@ -866,13 +872,13 @@ export function Workbench({
         onClick={() => void openOrCreateDM(m.id)}
         onContextMenu={m.kind === "agent" ? (e) => openAgentContextMenu(e, m) : undefined}
         aria-current={active ? "page" : undefined}
-        className={`relative w-full px-2 ${m.kind === "agent" ? "h-[42px]" : "h-8"} rounded-control flex items-center gap-2.5 text-left transition-colors duration-100 ${
-          active ? "bg-nav-active shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]" : "hover:bg-nav-hover"
+        className={`relative w-full px-2 ${m.kind === "agent" ? "h-11" : "h-9"} rounded-control flex items-center gap-2.5 text-left transition-colors duration-100 ${
+          active ? "bg-nav-active" : "hover:bg-nav-hover active:bg-nav-fill-2"
         }`}
       >
         <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.kind === "agent" ? st : undefined} ring="var(--nav)" />
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-callout leading-5 ${active || (conv && conv.unread_count > 0) ? "text-nav-fg-strong font-semibold" : "text-nav-fg-2"}`}>{m.display_name}</span>
+          <span className={`block truncate text-callout leading-5 ${active || (conv && conv.unread_count > 0) ? "text-nav-fg-strong font-medium" : "text-nav-fg"}`}>{m.display_name}</span>
           {statusSub ? (
             <span title={statusTitle} className={`block truncate text-caption leading-4 ${st === "error" ? "text-nav-danger" : "text-nav-busy"}`}>
               {statusSub}
@@ -1070,10 +1076,10 @@ export function Workbench({
                 <span className="text-subhead font-semibold text-nav-fg-strong truncate">{boot.space.name}</span>
               </div>
             )}
-            <div className="px-3 pt-3 pb-2 shrink-0">
+            <div className="px-2.5 pt-3 pb-2 shrink-0">
           <button
             onClick={() => setDialog("jump")}
-            className="w-full h-8 px-2.5 rounded-control bg-nav-fill hover:bg-nav-fill-2 border border-nav-line text-nav-fg-3 flex items-center gap-2 text-footnote transition-colors"
+            className="w-full h-8 px-2.5 rounded-control bg-panel dark:bg-nav-fill border border-nav-line hover:border-nav-line-strong text-nav-fg-3 flex items-center gap-2 text-footnote transition-colors"
           >
             <Search className="size-3.5" />
             <span className="flex-1 text-left">Jump to…</span>
@@ -1084,8 +1090,8 @@ export function Workbench({
         </div>
 
         <div className="relative flex-1 min-h-0 flex flex-col">
-        <div className="flex-1 min-h-0 px-3 pb-3 space-y-4 overflow-y-auto scroll-nav">
-          <div className="space-y-0.5 pt-1 pb-3 border-b border-nav-line">
+        <div className="flex-1 min-h-0 px-2.5 pb-3 space-y-5 overflow-y-auto scroll-nav">
+          <div className="space-y-0.5 pt-1">
             <NavItem
               active={mainView.kind === "inbox"}
               onClick={() => setMainView({ kind: "inbox" })}
@@ -1200,12 +1206,12 @@ export function Workbench({
                 onDrop={(e) => handleGroupDrop(e, g.id)}
                 className={`rounded-control transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
               >
-                <div className="group/grp px-2 mb-1 h-6 flex items-center gap-1">
+                <div className="group/grp pl-1.5 pr-1 mb-0.5 h-7 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => toggleGroupCollapse(g)}
                     aria-expanded={!g.collapsed}
-                    className="min-w-0 flex-1 flex items-center gap-1 text-left text-label font-semibold uppercase tracking-[0.06em] text-nav-fg-3 hover:text-nav-fg transition-colors"
+                    className="min-w-0 flex-1 flex items-center gap-1 text-left text-caption font-semibold text-nav-fg-3 hover:text-nav-fg transition-colors"
                   >
                     <ChevronRight className={`size-3.5 shrink-0 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`} />
                     <span className="truncate">{g.name}</span>
@@ -1313,7 +1319,7 @@ export function Workbench({
         <div className="h-[52px] px-3 border-t border-nav-line flex items-center gap-2.5 shrink-0">
           <button onClick={() => setMainView({ kind: "admin", tab: "settings" })} className="flex items-center gap-2.5 min-w-0 flex-1 rounded-chip p-1 -m-1 hover:bg-nav-hover">
             <MemberAvatar id={boot.current_member.id} name={boot.current_member.display_name} kind="human" size="sm" />
-            <span className="min-w-0 flex-1 text-left text-callout leading-5 font-medium text-nav-fg-strong truncate">{boot.current_member.display_name}</span>
+            <span className="min-w-0 flex-1 text-left text-callout leading-5 text-nav-fg-strong truncate">{boot.current_member.display_name}</span>
           </button>
           <button
             onClick={() => setTheme(dark ? "light" : "dark")}
@@ -1590,7 +1596,7 @@ export function Workbench({
                   ),
                 badge: (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
+                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip font-mono text-label leading-none font-bold inline-flex items-center justify-center ${
                       c.mention_count > 0 || c.kind === "dm" ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"
                     }`}
                   >
@@ -1621,7 +1627,7 @@ export function Workbench({
             icon: <Inbox className="size-4" />,
             badge:
               needsMe > 0 ? (
-                <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
+                <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip font-mono text-label leading-none font-bold inline-flex items-center justify-center bg-accent text-accent-fg">
                   {needsMe > 99 ? "99+" : needsMe}
                 </span>
               ) : undefined,
@@ -1643,7 +1649,7 @@ export function Workbench({
               badge:
                 count > 0 ? (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
+                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip font-mono text-label leading-none font-bold inline-flex items-center justify-center ${
                       c.mention_count > 0 ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"
                     }`}
                   >
@@ -1671,7 +1677,7 @@ export function Workbench({
               icon: <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="xs" state={m.kind === "agent" ? st : undefined} />,
               badge:
                 conv && conv.unread_count > 0 ? (
-                  <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
+                  <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip font-mono text-label leading-none font-bold inline-flex items-center justify-center bg-accent text-accent-fg">
                     {conv.unread_count > 99 ? "99+" : conv.unread_count}
                   </span>
                 ) : undefined,
