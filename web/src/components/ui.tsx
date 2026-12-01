@@ -689,7 +689,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             aria-selected={active}
             className={`${full ? "flex-1" : ""} h-7 px-2.5 rounded-chip text-footnote inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color] duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
-              active ? "bg-card text-fg font-semibold border border-line-strong/80 shadow-[var(--shadow-xs)]" : "border border-transparent text-fg-3 hover:text-fg"
+              active ? "bg-card text-fg font-medium border border-line-strong" : "border border-transparent text-fg-3 hover:text-fg"
             }`}
           >
             {o.label}

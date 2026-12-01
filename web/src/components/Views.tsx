@@ -932,8 +932,8 @@ function ThemeCard({
       onClick={onSelect}
       className={`text-left rounded-container border p-2 transition-colors ${
         active
-          ? "border-accent bg-accent-soft/45"
-          : "border-line-strong bg-card hover:bg-subtle/60"
+          ? "border-ink shadow-[inset_0_0_0_0.5px_var(--ink)] bg-card"
+          : "border-line bg-card hover:border-line-strong"
       }`}
     >
       <div className="h-14 rounded-chip border border-line overflow-hidden flex">
@@ -951,7 +951,7 @@ function ThemeCard({
       </div>
       <div className="mt-2 px-0.5 flex items-center justify-between gap-2">
         <span className="min-w-0">
-          <span className={`block text-footnote leading-tight ${active ? "font-semibold text-fg" : "font-medium text-fg-2"}`}>{label}</span>
+          <span className={`block text-footnote leading-tight ${active ? "font-medium text-fg" : "text-fg-2"}`}>{label}</span>
           <span className="block text-label text-fg-4 leading-tight mt-0.5">{caption}</span>
         </span>
         <span
@@ -969,9 +969,9 @@ function ThemeCard({
 
 function SettingsSectionHeading({ title, body }: { title: string; body?: string }) {
   return (
-    <div className="mb-4">
-      <h2 className="text-subhead font-semibold text-fg leading-snug">{title}</h2>
-      {body && <p className="text-footnote text-fg-3 mt-0.5 leading-relaxed">{body}</p>}
+    <div className="mb-3">
+      <h2 className="text-headline font-semibold text-fg tracking-[-0.01em]">{title}</h2>
+      {body && <p className="text-footnote text-fg-3 mt-0.5">{body}</p>}
     </div>
   );
 }
@@ -1564,7 +1564,7 @@ export function AdminPanel({
         <div className="@container flex-1 min-h-0 flex">
           <nav
             aria-label="Settings sections"
-            className="hidden @[760px]:flex flex-col w-[212px] shrink-0 border-r border-line bg-subtle/25 py-4 px-3 gap-0.5 select-none"
+            className="hidden @[760px]:flex flex-col w-[200px] shrink-0 pt-6 pl-4 pr-2 gap-0.5 select-none"
           >
             {SETTINGS_NAV.map((item) => {
               const active = activeSettingsSection === item.id;
@@ -1573,13 +1573,11 @@ export function AdminPanel({
                   key={item.id}
                   type="button"
                   onClick={() => jumpToSettings(item.id)}
-                  className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors [&>svg]:size-4 ${
-                    active
-                      ? "bg-hover text-fg font-semibold"
-                      : "text-fg-2 hover:bg-hover hover:text-fg font-medium"
+                  className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors ${
+                    active ? "bg-hover text-fg font-medium" : "text-fg-2 hover:bg-subtle hover:text-fg active:bg-hover"
                   }`}
                 >
-                  <span className={`size-4 flex items-center justify-center [&>svg]:size-4 ${active ? "text-fg" : "text-fg-3"}`}>{item.icon}</span>
+                  <span className={`size-4 flex items-center justify-center [&>svg]:size-4 [&>svg]:stroke-[1.75] ${active ? "text-accent-text" : "text-fg-3"}`}>{item.icon}</span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -1587,19 +1585,19 @@ export function AdminPanel({
           </nav>
 
           <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
-            <div className="max-w-[740px] px-7 py-6 divide-y divide-line">
+            <div className="max-w-[720px] px-8 pt-6 pb-12 space-y-10">
               <section
                 ref={(el) => {
                   settingsRefs.current.general = el;
                 }}
-                className="pb-7 scroll-mt-6"
+                className="scroll-mt-6"
               >
                 <SettingsSectionHeading
                   title="General"
                   body="Appearance, typography, and message preferences on this device."
                 />
 
-                <div className="pb-6">
+                <div className="pb-5">
                   <div className="mb-3">
                     <div className="text-callout font-medium text-fg">Theme</div>
                     <div className="text-footnote text-fg-3 mt-0.5">
@@ -1613,7 +1611,7 @@ export function AdminPanel({
                   </div>
                 </div>
 
-                <div className="divide-y divide-line border-t border-line">
+                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
                   <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Font family</div>
@@ -1736,13 +1734,13 @@ export function AdminPanel({
                 ref={(el) => {
                   settingsRefs.current.space = el;
                 }}
-                className="py-7 scroll-mt-6"
+                className="scroll-mt-6"
               >
                 <SettingsSectionHeading
                   title="Space"
                   body="Workspace identity and accent color shared by everyone in this space."
                 />
-                <div className="divide-y divide-line border-y border-line">
+                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
                   <div className="py-3 flex items-center gap-4">
                     <span className="w-36 shrink-0 text-footnote text-fg-3">Name</span>
                     {editingSpaceName ? (
@@ -1901,7 +1899,7 @@ export function AdminPanel({
                 ref={(el) => {
                   settingsRefs.current.archived = el;
                 }}
-                className="py-7 scroll-mt-6"
+                className="scroll-mt-6"
               >
                 <ArchivedChannelsSection
                   spaceSlug={boot.space.slug}
@@ -1914,10 +1912,10 @@ export function AdminPanel({
                 ref={(el) => {
                   settingsRefs.current.account = el;
                 }}
-                className="pt-7 scroll-mt-6"
+                className="scroll-mt-6"
               >
                 <SettingsSectionHeading title="Account" body="Your current session in this space." />
-                <div className="rounded-container border border-line bg-subtle/25 px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+                <div className="rounded-container border border-line bg-card px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3 min-w-0">
                     <MemberAvatar id={boot.current_member.id} name={boot.current_member.display_name} kind="human" size="md" />
                     <div className="min-w-0">
