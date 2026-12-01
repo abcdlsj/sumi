@@ -61,6 +61,8 @@ func ProviderBinaries(provider string) []string {
 		return []string{"claude"}
 	case domain.ACPProviderCodex:
 		return []string{"codex", "npx"}
+	case domain.ACPProviderAgy:
+		return []string{"agy"}
 	default:
 		return nil
 	}

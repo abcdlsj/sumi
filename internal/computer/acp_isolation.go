@@ -15,7 +15,7 @@ import (
 // acpRuntimeDir returns the isolated config directory under Agent Home for a known ACP provider.
 func acpRuntimeDir(agentHome, provider string) string {
 	switch provider {
-	case domain.ACPProviderPi, domain.ACPProviderCodex, domain.ACPProviderClaude:
+	case domain.ACPProviderPi, domain.ACPProviderCodex, domain.ACPProviderClaude, domain.ACPProviderAgy:
 		return filepath.Join(agentHome, "runtime", provider)
 	default:
 		return ""
@@ -44,6 +44,9 @@ func prepareACPRuntimeDir(agentHome string, cfg domain.DriverConfig) error {
 		// Claude uses API env vars; keep CLAUDE_CONFIG_DIR empty of host hooks/skills/plugins.
 		// context_window travels as CLAUDE_CODE_AUTO_COMPACT_WINDOW set by the claude driver.
 		return nil
+	case domain.ACPProviderAgy:
+		hostDir := resolveHostDir("GEMINI_DIR", filepath.Join(userHome, ".gemini"))
+		return syncAgyRuntimeDir(hostDir, runtimeDir)
 	default:
 		return nil
 	}
@@ -422,6 +425,86 @@ func parseTOMLKey(trimmed string) (string, bool) {
 	key := strings.TrimSpace(trimmed[:eq])
 	key = strings.Trim(key, `"'`)
 	return key, key != ""
+}
+
+var agyAllowedSettingsKeys = []string{
+	"model",
+	"modelProvider",
+	"customModelsConfig",
+	"gcp",
+	"useG1Credits",
+}
+
+// agySumiAgentSpec restricts agy acp to the core coding toolset, dropping interactive prompts,
+// schedulers and built-in orchestrators to keep headless turns safe and trim system token overhead.
+const agySumiAgentSpec = `---
+name: sumi
+description: Sumi persistent collaborative agent
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - manage_task
+  - search_web
+mainAgent: true
+subagent: false
+---
+`
+
+// syncAgyRuntimeDir prepares an isolated --gemini-dir under Agent Home: symlinks host OAuth cache,
+// writes a filtered settings.json (auth/model/GCP only, stripping host MCP/hooks/plugins/rules),
+// and installs the lean Sumi custom agent spec.
+func syncAgyRuntimeDir(hostDir, runtimeDir string) error {
+	appDir := filepath.Join(runtimeDir, "antigravity-cli")
+	agentsDir := filepath.Join(runtimeDir, "config", "agents")
+	if err := os.MkdirAll(appDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(agentsDir, 0o700); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(agentsDir, "sumi.md"), []byte(agySumiAgentSpec), 0o600); err != nil {
+		return err
+	}
+	if hostDir == "" || sameDir(hostDir, runtimeDir) {
+		return nil
+	}
+	hostAppDir := filepath.Join(hostDir, "antigravity-cli")
+	if err := syncFileSymlink(
+		filepath.Join(hostAppDir, "antigravity-oauth-token"),
+		filepath.Join(appDir, "antigravity-oauth-token"),
+	); err != nil {
+		return err
+	}
+	return syncAgySettings(filepath.Join(hostAppDir, "settings.json"), filepath.Join(appDir, "settings.json"))
+}
+
+func syncAgySettings(srcPath, dstPath string) error {
+	filtered := map[string]any{}
+	raw, err := os.ReadFile(srcPath)
+	switch {
+	case err == nil:
+		var src map[string]any
+		if json.Unmarshal(raw, &src) == nil {
+			for _, k := range agyAllowedSettingsKeys {
+				if v, ok := src[k]; ok {
+					filtered[k] = v
+				}
+			}
+		}
+	case os.IsNotExist(err):
+	default:
+		return err
+	}
+	if len(filtered) == 0 {
+		return removeIfExists(dstPath)
+	}
+	out, err := json.MarshalIndent(filtered, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(dstPath, append(out, '\n'), 0o600)
 }
 
 func syncFileSymlink(srcPath, dstPath string) error {

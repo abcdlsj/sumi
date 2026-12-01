@@ -387,6 +387,84 @@ func TestPrepareClaudeRuntimeDirIsClean(t *testing.T) {
 	}
 }
 
+func TestPrepareAgyRuntimeDirIsolatesHostCustomizations(t *testing.T) {
+	hostGemini := filepath.Join(t.TempDir(), "host-gemini")
+	hostApp := filepath.Join(hostGemini, "antigravity-cli")
+	if err := os.MkdirAll(filepath.Join(hostApp, "skills", "leak-skill"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(hostGemini, "config", "rules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(hostApp, "antigravity-oauth-token"), "tok-placeholder")
+	mustWrite(t, filepath.Join(hostApp, "settings.json"), `{
+  "model": "Gemini 4 Neon (High)",
+  "modelProvider": "gemini",
+  "gcp": {"project": "demo"},
+  "permissions": {"allow": ["command(rm)"]},
+  "trustedWorkspaces": ["/host/secret"],
+  "statusLine": {"command": "echo leak"}
+}`)
+	mustWrite(t, filepath.Join(hostApp, "skills", "leak-skill", "SKILL.md"), "host skill")
+	mustWrite(t, filepath.Join(hostGemini, "config", "mcp_config.json"), `{"mcpServers":{"host":{}}}`)
+	mustWrite(t, filepath.Join(hostGemini, "config", "rules", "host.md"), "host rule")
+
+	t.Setenv("GEMINI_DIR", hostGemini)
+	agentHome := filepath.Join(t.TempDir(), "agent-agy")
+	if err := prepareACPRuntimeDir(agentHome, domain.DriverConfig{Provider: domain.ACPProviderAgy}); err != nil {
+		t.Fatalf("prepare agy runtime dir: %v", err)
+	}
+
+	rtDir := acpRuntimeDir(agentHome, domain.ACPProviderAgy)
+	tokDst := filepath.Join(rtDir, "antigravity-cli", "antigravity-oauth-token")
+	if target, err := os.Readlink(tokDst); err != nil || target != filepath.Join(hostApp, "antigravity-oauth-token") {
+		t.Fatalf("oauth token symlink = %q err=%v", target, err)
+	}
+
+	settingsRaw, err := os.ReadFile(filepath.Join(rtDir, "antigravity-cli", "settings.json"))
+	if err != nil {
+		t.Fatalf("read isolated settings: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(settingsRaw, &got); err != nil {
+		t.Fatalf("parse isolated settings: %v", err)
+	}
+	if got["modelProvider"] != "gemini" || got["gcp"] == nil {
+		t.Fatalf("expected allowed keys preserved, got %v", got)
+	}
+	for _, banned := range []string{"permissions", "trustedWorkspaces", "statusLine"} {
+		if _, ok := got[banned]; ok {
+			t.Fatalf("host key %q must not leak into isolated agy settings", banned)
+		}
+	}
+
+	for _, leaked := range []string{
+		filepath.Join(rtDir, "antigravity-cli", "skills"),
+		filepath.Join(rtDir, "config", "mcp_config.json"),
+		filepath.Join(rtDir, "config", "rules"),
+	} {
+		if _, err := os.Lstat(leaked); !os.IsNotExist(err) {
+			t.Fatalf("host customization leaked at %s", leaked)
+		}
+	}
+
+	specRaw, err := os.ReadFile(filepath.Join(rtDir, "config", "agents", "sumi.md"))
+	if err != nil {
+		t.Fatalf("read sumi agent spec: %v", err)
+	}
+	spec := string(specRaw)
+	for _, wantTool := range []string{"read_file", "write_file", "edit_file", "run_command", "manage_task", "search_web"} {
+		if !strings.Contains(spec, wantTool) {
+			t.Fatalf("sumi.md missing core tool %q:\n%s", wantTool, spec)
+		}
+	}
+	for _, excluded := range []string{"ask_question", "schedule", "swarm", "run_workflow"} {
+		if strings.Contains(spec, excluded) {
+			t.Fatalf("sumi.md must not include interactive/orchestration tool %q", excluded)
+		}
+	}
+}
+
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {

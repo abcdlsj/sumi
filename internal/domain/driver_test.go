@@ -46,6 +46,15 @@ func TestNormalizeDriverConfig(t *testing.T) {
 			DriverConfig{Provider: "pi", PiModel: "two words"}, "driver_config.pi_model", DriverConfig{}},
 		{"acp pi package spec", DriverACP,
 			DriverConfig{Provider: "pi", PiPackages: []string{"some-plugin"}}, "driver_config.pi_packages", DriverConfig{}},
+		{"acp agy overrides", DriverACP,
+			DriverConfig{Provider: "agy", AgyModel: " gemini-4-hydrogen ", AgyEffort: " LOW ", ContextWindow: 200_000}, "",
+			DriverConfig{Provider: "agy", AgyModel: "gemini-4-hydrogen", AgyEffort: "low", ContextWindow: 200_000}},
+		{"acp agy override needs agy provider", DriverACP,
+			DriverConfig{Provider: "codex", AgyModel: "gemini-4-neon"}, "require provider agy", DriverConfig{}},
+		{"acp agy model whitespace", DriverACP,
+			DriverConfig{Provider: "agy", AgyModel: "gemini 4"}, "driver_config.agy_model", DriverConfig{}},
+		{"acp agy invalid effort", DriverACP,
+			DriverConfig{Provider: "agy", AgyEffort: "ultra"}, "driver_config.agy_effort", DriverConfig{}},
 		{"acp context window per provider", DriverACP,
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}, "",
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}},
@@ -99,6 +108,10 @@ func TestDriverConfigRedactShapes(t *testing.T) {
 	raw, _ = json.Marshal(DriverConfig{Provider: "pi", PiProvider: "custom-pi", PiModel: "model-fast", PiPackages: []string{"npm:p"}}.Redact(DriverACP))
 	if string(raw) != `{"provider":"pi","pi_provider":"custom-pi","pi_model":"model-fast","pi_packages":["npm:p"]}` {
 		t.Fatalf("acp pi override view = %s", raw)
+	}
+	raw, _ = json.Marshal(DriverConfig{Provider: "agy", AgyModel: "gemini-4-hydrogen", AgyEffort: "low", ContextWindow: 200_000}.Redact(DriverACP))
+	if string(raw) != `{"provider":"agy","agy_model":"gemini-4-hydrogen","agy_effort":"low","context_window":200000}` {
+		t.Fatalf("acp agy override view = %s", raw)
 	}
 }
 

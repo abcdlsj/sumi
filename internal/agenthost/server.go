@@ -18,6 +18,7 @@ import (
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/driver"
 	"github.com/abcdlsj/sumi/internal/driver/acp"
+	agydriver "github.com/abcdlsj/sumi/internal/driver/agy"
 	"github.com/abcdlsj/sumi/internal/driver/builtin"
 	claudedriver "github.com/abcdlsj/sumi/internal/driver/claude"
 	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
@@ -631,6 +632,8 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			"pi_provider=" + cfg.PiProvider,
 			"pi_model=" + cfg.PiModel,
 			"pi_packages=" + strings.Join(cfg.PiPackages, ","),
+			"agy_model=" + cfg.AgyModel,
+			"agy_effort=" + cfg.AgyEffort,
 		}, ";")
 		if cfg.Provider == domain.ACPProviderPi {
 			bin := "pi"
@@ -670,6 +673,27 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 				SystemPromptFile: filepath.Join(homeDir, "runtime", domain.ACPProviderClaude, "SYSTEM.md"),
 				Fingerprint:      fingerprint,
 				ContextWindow:    cfg.ContextWindow,
+			}), nil
+		}
+		if cfg.Provider == domain.ACPProviderAgy {
+			bin := "agy"
+			var prefixArgs []string
+			if len(cfg.Command) > 0 {
+				bin = cfg.Command[0]
+				prefixArgs = cfg.Command[1:]
+			}
+			if _, err := exec.LookPath(bin); err != nil {
+				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("agy command %q not found on PATH", bin))
+			}
+			return agydriver.New(agydriver.Config{
+				Binary:        bin,
+				PrefixArgs:    prefixArgs,
+				RuntimeDir:    filepath.Join(homeDir, "runtime", domain.ACPProviderAgy),
+				SessionFile:   filepath.Join(homeDir, "agy-session.json"),
+				Fingerprint:   fingerprint,
+				Model:         cfg.AgyModel,
+				Effort:        cfg.AgyEffort,
+				ContextWindow: cfg.ContextWindow,
 			}), nil
 		}
 		acfg := acp.Config{

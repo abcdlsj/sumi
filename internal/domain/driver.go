@@ -13,9 +13,22 @@ const (
 	ACPProviderPi     = "pi"
 	ACPProviderCodex  = "codex"
 	ACPProviderClaude = "claude"
+	ACPProviderAgy    = "agy"
 )
 
-var ACPProviders = []string{ACPProviderPi, ACPProviderCodex, ACPProviderClaude}
+var ACPProviders = []string{ACPProviderPi, ACPProviderCodex, ACPProviderClaude, ACPProviderAgy}
+
+// AgyEfforts lists valid reasoning effort levels accepted by agy acp.
+var AgyEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+func IsValidAgyEffort(effort string) bool {
+	for _, known := range AgyEfforts {
+		if effort == known {
+			return true
+		}
+	}
+	return false
+}
 
 func IsACPProvider(p string) bool {
 	for _, known := range ACPProviders {
@@ -65,7 +78,10 @@ type DriverConfig struct {
 	PiProvider string   `json:"pi_provider,omitempty"`
 	PiModel    string   `json:"pi_model,omitempty"`
 	PiPackages []string `json:"pi_packages,omitempty"`
-	// ContextWindow overrides the runtime's context window in tokens for pi, codex and claude.
+	// acp/agy: per-agent model and thinking effort sent via ACP session/set_config_option.
+	AgyModel  string `json:"agy_model,omitempty"`
+	AgyEffort string `json:"agy_effort,omitempty"`
+	// ContextWindow overrides the runtime's context window in tokens for pi, codex, claude and agy.
 	ContextWindow int `json:"context_window,omitempty"`
 }
 
@@ -103,7 +119,7 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			out.Command = append(out.Command, arg)
 		}
 		if out.Provider != "" && !IsACPProvider(out.Provider) {
-			return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.provider must be one of pi, codex, claude")
+			return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.provider must be one of pi, codex, claude, agy")
 		}
 		if out.Provider == "" && len(out.Command) == 0 {
 			return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.provider or driver_config.command is required")
@@ -117,6 +133,8 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			}
 			out.PiPackages = append(out.PiPackages, trimmed)
 		}
+		out.AgyModel = strings.TrimSpace(cfg.AgyModel)
+		out.AgyEffort = strings.ToLower(strings.TrimSpace(cfg.AgyEffort))
 		if cfg.ContextWindow != 0 {
 			lo, hi := MinContextWindow, MaxContextWindow
 			if out.Provider == ACPProviderClaude {
@@ -124,7 +142,7 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			}
 			switch {
 			case out.Provider == "":
-				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.context_window requires provider pi, codex or claude")
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.context_window requires provider pi, codex, claude or agy")
 			case cfg.ContextWindow < lo || cfg.ContextWindow > hi:
 				return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.context_window must be between %d and %d for %s", lo, hi, out.Provider))
 			}
@@ -139,6 +157,17 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			}
 			if strings.ContainsAny(out.PiModel, " \t\n") {
 				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.pi_model must not contain whitespace")
+			}
+		}
+		if out.AgyModel != "" || out.AgyEffort != "" {
+			if out.Provider != ACPProviderAgy {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.agy_model and agy_effort require provider agy")
+			}
+			if strings.ContainsAny(out.AgyModel, " \t\n") {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.agy_model must not contain whitespace")
+			}
+			if out.AgyEffort != "" && !IsValidAgyEffort(out.AgyEffort) {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.agy_effort must be one of low, medium, high, xhigh, max")
 			}
 		}
 		return out, nil
@@ -175,6 +204,7 @@ func (c DriverConfig) Redact(kind DriverKind) DriverConfigView {
 	case DriverACP:
 		v.Provider, v.Command = c.Provider, c.Command
 		v.PiProvider, v.PiModel, v.PiPackages = c.PiProvider, c.PiModel, c.PiPackages
+		v.AgyModel, v.AgyEffort = c.AgyModel, c.AgyEffort
 		v.ContextWindow = c.ContextWindow
 	}
 	return v
@@ -192,6 +222,9 @@ type DriverConfigView struct {
 	PiProvider string   `json:"pi_provider,omitempty"`
 	PiModel    string   `json:"pi_model,omitempty"`
 	PiPackages []string `json:"pi_packages,omitempty"`
+
+	AgyModel  string `json:"agy_model,omitempty"`
+	AgyEffort string `json:"agy_effort,omitempty"`
 
 	ContextWindow int `json:"context_window,omitempty"`
 }
@@ -212,8 +245,10 @@ func (v DriverConfigView) MarshalJSON() ([]byte, error) {
 			PiProvider    string   `json:"pi_provider,omitempty"`
 			PiModel       string   `json:"pi_model,omitempty"`
 			PiPackages    []string `json:"pi_packages,omitempty"`
+			AgyModel      string   `json:"agy_model,omitempty"`
+			AgyEffort     string   `json:"agy_effort,omitempty"`
 			ContextWindow int      `json:"context_window,omitempty"`
-		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.ContextWindow})
+		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.ContextWindow})
 	default:
 		type plain DriverConfigView
 		return json.Marshal(plain(v))
