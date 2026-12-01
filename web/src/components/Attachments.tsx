@@ -143,9 +143,9 @@ export function AttachmentPicker({
         disabled={draft.uploading}
         title="Attach files"
         aria-label="Attach files"
-        className="size-7 rounded-chip hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center disabled:opacity-40 transition-colors"
+        className="size-[30px] rounded-control hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center disabled:opacity-40 transition-colors"
       >
-        {draft.uploading ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
+        {draft.uploading ? <Loader2 className="size-[18px] animate-spin" /> : <Paperclip className="size-[18px]" />}
       </button>
     </>
   );

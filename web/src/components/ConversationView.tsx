@@ -296,7 +296,7 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-3 text-footnote text-fg-3 hover:text-fg transition-colors py-0.5"
       >
-        <span className="w-9 flex justify-center shrink-0">
+        <span className="w-[35px] flex justify-center shrink-0">
           <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
             {open ? <ChevronDown className="size-3 text-fg-3" /> : <ChevronRight className="size-3 text-fg-3" />}
           </span>
@@ -537,7 +537,7 @@ function MessageComposer({
     <form onSubmit={(e) => void handleSend(e)} className="px-5 pt-1 pb-3.5">
       <div
         {...draft.dropProps}
-        className={`relative bg-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
+        className={`relative bg-card border-[1.5px] rounded-dialog focus-within:border-ink transition-[border-color,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >
@@ -611,10 +611,10 @@ function MessageComposer({
           }}
           placeholder={replyingTo ? "Reply in thread…" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
           aria-label={replyingTo ? "Reply in thread" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
-          className="block w-full px-3.5 pt-2.5 pb-2 min-h-[44px] text-[length:var(--msg-font-size)] leading-relaxed bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
+          className="block w-full px-3.5 pt-2.5 pb-1.5 min-h-[44px] text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
         />
         <AttachmentDraftRow draft={draft} />
-        <div className="px-2 py-1.5 border-t border-line bg-subtle/45 rounded-b-control flex items-center justify-between gap-2">
+        <div className="px-1.5 pt-0.5 pb-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-0.5">
             <AttachmentPicker draft={draft} />
             <button
@@ -623,20 +623,20 @@ function MessageComposer({
               onClick={insertMentionTrigger}
               title="Mention someone (@)"
               aria-label="Mention someone"
-              className="size-7 rounded-chip hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
+              className="size-[30px] rounded-control hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
             >
-              <AtSign className="size-4" />
+              <AtSign className="size-[18px]" />
             </button>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-caption text-fg-4 hidden md:inline">
+            <span className="font-mono text-label text-fg-4 hidden md:inline">
               {sendKey === "mod_enter" ? (
                 <>
-                  <kbd className="font-sans">{isMacPlatform() ? "⌘" : "Ctrl"}+Enter</kbd> send · <kbd className="font-sans">Enter</kbd> newline
+                  <kbd>{isMacPlatform() ? "⌘" : "Ctrl"}+Enter</kbd> send · <kbd>Enter</kbd> newline
                 </>
               ) : (
                 <>
-                  <kbd className="font-sans">Enter</kbd> send · <kbd className="font-sans">Shift+Enter</kbd> newline
+                  <kbd>Enter</kbd> send · <kbd>Shift+Enter</kbd> newline
                 </>
               )}
             </span>
@@ -645,7 +645,7 @@ function MessageComposer({
               aria-label="Send"
               title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
               disabled={(!composer.trim() && draft.ids.length === 0) || draft.uploading || send.busy}
-              className="h-7 px-2.5 rounded-chip bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center gap-1.5 text-footnote font-medium transition-colors"
+              className="h-[30px] px-3 rounded-control border-[1.5px] border-sticker-ink bg-accent text-accent-fg shadow-sticker hover:bg-accent-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:border-line disabled:bg-subtle disabled:text-fg-4 disabled:shadow-none flex items-center justify-center gap-1.5 text-footnote font-bold transition-[background-color,transform,box-shadow]"
             >
               <span>Send</span>
               <SendHorizontal className="size-3.5" />
@@ -654,6 +654,15 @@ function MessageComposer({
         </div>
       </div>
     </form>
+  );
+}
+
+/** Small mono tag after an agent's name so agent and human speakers read apart at a glance. */
+function AgentBadge() {
+  return (
+    <span className="self-center h-[15px] px-1 rounded-[3px] border border-line-strong font-mono text-[10px] leading-[13px] font-bold uppercase text-fg-3">
+      agent
+    </span>
   );
 }
 
@@ -733,8 +742,8 @@ const MessageRow = memo(function MessageRow({
       {showDay && <DayDivider iso={m.created_at} />}
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
-        <article className="msg-row px-6 pt-3 pb-1.5 flex items-start gap-3">
-          <div className="w-9 shrink-0">
+        <article className="msg-row px-6 pt-5 flex items-start gap-3">
+          <div className="w-[35px] shrink-0">
             <button
               type="button"
               onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
@@ -751,15 +760,16 @@ const MessageRow = memo(function MessageRow({
             </button>
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
-            <div className="flex items-baseline gap-2 h-5">
+            <div className="flex items-baseline gap-2 h-[22px]">
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className="text-callout font-bold text-fg hover:underline underline-offset-2"
+                className="text-subhead font-bold text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
               >
                 {m.author_display_name}
               </button>
-              <span title={formatTimestamp(m.created_at)} className="tabular text-caption text-fg-4">
+              {m.author_kind === "agent" && <AgentBadge />}
+              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -774,7 +784,7 @@ const MessageRow = memo(function MessageRow({
         </article>
       ) : m.kind !== "text" ? (
         <div className="msg-row px-6 py-1.5 flex items-center gap-3 text-footnote text-fg-3">
-          <span className="w-9 flex justify-center shrink-0">
+          <span className="w-[35px] flex justify-center shrink-0">
             <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
               <Sparkles className="size-3 text-fg-3" />
             </span>
@@ -788,13 +798,13 @@ const MessageRow = memo(function MessageRow({
         </div>
       ) : (
         <article
-          className={`msg-row relative px-6 ${grouped ? "py-[3px]" : "pt-3 pb-1"} flex items-start gap-3 group ${
-            highlighted ? "bg-accent-soft" : "hover:bg-subtle/85"
+          className={`msg-row relative px-6 ${grouped ? "pt-1.5" : "pt-5"} flex items-start gap-3 group ${
+            highlighted ? "bg-accent-soft" : ""
           }`}
         >
-          <div className="w-9 shrink-0">
+          <div className="w-[35px] shrink-0">
             {grouped ? (
-              <span title={formatTimestamp(m.created_at)} className="block pt-[3px] text-right tabular text-label leading-5 text-fg-4 opacity-0 group-hover:opacity-100">
+              <span title={formatTimestamp(m.created_at)} className="block text-right font-mono text-label leading-[var(--msg-line-height)] text-fg-4 opacity-0 group-hover:opacity-100 transition-opacity">
                 {formatClock(m.created_at)}
               </span>
             ) : (
@@ -815,7 +825,7 @@ const MessageRow = memo(function MessageRow({
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
             {!grouped && (
-              <div className="flex items-baseline gap-2 h-5">
+              <div className="flex items-baseline gap-2 h-[22px]">
                 <MemberHoverCard
                   boot={boot}
                   member={author}
@@ -825,17 +835,18 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className="text-callout font-bold text-fg hover:underline underline-offset-2"
+                    className="text-subhead font-bold text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
                   >
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
-                <span title={formatTimestamp(m.created_at)} className="tabular text-caption text-fg-4">
+                {m.author_kind === "agent" && <AgentBadge />}
+                <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
                   {formatClock(m.created_at)}
                 </span>
               </div>
             )}
-            <div className={`${grouped ? "" : "mt-0.5"} text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md`}>
+            <div className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
               <CollapsibleMessage messageID={m.id}>
                 <MessageBody
                   body={m.body_markdown}

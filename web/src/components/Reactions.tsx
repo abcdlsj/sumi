@@ -325,14 +325,14 @@ export function MessageReactions({
           aria-label={`${g.emoji} reaction, ${g.count}`}
           aria-pressed={g.reacted}
           onClick={() => onToggle(g.emoji, g.reacted)}
-          className={`h-6 pl-1.5 pr-2 rounded-chip border inline-flex items-center gap-1 text-caption transition-colors ${
+          className={`h-6 pl-1.5 pr-2 rounded-chip inline-flex items-center gap-1 text-footnote transition-colors ${
             g.reacted
-              ? "bg-accent-soft border-accent/40 text-accent-text font-medium"
-              : "bg-subtle border-line text-fg-2 hover:bg-hover hover:border-line-strong"
+              ? "bg-accent-soft text-fg shadow-[inset_0_0_0_1.5px_var(--accent)]"
+              : "bg-hover text-fg-2 hover:bg-press"
           }`}
         >
           <EmojiIcon emoji={g.emoji} size={13} />
-          <span className="tabular text-label leading-none">{g.count}</span>
+          <span className="font-mono text-label leading-none font-bold">{g.count}</span>
         </button>
       ))}
       <div className="relative">
@@ -343,7 +343,7 @@ export function MessageReactions({
           aria-expanded={inlineOpen}
           title="Add reaction"
           onClick={() => setInlineOpen((v) => !v)}
-          className="h-6 px-1.5 rounded-control border border-transparent text-fg-3 hover:bg-hover hover:border-line hover:text-fg inline-flex items-center justify-center transition-colors"
+          className="h-6 px-1.5 rounded-chip text-fg-3 hover:bg-hover hover:text-fg inline-flex items-center justify-center transition-colors"
         >
           <SmilePlus className="size-3" />
         </button>

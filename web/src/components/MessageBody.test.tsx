@@ -37,12 +37,11 @@ describe("MessageBody @mentions", () => {
     const lin2Btn = screen.getByRole("button", { name: "@Lin_2" });
     const lisiBtn = screen.getByRole("button", { name: "@lisi" });
 
-    expect(linBtn.className).toContain("bg-subtle");
-    expect(linBtn.className).toContain("text-fg-2");
-    expect(linBtn.className).not.toContain("text-accent-text");
-    expect(lisiBtn.className).toContain("bg-accent-soft/65");
+    // Other members read neutral; only a mention of the viewer carries the accent.
+    expect(linBtn.className).toContain("bg-hover");
+    expect(linBtn.className).not.toContain("accent");
+    expect(lisiBtn.className).toContain("bg-accent-soft");
     expect(lisiBtn.className).toContain("text-fg");
-    expect(lisiBtn.className).toContain("ring-1");
     expect(lisiBtn.className).not.toContain("text-accent-text");
 
     fireEvent.click(linBtn);

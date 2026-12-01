@@ -1579,8 +1579,7 @@ export function AdminPanel({
                       : "text-fg-2 hover:bg-subtle hover:text-fg font-medium"
                   }`}
                 >
-                  {active && <span aria-hidden className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-[2px] bg-accent" />}
-                  <span className={active ? "text-fg" : "text-fg-3"}>{item.icon}</span>
+                            <span className={active ? "text-fg" : "text-fg-3"}>{item.icon}</span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );

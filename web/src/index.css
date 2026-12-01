@@ -591,35 +591,35 @@ html.desktop .titlebar-drag textarea {
   overflow-wrap: anywhere;
 }
 .md > * + * {
-  margin-top: 0.6em;
+  margin-top: 6px;
 }
 .md a {
-  color: var(--accent-text);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent-text) 35%, transparent);
-  text-underline-offset: 2px;
+  color: var(--link);
+  text-decoration: none;
 }
 .md a:hover {
-  text-decoration-color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
 .md strong {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
 }
 .md ul {
   list-style: disc;
-  padding-left: 1.4em;
+  padding-left: 20px;
 }
 .md ol {
   list-style: decimal;
-  padding-left: 1.4em;
+  padding-left: 20px;
 }
 .md li + li {
-  margin-top: 0.25em;
+  margin-top: 2px;
 }
 .md li > ul,
 .md li > ol {
-  margin-top: 0.25em;
+  margin-top: 2px;
 }
 .md input[type="checkbox"] {
   margin-right: 0.45em;
@@ -628,22 +628,20 @@ html.desktop .titlebar-drag textarea {
 }
 .md code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
-  color: var(--accent-text);
-  padding: 0.1em 0.36em;
+  font-size: 0.875em;
+  padding: 1px 4px;
   border-radius: 4px;
-  background: var(--subtle);
-  border: 1px solid var(--line);
+  background: var(--hover);
 }
 .md pre {
-  padding: 0.75em 0.95em;
-  border-radius: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-container);
   background: var(--subtle);
   border: 1px solid var(--line);
   overflow-x: auto;
   overscroll-behavior: none;
   font-size: var(--code-font-size);
-  line-height: 1.55;
+  line-height: var(--code-line-height);
 }
 .md pre code {
   color: inherit;
@@ -653,17 +651,15 @@ html.desktop .titlebar-drag textarea {
   font-size: inherit;
 }
 .md blockquote {
-  padding: 0.45em 0.9em;
-  border-left: 3px solid var(--line-strong);
-  border-radius: 0 4px 4px 0;
-  background: color-mix(in srgb, var(--subtle) 70%, transparent);
-  color: var(--text-2);
+  padding-left: 10px;
+  border-left: 2px solid var(--line-seam);
+  color: var(--text-3);
 }
 .md h1,
 .md h2,
 .md h3,
 .md h4 {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   line-height: 1.35;
 }

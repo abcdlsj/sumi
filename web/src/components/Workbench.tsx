@@ -166,9 +166,9 @@ function NavItem({
       onClick={onClick}
       title={title}
       aria-current={active ? "page" : undefined}
-      className={`relative w-full h-[30px] px-2 rounded-chip flex items-center gap-2 text-callout transition-colors duration-100 ${
+      className={`relative w-full h-8 px-2 rounded-control flex items-center gap-2 text-callout font-medium transition-colors duration-100 ${
         active
-          ? "bg-nav-active text-nav-fg-strong font-semibold"
+          ? "bg-nav-active text-nav-fg-strong font-bold shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]"
           : dim
             ? "text-nav-fg-3 hover:bg-nav-hover"
             : bold
@@ -176,7 +176,6 @@ function NavItem({
               : "text-nav-fg-2 hover:bg-nav-hover hover:text-nav-fg"
       }`}
     >
-      {active && <span aria-hidden className="absolute left-0 top-1 bottom-1 w-[2.5px] rounded-r-[2px] bg-accent" />}
       <span className="size-4 flex items-center justify-center shrink-0 [&>svg]:size-[15px] opacity-85">{icon}</span>
       <span className="truncate flex-1 text-left">{children}</span>
       {trailing}
@@ -867,11 +866,10 @@ export function Workbench({
         onClick={() => void openOrCreateDM(m.id)}
         onContextMenu={m.kind === "agent" ? (e) => openAgentContextMenu(e, m) : undefined}
         aria-current={active ? "page" : undefined}
-        className={`relative w-full px-2 ${m.kind === "agent" ? "h-[42px]" : "h-8"} rounded-chip flex items-center gap-2.5 text-left transition-colors duration-100 ${
-          active ? "bg-nav-active" : "hover:bg-nav-hover"
+        className={`relative w-full px-2 ${m.kind === "agent" ? "h-[42px]" : "h-8"} rounded-control flex items-center gap-2.5 text-left transition-colors duration-100 ${
+          active ? "bg-nav-active shadow-[inset_0_0_0_1.5px_var(--sticker-ink)] dark:shadow-[inset_0_0_0_1.5px_var(--accent)]" : "hover:bg-nav-hover"
         }`}
       >
-        {active && <span aria-hidden className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-[2px] bg-accent" />}
         <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.kind === "agent" ? st : undefined} ring="var(--nav)" />
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-callout leading-5 ${active || (conv && conv.unread_count > 0) ? "text-nav-fg-strong font-semibold" : "text-nav-fg-2"}`}>{m.display_name}</span>
