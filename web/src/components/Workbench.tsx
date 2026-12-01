@@ -166,7 +166,7 @@ function NavItem({
       onClick={onClick}
       title={title}
       aria-current={active ? "page" : undefined}
-      className={`relative w-full h-[30px] px-2 rounded-[4px] flex items-center gap-2 text-[13.5px] transition-colors duration-100 ${
+      className={`relative w-full h-[30px] px-2 rounded-chip flex items-center gap-2 text-callout transition-colors duration-100 ${
         active
           ? "bg-nav-active text-nav-fg-strong font-semibold"
           : dim
@@ -187,7 +187,7 @@ function NavItem({
 function Count({ n, tone = "warm" }: { n: number; tone?: "warm" | "muted" }) {
   return (
     <span
-      className={`min-w-[18px] h-[18px] px-1.5 rounded-[4px] text-[11px] font-semibold tabular inline-flex items-center justify-center ${
+      className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
         tone === "warm" ? "bg-accent text-accent-fg" : "bg-nav-fill-2 text-nav-fg-2"
       }`}
     >
@@ -199,7 +199,7 @@ function Count({ n, tone = "warm" }: { n: number; tone?: "warm" | "muted" }) {
 function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="px-2 mb-1 h-6 flex items-center justify-between">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-nav-fg-3">{children}</span>
+      <span className="text-label font-semibold uppercase tracking-[0.06em] text-nav-fg-3">{children}</span>
       {action}
     </div>
   );
@@ -207,7 +207,7 @@ function SectionLabel({ children, action }: { children: ReactNode; action?: Reac
 
 function SectionAdd({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} className="size-6 rounded-[4px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center">
+    <button onClick={onClick} title={label} aria-label={label} className="size-6 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center">
       <Plus className="size-3.5" />
     </button>
   );
@@ -867,20 +867,20 @@ export function Workbench({
         onClick={() => void openOrCreateDM(m.id)}
         onContextMenu={m.kind === "agent" ? (e) => openAgentContextMenu(e, m) : undefined}
         aria-current={active ? "page" : undefined}
-        className={`relative w-full px-2 ${m.kind === "agent" ? "h-[42px]" : "h-8"} rounded-[4px] flex items-center gap-2.5 text-left transition-colors duration-100 ${
+        className={`relative w-full px-2 ${m.kind === "agent" ? "h-[42px]" : "h-8"} rounded-chip flex items-center gap-2.5 text-left transition-colors duration-100 ${
           active ? "bg-nav-active" : "hover:bg-nav-hover"
         }`}
       >
         {active && <span aria-hidden className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-[2px] bg-accent" />}
         <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.kind === "agent" ? st : undefined} ring="var(--nav)" />
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[13.5px] leading-5 ${active || (conv && conv.unread_count > 0) ? "text-nav-fg-strong font-semibold" : "text-nav-fg-2"}`}>{m.display_name}</span>
+          <span className={`block truncate text-callout leading-5 ${active || (conv && conv.unread_count > 0) ? "text-nav-fg-strong font-semibold" : "text-nav-fg-2"}`}>{m.display_name}</span>
           {statusSub ? (
-            <span title={statusTitle} className={`block truncate text-[11.5px] leading-4 ${st === "error" ? "text-nav-danger" : "text-nav-busy"}`}>
+            <span title={statusTitle} className={`block truncate text-caption leading-4 ${st === "error" ? "text-nav-danger" : "text-nav-busy"}`}>
               {statusSub}
             </span>
           ) : roleSub ? (
-            <span className="block fade-truncate text-[11.5px] leading-4 text-nav-fg-3" title={roleSub}>
+            <span className="block fade-truncate text-caption leading-4 text-nav-fg-3" title={roleSub}>
               {roleSub}
             </span>
           ) : null}
@@ -912,7 +912,7 @@ export function Workbench({
         onClick={() => setMainView({ kind: "admin", tab })}
         title={opts?.title ?? label}
         aria-label={label}
-        className={`relative size-9 rounded-[5px] flex items-center justify-center transition-colors [&>svg]:size-[18px] ${
+        className={`relative size-9 rounded-control flex items-center justify-center transition-colors [&>svg]:size-[18px] ${
           active ? "bg-nav-active text-nav-fg-strong" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
         }`}
       >
@@ -951,7 +951,7 @@ export function Workbench({
           >
             {!sidebarCollapsed && (
               <>
-                <span className="text-[15px] font-semibold text-nav-fg-strong truncate flex-1">{boot.space.name}</span>
+                <span className="text-subhead font-semibold text-nav-fg-strong truncate flex-1">{boot.space.name}</span>
                 <UpdatePill status={updateStatus} onActivate={() => void triggerUpdate()} />
               </>
             )}
@@ -980,7 +980,7 @@ export function Workbench({
                       className={`absolute -left-2.5 w-[3px] rounded-r-[2px] bg-nav-fg-strong transition-all duration-150 ${active ? "h-5 opacity-100" : "h-2 opacity-0 group-hover:opacity-60"}`}
                     />
                     <span
-                      className={`size-9 rounded-[6px] text-[14px] font-semibold flex items-center justify-center transition-opacity ${
+                      className={`size-9 rounded-container text-callout font-semibold flex items-center justify-center transition-opacity ${
                         active ? "ring-1 ring-white/20" : "opacity-60 hover:opacity-95"
                       }`}
                       style={{ background: accentSwatch(spAccent), color: accentForeground(spAccent) }}
@@ -994,7 +994,7 @@ export function Workbench({
                 onClick={() => setDialog("space")}
                 title="New space"
                 aria-label="New space"
-                className="size-9 rounded-[6px] border border-dashed border-nav-line-strong text-nav-fg-3 hover:text-nav-fg-strong hover:border-nav-fg-3 flex items-center justify-center transition-colors"
+                className="size-9 rounded-container border border-dashed border-nav-line-strong text-nav-fg-3 hover:text-nav-fg-strong hover:border-nav-fg-3 flex items-center justify-center transition-colors"
               >
                 <Plus className="size-4" />
               </button>
@@ -1006,7 +1006,7 @@ export function Workbench({
                     onClick={() => setDialog("jump")}
                     title={`Jump to… (${isMacPlatform() ? "⌘K" : "Ctrl+K"})`}
                     aria-label="Jump to…"
-                    className="size-9 rounded-[5px] flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
+                    className="size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
                   >
                     <Search className="size-[18px]" />
                   </button>
@@ -1015,13 +1015,13 @@ export function Workbench({
                     onClick={() => setMainView({ kind: "inbox" })}
                     title="Inbox"
                     aria-label="Inbox"
-                    className={`relative size-9 rounded-[5px] flex items-center justify-center transition-colors ${
+                    className={`relative size-9 rounded-control flex items-center justify-center transition-colors ${
                       mainView.kind === "inbox" ? "bg-nav-active text-nav-fg-strong" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
                     }`}
                   >
                     <Inbox className="size-[18px]" />
                     {needsMe > 0 ? (
-                      <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-1 rounded-[4px] bg-accent text-accent-fg text-[10px] font-bold tabular inline-flex items-center justify-center ring-2 ring-[var(--nav-rail)]">
+                      <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-1 rounded-chip bg-accent text-accent-fg text-label font-bold tabular inline-flex items-center justify-center ring-2 ring-[var(--nav-rail)]">
                         {needsMe > 9 ? "9+" : needsMe}
                       </span>
                     ) : boot.inbox.length > 0 ? (
@@ -1033,7 +1033,7 @@ export function Workbench({
                     onClick={() => setMainView({ kind: "tasks" })}
                     title="Tasks"
                     aria-label="Tasks"
-                    className={`size-9 rounded-[5px] flex items-center justify-center transition-colors ${
+                    className={`size-9 rounded-control flex items-center justify-center transition-colors ${
                       mainView.kind === "tasks" ? "bg-nav-active text-nav-fg-strong" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
                     }`}
                   >
@@ -1048,7 +1048,7 @@ export function Workbench({
                 onClick={() => setSidebarCollapsed((v) => !v)}
                 title={sidebarCollapsed ? `Expand sidebar (${isMacPlatform() ? "⌘B" : "Ctrl+B"})` : `Collapse sidebar (${isMacPlatform() ? "⌘B" : "Ctrl+B"})`}
                 aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                className="size-9 rounded-[5px] flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
+                className="size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
               >
                 <PanelLeft className="size-[18px]" />
               </button>
@@ -1069,17 +1069,17 @@ export function Workbench({
           <aside aria-label="Sidebar" className="bg-nav flex flex-col min-w-0 min-h-0">
             {!desktop && (
               <div className="h-[52px] px-4 border-b border-nav-line flex items-center shrink-0">
-                <span className="text-[15px] font-semibold text-nav-fg-strong truncate">{boot.space.name}</span>
+                <span className="text-subhead font-semibold text-nav-fg-strong truncate">{boot.space.name}</span>
               </div>
             )}
             <div className="px-3 pt-3 pb-2 shrink-0">
           <button
             onClick={() => setDialog("jump")}
-            className="w-full h-8 px-2.5 rounded-[5px] bg-nav-fill hover:bg-nav-fill-2 border border-nav-line text-nav-fg-3 flex items-center gap-2 text-[13px] transition-colors"
+            className="w-full h-8 px-2.5 rounded-control bg-nav-fill hover:bg-nav-fill-2 border border-nav-line text-nav-fg-3 flex items-center gap-2 text-footnote transition-colors"
           >
             <Search className="size-3.5" />
             <span className="flex-1 text-left">Jump to…</span>
-            <kbd className="text-[11px] font-mono px-1.5 h-[18px] rounded-[3px] bg-nav-fill-2 inline-flex items-center">
+            <kbd className="text-label font-mono px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center">
               {isMacPlatform() ? "⌘K" : "Ctrl+K"}
             </kbd>
           </button>
@@ -1112,7 +1112,7 @@ export function Workbench({
               if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === "__ungrouped__" ? null : cur));
             }}
             onDrop={(e) => handleGroupDrop(e, "")}
-            className={`rounded-[5px] transition-colors ${dropTarget === "__ungrouped__" ? "ring-1 ring-accent bg-nav-active" : ""}`}
+            className={`rounded-control transition-colors ${dropTarget === "__ungrouped__" ? "ring-1 ring-accent bg-nav-active" : ""}`}
           >
             <SectionLabel
               action={
@@ -1126,7 +1126,7 @@ export function Workbench({
                         aria-expanded={open}
                         title={`Sort channels (${channelSort})`}
                         aria-label="Sort channels"
-                        className={`size-6 rounded-[4px] flex items-center justify-center transition-colors ${
+                        className={`size-6 rounded-chip flex items-center justify-center transition-colors ${
                           open || channelSort !== "default" ? "text-nav-fg-strong bg-nav-hover" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
                         }`}
                       >
@@ -1164,7 +1164,7 @@ export function Workbench({
                     }}
                     title="New channel group"
                     aria-label="New channel group"
-                    className="size-6 rounded-[4px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+                    className="size-6 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
                   >
                     <FolderPlus className="size-3.5" />
                   </button>
@@ -1177,7 +1177,7 @@ export function Workbench({
             <div className="space-y-0.5">
               {ungroupedChannels.map(renderChannelRow)}
               {ungroupedChannels.length === 0 && dragChannelID && (
-                <div className="px-2 py-2 text-[12px] text-nav-fg-3 text-center rounded-[6px] border border-dashed border-nav-line-strong">
+                <div className="px-2 py-2 text-caption text-nav-fg-3 text-center rounded-container border border-dashed border-nav-line-strong">
                   Drop here to ungroup
                 </div>
               )}
@@ -1200,14 +1200,14 @@ export function Workbench({
                   if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === g.id ? null : cur));
                 }}
                 onDrop={(e) => handleGroupDrop(e, g.id)}
-                className={`rounded-[5px] transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
+                className={`rounded-control transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
               >
                 <div className="group/grp px-2 mb-1 h-6 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => toggleGroupCollapse(g)}
                     aria-expanded={!g.collapsed}
-                    className="min-w-0 flex-1 flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-nav-fg-3 hover:text-nav-fg transition-colors"
+                    className="min-w-0 flex-1 flex items-center gap-1 text-left text-label font-semibold uppercase tracking-[0.06em] text-nav-fg-3 hover:text-nav-fg transition-colors"
                   >
                     <ChevronRight className={`size-3.5 shrink-0 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`} />
                     <span className="truncate">{g.name}</span>
@@ -1223,7 +1223,7 @@ export function Workbench({
                         setEditingGroup(g);
                         setDialog("group");
                       }}
-                      className="size-5 rounded-[4px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+                      className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
                     >
                       <Pencil className="size-3" />
                     </button>
@@ -1237,7 +1237,7 @@ export function Workbench({
                           await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
                         })
                       }
-                      className="size-5 rounded-[4px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-danger flex items-center justify-center"
+                      className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-danger flex items-center justify-center"
                     >
                       <Trash2 className="size-3" />
                     </button>
@@ -1248,7 +1248,7 @@ export function Workbench({
                     {items.length > 0 ? (
                       items.map(renderChannelRow)
                     ) : (
-                      <div className="px-2.5 py-1.5 text-[12px] text-nav-fg-3">Drag channels here</div>
+                      <div className="px-2.5 py-1.5 text-caption text-nav-fg-3">Drag channels here</div>
                     )}
                   </div>
                 )}
@@ -1265,9 +1265,9 @@ export function Workbench({
               {agents.length === 0 && (
                 <button
                   onClick={() => openNewAgentDialog()}
-                  className="w-full h-9 px-2 rounded-[6px] flex items-center gap-2.5 text-[13.5px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg"
+                  className="w-full h-9 px-2 rounded-container flex items-center gap-2.5 text-callout text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg"
                 >
-                  <span className="size-6 rounded-[5px] border border-dashed border-nav-line-strong flex items-center justify-center">
+                  <span className="size-6 rounded-control border border-dashed border-nav-line-strong flex items-center justify-center">
                     <Plus className="size-3.5" />
                   </span>
                   Create your first agent
@@ -1287,7 +1287,7 @@ export function Workbench({
         {reconnecting && (
           <div
             role="status"
-            className="pointer-events-none absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-[5px] bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center gap-2 text-[12.5px] font-medium animate-fade-in"
+            className="pointer-events-none absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center gap-2 text-footnote font-medium animate-fade-in"
           >
             <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
             <span>Reconnecting…</span>
@@ -1299,12 +1299,12 @@ export function Workbench({
           <div className="px-3 pb-3 shrink-0">
             <button
               onClick={() => openNewAgentDialog()}
-              className="w-full p-3 rounded-[6px] bg-nav-fill hover:bg-nav-fill-2 border border-nav-line-strong border-l-2 border-l-accent text-left transition-colors"
+              className="w-full p-3 rounded-container bg-nav-fill hover:bg-nav-fill-2 border border-nav-line-strong border-l-2 border-l-accent text-left transition-colors"
             >
-              <div className="flex items-center gap-2 text-[13.5px] font-semibold text-nav-fg-strong">
+              <div className="flex items-center gap-2 text-callout font-semibold text-nav-fg-strong">
                 <Sparkles className="size-4 text-accent" /> Finish setup
               </div>
-              <div className="mt-2 space-y-1.5 text-[12.5px]">
+              <div className="mt-2 space-y-1.5 text-footnote">
                 <SetupLine done={myComputers.length > 0}>Connect a computer</SetupLine>
                 <SetupLine done={agents.length > 0}>Create an agent</SetupLine>
               </div>
@@ -1313,15 +1313,15 @@ export function Workbench({
         )}
 
         <div className="h-[52px] px-3 border-t border-nav-line flex items-center gap-2.5 shrink-0">
-          <button onClick={() => setMainView({ kind: "admin", tab: "settings" })} className="flex items-center gap-2.5 min-w-0 flex-1 rounded-[4px] p-1 -m-1 hover:bg-nav-hover">
+          <button onClick={() => setMainView({ kind: "admin", tab: "settings" })} className="flex items-center gap-2.5 min-w-0 flex-1 rounded-chip p-1 -m-1 hover:bg-nav-hover">
             <MemberAvatar id={boot.current_member.id} name={boot.current_member.display_name} kind="human" size="sm" />
-            <span className="min-w-0 flex-1 text-left text-[13.5px] leading-5 font-medium text-nav-fg-strong truncate">{boot.current_member.display_name}</span>
+            <span className="min-w-0 flex-1 text-left text-callout leading-5 font-medium text-nav-fg-strong truncate">{boot.current_member.display_name}</span>
           </button>
           <button
             onClick={() => setTheme(dark ? "light" : "dark")}
             aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
             title={dark ? "Light mode" : "Dark mode"}
-            className="size-8 rounded-[4px] text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+            className="size-8 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
           >
             {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -1592,7 +1592,7 @@ export function Workbench({
                   ),
                 badge: (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1.5 rounded-[4px] text-[11px] font-semibold tabular inline-flex items-center justify-center ${
+                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
                       c.mention_count > 0 || c.kind === "dm" ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"
                     }`}
                   >
@@ -1623,7 +1623,7 @@ export function Workbench({
             icon: <Inbox className="size-4" />,
             badge:
               needsMe > 0 ? (
-                <span className="min-w-[18px] h-[18px] px-1.5 rounded-[4px] text-[11px] font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
+                <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
                   {needsMe > 99 ? "99+" : needsMe}
                 </span>
               ) : undefined,
@@ -1645,7 +1645,7 @@ export function Workbench({
               badge:
                 count > 0 ? (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1.5 rounded-[4px] text-[11px] font-semibold tabular inline-flex items-center justify-center ${
+                    className={`min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center ${
                       c.mention_count > 0 ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"
                     }`}
                   >
@@ -1673,7 +1673,7 @@ export function Workbench({
               icon: <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="xs" state={m.kind === "agent" ? st : undefined} />,
               badge:
                 conv && conv.unread_count > 0 ? (
-                  <span className="min-w-[18px] h-[18px] px-1.5 rounded-[4px] text-[11px] font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
+                  <span className="min-w-[18px] h-[18px] px-1.5 rounded-chip text-label font-semibold tabular inline-flex items-center justify-center bg-accent text-accent-fg">
                     {conv.unread_count > 99 ? "99+" : conv.unread_count}
                   </span>
                 ) : undefined,
@@ -1735,7 +1735,7 @@ export function Workbench({
             aria-label={`#${ctxMenu.conv.slug} menu`}
             style={{ position: "fixed", left: ctxMenu.x, top: ctxMenu.y, width: 216 }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="z-50 bg-card border border-line-strong rounded-[6px] shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
           >
             {ctxMenu.conv.unread_count > 0 && (
               <MenuItem
@@ -1753,7 +1753,7 @@ export function Workbench({
                 Mark as read
               </MenuItem>
             )}
-            <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
+            <div className="px-2.5 pt-1.5 pb-0.5 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
             {(
               [
                 ["mentions", "Mentions only", <AtSign key="m" />],
@@ -1776,7 +1776,7 @@ export function Workbench({
             {channelGroups.length > 0 && (
               <>
                 <div className="my-1 border-t border-line" />
-                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
+                <div className="px-2.5 pt-1 pb-0.5 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
                 {channelGroups.map((g) => {
                   const inGroup = g.conversation_ids.includes(ctxMenu.conv.id);
                   return (
@@ -1835,7 +1835,7 @@ export function Workbench({
             aria-label={`${agentCtxMenu.member.display_name} menu`}
             style={{ position: "fixed", left: agentCtxMenu.x, top: agentCtxMenu.y, width: 216 }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="z-50 bg-card border border-line-strong rounded-[6px] shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
           >
             <MenuItem
               icon={<MessageSquare />}

@@ -56,7 +56,7 @@ const REASON: Record<string, { label: string; icon: ReactNode }> = {
 export function ViewHeader({ title, icon, children, actions }: { title: string; icon?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="h-[52px] px-6 border-b border-line flex items-center gap-4 shrink-0 bg-panel titlebar-drag">
-      <h1 className="flex items-center gap-2 text-[15px] font-semibold text-fg [&>svg]:size-4 [&>svg]:text-fg-3">
+      <h1 className="flex items-center gap-2 text-subhead font-semibold text-fg [&>svg]:size-4 [&>svg]:text-fg-3">
         {icon}
         {title}
       </h1>
@@ -191,25 +191,25 @@ export function InboxView({
                   } ${it.needs_attention ? "border-l-[3px] border-l-accent pl-[21px]" : ""}`}
                 >
                   <span
-                    className={`size-8 rounded-[5px] flex items-center justify-center shrink-0 [&>svg]:size-4 ${
+                    className={`size-8 rounded-control flex items-center justify-center shrink-0 [&>svg]:size-4 ${
                       it.needs_attention ? "bg-warm-soft text-warm" : "bg-subtle text-fg-3"
                     }`}
                   >
                     {reason.icon}
                   </span>
                   <button className="min-w-0 flex-1 text-left" onClick={() => open(it)}>
-                    <div className="flex items-center gap-2 text-[12.5px]">
+                    <div className="flex items-center gap-2 text-footnote">
                       <span className={`font-semibold ${it.needs_attention ? "text-warm" : "text-fg-2"}`}>{reason.label}</span>
                       <span className="text-fg-4">·</span>
                       <span className="text-fg-2 font-medium truncate">{it.title}</span>
                       {it.unread_count > 1 && <Badge>{it.unread_count} new</Badge>}
                     </div>
-                    <p className="mt-0.5 text-[13.5px] text-fg truncate">
+                    <p className="mt-0.5 text-callout text-fg truncate">
                       {it.latest_author_name && <span className="font-semibold">{it.latest_author_name}: </span>}
                       <span className="text-fg-2 font-body">{it.latest_preview}</span>
                     </p>
                   </button>
-                  <span className="tabular text-[12px] text-fg-3 shrink-0 min-w-[48px] text-right" title={formatTimestamp(it.latest_at)}>
+                  <span className="tabular text-caption text-fg-3 shrink-0 min-w-[48px] text-right" title={formatTimestamp(it.latest_at)}>
                     {formatShortTime(it.latest_at)}
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
@@ -243,16 +243,16 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
   return (
     <button onClick={onOpen} className="w-full min-h-11 px-6 py-2 hover:bg-subtle/60 flex items-center gap-3 text-left transition-colors">
       <TaskStatusIcon status={t.status} />
-      <span className="font-mono tabular text-[12px] text-fg-3 w-10 shrink-0">#{t.number}</span>
-      <span className="text-[13.5px] font-medium text-fg truncate flex-1 min-w-0">{t.title}</span>
+      <span className="font-mono tabular text-caption text-fg-3 w-10 shrink-0">#{t.number}</span>
+      <span className="text-callout font-medium text-fg truncate flex-1 min-w-0">{t.title}</span>
       {t.message_count > 0 && (
-        <span className="inline-flex items-center gap-1 text-[12px] text-fg-3 shrink-0">
+        <span className="inline-flex items-center gap-1 text-caption text-fg-3 shrink-0">
           <MessageSquare className="size-3.5" />
           <span className="tabular">{t.message_count}</span>
         </span>
       )}
-      <span className="w-28 text-[12.5px] text-fg-3 truncate shrink-0 text-right">{t.channel_slug ? `#${t.channel_slug}` : "DM"}</span>
-      <span className="w-36 flex items-center gap-2 text-[13px] text-fg-2 shrink-0 min-w-0">
+      <span className="w-28 text-footnote text-fg-3 truncate shrink-0 text-right">{t.channel_slug ? `#${t.channel_slug}` : "DM"}</span>
+      <span className="w-36 flex items-center gap-2 text-footnote text-fg-2 shrink-0 min-w-0">
         {t.assignee_member_id ? (
           <>
             <MemberAvatar id={t.assignee_member_id} name={t.assignee_display_name ?? "?"} kind={t.assignee_kind ?? "human"} size="xs" />
@@ -452,14 +452,14 @@ export function TasksView({
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Filter by title, #number, or assignee…"
                 aria-label="Filter tasks"
-                className="w-full h-8 pl-8 pr-7 rounded-[5px] border border-line-strong bg-card text-[13px] outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+                className="w-full h-8 pl-8 pr-7 rounded-control border border-line-strong bg-card text-footnote outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
               />
               {q && (
                 <button
                   type="button"
                   aria-label="Clear filter"
                   onClick={() => setQ("")}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-[4px] text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -488,7 +488,7 @@ export function TasksView({
         ) : groups.length === 0 ? (
           allTasks.length > 0 ? (
             <div className="px-6 py-14 text-center">
-              <p className="text-[14px] text-fg-2 font-medium">No tasks match the current filter</p>
+              <p className="text-callout text-fg-2 font-medium">No tasks match the current filter</p>
               <div className="mt-3">
                 <Button
                   size="sm"
@@ -526,7 +526,7 @@ export function TasksView({
           )
         ) : (
           <div>
-            <div className="h-8 px-6 bg-subtle/60 border-b border-line flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
+            <div className="h-8 px-6 bg-subtle/60 border-b border-line flex items-center gap-3 text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
               <span className="size-4 shrink-0" />
               <span className="w-10 shrink-0">ID</span>
               <span className="flex-1 min-w-0">Task</span>
@@ -535,10 +535,10 @@ export function TasksView({
             </div>
             {groups.map((g) => (
               <div key={g.status}>
-                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-[12px] font-semibold text-fg-2">
+                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2">
                   <TaskStatusIcon status={g.status} size={14} />
                   <span>{taskStatusLabel(g.status)}</span>
-                  <span className="ml-auto font-mono font-normal text-[11.5px] text-fg-4 tabular">{g.tasks.length}</span>
+                  <span className="ml-auto font-mono font-normal text-caption text-fg-4 tabular">{g.tasks.length}</span>
                 </div>
                 <div className="divide-y divide-line border-b border-line">
                   {g.tasks.map((t) => (
@@ -665,14 +665,14 @@ function AgentList({
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search agents by name, role, or model…"
             aria-label="Search agents"
-            className="w-full h-8 pl-8 pr-7 rounded-[5px] border border-line-strong bg-card text-[13px] outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+            className="w-full h-8 pl-8 pr-7 rounded-control border border-line-strong bg-card text-footnote outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
           />
           {q && (
             <button
               type="button"
               aria-label="Clear search"
               onClick={() => setQ("")}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-[4px] text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
             >
               <X className="size-3.5" />
             </button>
@@ -689,7 +689,7 @@ function AgentList({
                 aria-selected={active}
                 aria-label={`${p.label} ${p.count}`}
                 onClick={() => setStateFilter(p.value)}
-                className={`h-7 px-2.5 rounded-[4px] border text-[12.5px] inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-7 px-2.5 rounded-chip border text-footnote inline-flex items-center gap-1.5 transition-colors ${
                   active
                     ? "border-line-strong bg-subtle text-fg font-semibold"
                     : "border-transparent text-fg-3 hover:bg-subtle/70 hover:text-fg"
@@ -697,7 +697,7 @@ function AgentList({
               >
                 {p.dot && <StatusDot state={p.dot} size={6} ring="transparent" />}
                 <span>{p.label}</span>
-                <span className={`tabular font-mono text-[11.5px] ${active ? "text-fg-2" : "text-fg-4"}`}>{p.count}</span>
+                <span className={`tabular font-mono text-caption ${active ? "text-fg-2" : "text-fg-4"}`}>{p.count}</span>
               </button>
             );
           })}
@@ -715,8 +715,8 @@ function AgentList({
 
       {agents.length === 0 ? (
         <div className="px-6 py-14 text-center">
-          <p className="text-[14px] text-fg-2 font-medium">No agents match this filter</p>
-          <p className="mt-1 text-[13px] text-fg-3">
+          <p className="text-callout text-fg-2 font-medium">No agents match this filter</p>
+          <p className="mt-1 text-footnote text-fg-3">
             {q ? `No matches for “${q}”.` : `No agents are currently ${STATE_WORD[stateFilter === "all" ? "idle" : stateFilter].toLowerCase()}.`}
           </p>
           {(q || stateFilter !== "all") && (
@@ -736,7 +736,7 @@ function AgentList({
         </div>
       ) : (
         <div>
-          <div className="hidden @[640px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
+          <div className="hidden @[640px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
             <span className="flex-1 min-w-0">Agent</span>
             <span className="w-[100px] shrink-0">Status</span>
             <span className="w-[144px] shrink-0">Driver</span>
@@ -746,11 +746,11 @@ function AgentList({
           {groups.map((g) => (
             <div key={g.key}>
               {g.label && (
-                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-[12px] font-semibold text-fg-2">
+                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2">
                   <span className={`size-2 rounded-full shrink-0 ${g.online ? "bg-online" : "bg-fg-4"}`} />
                   <span>{g.label}</span>
-                  {g.subtitle && <span className="font-mono font-normal text-[11.5px] text-fg-4">{g.subtitle}</span>}
-                  <span className="ml-auto font-mono font-normal text-[11.5px] text-fg-4 tabular">{g.items.length}</span>
+                  {g.subtitle && <span className="font-mono font-normal text-caption text-fg-4">{g.subtitle}</span>}
+                  <span className="ml-auto font-mono font-normal text-caption text-fg-4 tabular">{g.items.length}</span>
                 </div>
               )}
               <div className="divide-y divide-line border-b border-line">
@@ -785,41 +785,41 @@ function AgentList({
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2 min-w-0">
-                            <span className="text-[14px] font-semibold text-fg truncate">{m.display_name}</span>
+                            <span className="text-callout font-semibold text-fg truncate">{m.display_name}</span>
                             {st === "working" || st === "error" ? (
                               <span
-                                className={`text-[12.5px] truncate ${st === "error" ? "text-danger" : "text-busy"}`}
+                                className={`text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
                                 title={[agentStatusText(boot, m), st === "working" ? activityLabel(ag?.activity) : ag?.last_error_detail].filter(Boolean).join(" · ")}
                               >
                                 {agentStatusText(boot, m)}
                                 {st === "working" && activityLabel(ag?.activity) && (
-                                  <span className="font-mono text-[11.5px] opacity-80"> · {activityLabel(ag?.activity)}</span>
+                                  <span className="font-mono text-caption opacity-80"> · {activityLabel(ag?.activity)}</span>
                                 )}
                               </span>
                             ) : null}
                           </span>
-                          <span className="block text-[12.5px] text-fg-3 truncate mt-0.5" title={ag?.role_text}>
+                          <span className="block text-footnote text-fg-3 truncate mt-0.5" title={ag?.role_text}>
                             {ag?.role_text || "No role defined."}
                           </span>
-                          <span className="@[640px]:hidden mt-1 block font-mono text-[11.5px] text-fg-4 truncate">
+                          <span className="@[640px]:hidden mt-1 block font-mono text-caption text-fg-4 truncate">
                             {[STATE_WORD[st], driverSecondary || driverPrimary, comp?.name].filter(Boolean).join(" · ")}
                           </span>
                         </span>
-                        <span className={`hidden @[640px]:flex items-center gap-1.5 w-[100px] text-[13px] font-medium shrink-0 ${STATE_TEXT[st]}`}>
+                        <span className={`hidden @[640px]:flex items-center gap-1.5 w-[100px] text-footnote font-medium shrink-0 ${STATE_TEXT[st]}`}>
                           <StatusDot state={st} size={7} ring="transparent" />
                           {STATE_WORD[st]}
                         </span>
                         <span className="hidden @[640px]:block w-[144px] shrink-0 min-w-0">
-                          <span className="block font-mono text-[12.5px] text-fg-2 truncate" title={driverPrimary}>
+                          <span className="block font-mono text-footnote text-fg-2 truncate" title={driverPrimary}>
                             {driverPrimary}
                           </span>
                           {driverSecondary && (
-                            <span className="block font-mono text-[11.5px] text-fg-4 truncate" title={driverSecondary}>
+                            <span className="block font-mono text-caption text-fg-4 truncate" title={driverSecondary}>
                               {driverSecondary}
                             </span>
                           )}
                         </span>
-                        <span className="hidden @[640px]:flex items-center gap-1.5 w-[144px] text-[13px] text-fg-2 shrink-0 min-w-0" title={comp?.hostname}>
+                        <span className="hidden @[640px]:flex items-center gap-1.5 w-[144px] text-footnote text-fg-2 shrink-0 min-w-0" title={comp?.hostname}>
                           <span className={`size-1.5 rounded-full shrink-0 ${comp?.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
                           <span className="truncate">{comp?.name ?? "No computer"}</span>
                         </span>
@@ -880,13 +880,13 @@ function AccentPicker({ spaceSlug, value, disabled }: { spaceSlug: string; value
                 await qc.invalidateQueries({ queryKey: ["me"] });
               })
             }
-            className={`h-8 px-2.5 rounded-[5px] border inline-flex items-center gap-2 text-[13px] transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
+            className={`h-8 px-2.5 rounded-control border inline-flex items-center gap-2 text-footnote transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
               active
                 ? "border-accent bg-accent-soft/60 text-fg font-semibold"
                 : "border-line-strong bg-card text-fg-2 hover:bg-subtle hover:text-fg"
             }`}
           >
-            <span className="size-3.5 rounded-[3px] shrink-0" style={{ background: a.swatch }} />
+            <span className="size-3.5 rounded-[4px] shrink-0" style={{ background: a.swatch }} />
             <span>{a.label}</span>
           </button>
         );
@@ -930,13 +930,13 @@ function ThemeCard({
       aria-checked={active}
       aria-label={label}
       onClick={onSelect}
-      className={`text-left rounded-[6px] border p-2 transition-colors ${
+      className={`text-left rounded-container border p-2 transition-colors ${
         active
           ? "border-accent bg-accent-soft/45"
           : "border-line-strong bg-card hover:bg-subtle/60"
       }`}
     >
-      <div className="h-14 rounded-[4px] border border-line overflow-hidden flex">
+      <div className="h-14 rounded-chip border border-line overflow-hidden flex">
         {value === "system" ? (
           <>
             {preview("theme-swatch-light")}
@@ -951,8 +951,8 @@ function ThemeCard({
       </div>
       <div className="mt-2 px-0.5 flex items-center justify-between gap-2">
         <span className="min-w-0">
-          <span className={`block text-[13px] leading-tight ${active ? "font-semibold text-fg" : "font-medium text-fg-2"}`}>{label}</span>
-          <span className="block text-[11px] text-fg-4 leading-tight mt-0.5">{caption}</span>
+          <span className={`block text-footnote leading-tight ${active ? "font-semibold text-fg" : "font-medium text-fg-2"}`}>{label}</span>
+          <span className="block text-label text-fg-4 leading-tight mt-0.5">{caption}</span>
         </span>
         <span
           aria-hidden
@@ -970,8 +970,8 @@ function ThemeCard({
 function SettingsSectionHeading({ title, body }: { title: string; body?: string }) {
   return (
     <div className="mb-4">
-      <h2 className="text-[15.5px] font-semibold text-fg leading-snug">{title}</h2>
-      {body && <p className="text-[13px] text-fg-3 mt-0.5 leading-relaxed">{body}</p>}
+      <h2 className="text-subhead font-semibold text-fg leading-snug">{title}</h2>
+      {body && <p className="text-footnote text-fg-3 mt-0.5 leading-relaxed">{body}</p>}
     </div>
   );
 }
@@ -1003,17 +1003,17 @@ function ArchivedChannelsSection({
         body="Read-only channels. Unarchive a channel to resume messaging and notifications."
       />
       {archivedQ.isLoading ? (
-        <div className="rounded-[6px] border border-line bg-subtle/30 px-4 py-5 text-[13px] text-fg-3">Loading archived channels…</div>
+        <div className="rounded-container border border-line bg-subtle/30 px-4 py-5 text-footnote text-fg-3">Loading archived channels…</div>
       ) : list.length === 0 ? (
-        <div className="rounded-[6px] border border-line bg-subtle/25 px-4 py-5 flex items-center gap-3 text-[13px] text-fg-3">
+        <div className="rounded-container border border-line bg-subtle/25 px-4 py-5 flex items-center gap-3 text-footnote text-fg-3">
           <Archive className="size-4 text-fg-4 shrink-0" />
           <span>No archived channels in this space.</span>
         </div>
       ) : (
-        <div className="rounded-[6px] border border-line bg-panel divide-y divide-line overflow-hidden">
+        <div className="rounded-container border border-line bg-panel divide-y divide-line overflow-hidden">
           {list.map((c) => (
             <div key={c.id} className="px-4 py-3 flex items-center gap-3 hover:bg-subtle/50 transition-colors">
-              <span className="size-8 rounded-[5px] bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
+              <span className="size-8 rounded-control bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
                 {c.kind === "private" ? <Lock className="size-4" /> : <Hash className="size-4" />}
               </span>
               <button
@@ -1021,8 +1021,8 @@ function ArchivedChannelsSection({
                 onClick={() => onOpenChannel?.(c)}
                 className="min-w-0 flex-1 text-left group"
               >
-                <div className="text-[13.5px] font-semibold text-fg group-hover:underline underline-offset-2 truncate">#{c.slug}</div>
-                <div className="text-[12px] text-fg-3 truncate">
+                <div className="text-callout font-semibold text-fg group-hover:underline underline-offset-2 truncate">#{c.slug}</div>
+                <div className="text-caption text-fg-3 truncate">
                   {c.kind === "private" ? "Private" : "Public"}
                   {c.archived_at ? ` · Archived ${formatDay(c.archived_at)} ${formatClock(c.archived_at)}` : ""}
                   {c.topic ? ` · ${c.topic}` : ""}
@@ -1113,6 +1113,7 @@ const SETTINGS_NAV: { id: SettingsSectionID; label: string; icon: ReactNode }[] 
 ];
 
 const FONT_FAMILY_LABELS: Record<FontFamilyPref, string> = {
+  grotesk: "Grotesk",
   inter: "Inter",
   system: "System",
   serif: "Serif",
@@ -1121,7 +1122,7 @@ const FONT_FAMILY_LABELS: Record<FontFamilyPref, string> = {
 
 const FONT_SIZE_LABELS: Record<FontSizePref, string> = {
   sm: "13px",
-  md: "14.5px",
+  md: "14px",
   lg: "16px",
   xl: "18px",
 };
@@ -1211,7 +1212,7 @@ export function AdminPanel({
         icon={
           <span
             aria-hidden
-            className="size-5 rounded-[4px] text-[11px] font-bold inline-flex items-center justify-center shrink-0"
+            className="size-5 rounded-chip text-label font-bold inline-flex items-center justify-center shrink-0"
             style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
           >
             {(boot.space.name[0] ?? "S").toUpperCase()}
@@ -1230,7 +1231,7 @@ export function AdminPanel({
                 <>
                   <Bot />
                   <span>Agents</span>
-                  {agents.length > 0 && <span className="font-mono text-[11.5px] text-fg-4 tabular">{agents.length}</span>}
+                  {agents.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{agents.length}</span>}
                 </>
               ),
             },
@@ -1240,7 +1241,7 @@ export function AdminPanel({
                 <>
                   <Monitor />
                   <span>Computers</span>
-                  {boot.computers.length > 0 && <span className="font-mono text-[11.5px] text-fg-4 tabular">{boot.computers.length}</span>}
+                  {boot.computers.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{boot.computers.length}</span>}
                 </>
               ),
             },
@@ -1250,7 +1251,7 @@ export function AdminPanel({
                 <>
                   <Users />
                   <span>People</span>
-                  {humans.length > 0 && <span className="font-mono text-[11.5px] text-fg-4 tabular">{humans.length}</span>}
+                  {humans.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{humans.length}</span>}
                 </>
               ),
             },
@@ -1287,27 +1288,27 @@ export function AdminPanel({
               <div className="px-6 py-2.5 bg-subtle/50 border-y border-line flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Bookmark className="size-3.5 text-fg-3" />
-                  <h2 className="text-[12.5px] font-semibold uppercase tracking-[0.05em] text-fg-2">Templates</h2>
-                  <span className="font-mono text-[11.5px] text-fg-4 tabular">{templates.length}</span>
+                  <h2 className="text-footnote font-semibold uppercase tracking-[0.05em] text-fg-2">Templates</h2>
+                  <span className="font-mono text-caption text-fg-4 tabular">{templates.length}</span>
                 </div>
-                <span className="text-[12px] text-fg-3 hidden @[560px]:inline">Saved on this device for creating or updating agents</span>
+                <span className="text-caption text-fg-3 hidden @[560px]:inline">Saved on this device for creating or updating agents</span>
               </div>
               <div className="divide-y divide-line border-b border-line">
                 {templates.map((tpl) => {
                   const comp = tpl.computer_id ? boot.computers.find((c) => c.id === tpl.computer_id) : undefined;
                   return (
                     <div key={tpl.id} className="group px-6 py-2.5 flex items-center gap-3 hover:bg-subtle/60 transition-colors">
-                      <span className="size-9 rounded-[5px] bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
+                      <span className="size-9 rounded-control bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
                         <Bookmark className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-semibold text-fg truncate">{tpl.name}</div>
-                        <div className="text-[12.5px] text-fg-3 truncate">{tpl.role_text || "No role defined."}</div>
+                        <div className="text-callout font-semibold text-fg truncate">{tpl.name}</div>
+                        <div className="text-footnote text-fg-3 truncate">{tpl.role_text || "No role defined."}</div>
                       </div>
-                      <span className="hidden @[640px]:block w-[144px] font-mono text-[12.5px] text-fg-2 truncate shrink-0" title={templateDriverSummary(tpl)}>
+                      <span className="hidden @[640px]:block w-[144px] font-mono text-footnote text-fg-2 truncate shrink-0" title={templateDriverSummary(tpl)}>
                         {templateDriverSummary(tpl)}
                       </span>
-                      <span className="hidden @[640px]:flex items-center gap-1.5 w-[144px] text-[13px] text-fg-2 shrink-0 min-w-0">
+                      <span className="hidden @[640px]:flex items-center gap-1.5 w-[144px] text-footnote text-fg-2 shrink-0 min-w-0">
                         {comp ? (
                           <>
                             <span className={`size-1.5 rounded-full shrink-0 ${comp.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
@@ -1343,10 +1344,10 @@ export function AdminPanel({
 
       {tab === "computers" && (
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin @container">
-          <div className="px-6 py-2.5 border-b border-line bg-panel flex items-center justify-between gap-3 flex-wrap text-[13px]">
+          <div className="px-6 py-2.5 border-b border-line bg-panel flex items-center justify-between gap-3 flex-wrap text-footnote">
             <span className="text-fg-3">Machines that host this space&apos;s agents and local workspaces.</span>
             {boot.computers.length > 0 && (
-              <span className="inline-flex items-center gap-2 text-[12.5px] text-fg-2 tabular shrink-0">
+              <span className="inline-flex items-center gap-2 text-footnote text-fg-2 tabular shrink-0">
                 <span className={`size-2 rounded-full ${onlineComputers > 0 ? "bg-online" : "bg-fg-4"}`} />
                 <span className="font-medium">{onlineComputers} online</span>
                 <span className="text-fg-4">·</span>
@@ -1367,7 +1368,7 @@ export function AdminPanel({
             />
           ) : (
             <div>
-              <div className="hidden @[700px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
+              <div className="hidden @[700px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
                 <span className="flex-1 min-w-0">Computer</span>
                 <span className="w-[180px] shrink-0">Host &amp; OS</span>
                 <span className="w-[160px] shrink-0">Coding agents</span>
@@ -1384,12 +1385,12 @@ export function AdminPanel({
                       : `${boot.members.find((m) => m.id === c.owner_member_id)?.display_name ?? "Former member"}'s`;
                   return (
                     <div key={c.id} className="px-6 py-3 flex items-center gap-3 hover:bg-subtle/60 transition-colors">
-                      <span className="size-9 rounded-[5px] bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
+                      <span className="size-9 rounded-control bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
                         <Monitor className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-semibold text-fg truncate">{c.name}</div>
-                        <div className="text-[12.5px] text-fg-3 truncate">
+                        <div className="text-callout font-semibold text-fg truncate">{c.name}</div>
+                        <div className="text-footnote text-fg-3 truncate">
                           {ownerLabel}
                           <span className="@[700px]:hidden">
                             {" "}
@@ -1398,23 +1399,23 @@ export function AdminPanel({
                         </div>
                       </div>
                       <div className="hidden @[700px]:block w-[180px] shrink-0 min-w-0">
-                        <div className="font-mono text-[12.5px] text-fg-2 truncate" title={c.hostname}>
+                        <div className="font-mono text-footnote text-fg-2 truncate" title={c.hostname}>
                           {c.hostname}
                         </div>
-                        <div className="text-[12px] text-fg-4">{c.os === "macos" ? "macOS" : "Linux"}</div>
+                        <div className="text-caption text-fg-4">{c.os === "macos" ? "macOS" : "Linux"}</div>
                       </div>
                       <div className="hidden @[700px]:flex items-center gap-1 flex-wrap w-[160px] shrink-0">
                         {c.acp_providers && c.acp_providers.length > 0 ? (
                           c.acp_providers.map((p) => (
                             <span
                               key={p}
-                              className="h-5 px-1.5 rounded-[4px] bg-subtle border border-line font-mono text-[11.5px] text-fg-2 inline-flex items-center"
+                              className="h-5 px-1.5 rounded-chip bg-subtle border border-line font-mono text-caption text-fg-2 inline-flex items-center"
                             >
                               {p}
                             </span>
                           ))
                         ) : (
-                          <span className="text-[12.5px] text-fg-4">—</span>
+                          <span className="text-footnote text-fg-4">—</span>
                         )}
                       </div>
                       <div className="hidden @[700px]:flex items-center gap-1.5 w-[108px] shrink-0">
@@ -1427,16 +1428,16 @@ export function AdminPanel({
                                   type="button"
                                   title={a.display_name}
                                   onClick={() => onInspectAgent(a.id)}
-                                  className="rounded-[4px] ring-2 ring-[var(--panel)] hover:z-10 transition-transform hover:scale-105"
+                                  className="rounded-chip ring-2 ring-[var(--panel)] hover:z-10 transition-transform hover:scale-105"
                                 >
                                   <MemberAvatar id={a.id} name={a.display_name} kind="agent" size="xs" />
                                 </button>
                               ))}
                             </div>
-                            <span className="tabular font-mono text-[11.5px] text-fg-4">{hosted.length}</span>
+                            <span className="tabular font-mono text-caption text-fg-4">{hosted.length}</span>
                           </>
                         ) : (
-                          <span className="text-[12.5px] text-fg-4">None</span>
+                          <span className="text-footnote text-fg-4">None</span>
                         )}
                       </div>
                       <div className="w-[120px] flex justify-end shrink-0">
@@ -1466,28 +1467,28 @@ export function AdminPanel({
                   onChange={(e) => setPeopleQuery(e.target.value)}
                   placeholder="Search people…"
                   aria-label="Search people"
-                  className="w-full h-8 pl-8 pr-7 rounded-[5px] border border-line-strong bg-card text-[13px] outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+                  className="w-full h-8 pl-8 pr-7 rounded-control border border-line-strong bg-card text-footnote outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
                 />
                 {peopleQuery && (
                   <button
                     type="button"
                     aria-label="Clear search"
                     onClick={() => setPeopleQuery("")}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-[4px] text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center"
                   >
                     <X className="size-3.5" />
                   </button>
                 )}
               </div>
             ) : (
-              <span className="text-[13px] text-fg-3">Humans collaborating in {boot.space.name}.</span>
+              <span className="text-footnote text-fg-3">Humans collaborating in {boot.space.name}.</span>
             )}
-            <span className="text-[12.5px] text-fg-3 tabular">
+            <span className="text-footnote text-fg-3 tabular">
               {humans.length} {humans.length === 1 ? "person" : "people"}
             </span>
           </div>
 
-          <div className="hidden @[560px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
+          <div className="hidden @[560px]:flex h-8 px-6 bg-subtle/60 border-b border-line items-center gap-3 text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none">
             <span className="flex-1 min-w-0">Member</span>
             <span className="w-[100px] shrink-0">Access</span>
             <span className="w-[120px] shrink-0">Computers</span>
@@ -1495,7 +1496,7 @@ export function AdminPanel({
           </div>
 
           {filteredHumans.length === 0 ? (
-            <div className="px-6 py-12 text-center text-[13.5px] text-fg-3">No people match “{peopleQuery}”.</div>
+            <div className="px-6 py-12 text-center text-callout text-fg-3">No people match “{peopleQuery}”.</div>
           ) : (
             <div className="divide-y divide-line border-b border-line">
               {filteredHumans.map((m) => {
@@ -1520,15 +1521,15 @@ export function AdminPanel({
                       <MemberAvatar id={m.id} name={m.display_name} kind="human" size="md" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2 min-w-0">
-                          <span className="text-[14px] font-semibold text-fg truncate">{m.display_name}</span>
+                          <span className="text-callout font-semibold text-fg truncate">{m.display_name}</span>
                           {isSelf && <Badge tone="accent">You</Badge>}
                         </span>
-                        <span className="block font-mono text-[12px] text-fg-4 truncate">@{m.display_name}</span>
+                        <span className="block font-mono text-caption text-fg-4 truncate">@{m.display_name}</span>
                       </span>
                       <span className="hidden @[560px]:flex items-center w-[100px] shrink-0">
                         <Badge className="capitalize">{m.access_level}</Badge>
                       </span>
-                      <span className="hidden @[560px]:flex items-center gap-1.5 w-[120px] text-[12.5px] text-fg-3 shrink-0">
+                      <span className="hidden @[560px]:flex items-center gap-1.5 w-[120px] text-footnote text-fg-3 shrink-0">
                         {owned.length > 0 ? (
                           <>
                             <span className={`size-1.5 rounded-full shrink-0 ${ownedOnline > 0 ? "bg-online" : "bg-fg-4"}`} />
@@ -1572,7 +1573,7 @@ export function AdminPanel({
                   key={item.id}
                   type="button"
                   onClick={() => jumpToSettings(item.id)}
-                  className={`relative h-8 px-2.5 rounded-[5px] flex items-center gap-2.5 text-[13.5px] text-left transition-colors [&>svg]:size-4 ${
+                  className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors [&>svg]:size-4 ${
                     active
                       ? "bg-hover text-fg font-semibold"
                       : "text-fg-2 hover:bg-subtle hover:text-fg font-medium"
@@ -1601,8 +1602,8 @@ export function AdminPanel({
 
                 <div className="pb-6">
                   <div className="mb-3">
-                    <div className="text-[14px] font-medium text-fg">Theme</div>
-                    <div className="text-[12.5px] text-fg-3 mt-0.5">
+                    <div className="text-callout font-medium text-fg">Theme</div>
+                    <div className="text-footnote text-fg-3 mt-0.5">
                       Choose Light or Dark mode, or follow your system appearance automatically.
                     </div>
                   </div>
@@ -1616,8 +1617,8 @@ export function AdminPanel({
                 <div className="divide-y divide-line border-t border-line">
                   <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
-                      <div className="text-[14px] font-medium text-fg">Font family</div>
-                      <div className="text-[12.5px] text-fg-3 mt-0.5">
+                      <div className="text-callout font-medium text-fg">Font family</div>
+                      <div className="text-footnote text-fg-3 mt-0.5">
                         Typeface used across the workspace and messages.
                       </div>
                     </div>
@@ -1626,6 +1627,7 @@ export function AdminPanel({
                       value={fontFamily}
                       onChange={setFontFamily}
                       options={[
+                        { value: "grotesk", label: "Grotesk" },
                         { value: "inter", label: "Inter" },
                         { value: "system", label: "System" },
                         { value: "serif", label: "Serif" },
@@ -1637,8 +1639,8 @@ export function AdminPanel({
                   <div className="py-4">
                     <div className="flex items-center justify-between gap-4 flex-wrap">
                       <div className="min-w-0">
-                        <div className="text-[14px] font-medium text-fg">Text size</div>
-                        <div className="text-[12.5px] text-fg-3 mt-0.5">
+                        <div className="text-callout font-medium text-fg">Text size</div>
+                        <div className="text-footnote text-fg-3 mt-0.5">
                           Reading size for messages, threads, and markdown previews.
                         </div>
                       </div>
@@ -1654,8 +1656,8 @@ export function AdminPanel({
                         ]}
                       />
                     </div>
-                    <div className="mt-3 rounded-[6px] border border-line bg-subtle/30 px-3.5 py-2.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.05em] text-fg-4">
+                    <div className="mt-3 rounded-container border border-line bg-subtle/30 px-3.5 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-label font-medium uppercase tracking-[0.05em] text-fg-4">
                         <span>Preview</span>
                         <span className="font-mono normal-case tracking-normal">
                           {FONT_FAMILY_LABELS[fontFamily]} · {FONT_SIZE_LABELS[fontSize]}
@@ -1671,8 +1673,8 @@ export function AdminPanel({
 
                   <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
-                      <div className="text-[14px] font-medium text-fg">Long messages</div>
-                      <div className="text-[12.5px] text-fg-3 mt-0.5">
+                      <div className="text-callout font-medium text-fg">Long messages</div>
+                      <div className="text-footnote text-fg-3 mt-0.5">
                         {longMessages === "expanded"
                           ? "Show full messages by default. Click Show less on tall messages to fold them."
                           : "Fold tall messages by default. Click Show more to expand them."}
@@ -1691,8 +1693,8 @@ export function AdminPanel({
 
                   <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
-                      <div className="text-[14px] font-medium text-fg">Send message shortcut</div>
-                      <div className="text-[12.5px] text-fg-3 mt-0.5">
+                      <div className="text-callout font-medium text-fg">Send message shortcut</div>
+                      <div className="text-footnote text-fg-3 mt-0.5">
                         {sendKey === "enter"
                           ? "Press Enter to send, Shift + Enter for a new line."
                           : `Press ${isMacPlatform() ? "⌘ + Enter" : "Ctrl + Enter"} to send, Enter for a new line.`}
@@ -1711,8 +1713,8 @@ export function AdminPanel({
 
                   <div className="pt-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
-                      <div className="text-[14px] font-medium text-fg">Spell check</div>
-                      <div className="text-[12.5px] text-fg-3 mt-0.5">
+                      <div className="text-callout font-medium text-fg">Spell check</div>
+                      <div className="text-footnote text-fg-3 mt-0.5">
                         {spellCheck === "on"
                           ? "Highlight spelling mistakes in message composers and text fields."
                           : "Disable spell checking and red underlines in text inputs."}
@@ -1743,7 +1745,7 @@ export function AdminPanel({
                 />
                 <div className="divide-y divide-line border-y border-line">
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-[13px] text-fg-3">Name</span>
+                    <span className="w-36 shrink-0 text-footnote text-fg-3">Name</span>
                     {editingSpaceName ? (
                       <form
                         className="flex-1 min-w-0 flex items-center gap-2"
@@ -1767,7 +1769,7 @@ export function AdminPanel({
                           onKeyDown={(e) => e.key === "Escape" && setEditingSpaceName(false)}
                           aria-label="Space name"
                           maxLength={64}
-                          className="flex-1 h-8 px-2.5 rounded-[5px] border border-accent bg-card text-[13.5px] text-fg outline-none shadow-[var(--ring)]"
+                          className="flex-1 h-8 px-2.5 rounded-control border border-accent bg-card text-callout text-fg outline-none shadow-[var(--ring)]"
                         />
                         <Button type="submit" size="sm" loading={spaceAct.busy} disabled={!spaceNameDraft.trim()}>
                           Save
@@ -1778,10 +1780,10 @@ export function AdminPanel({
                       </form>
                     ) : (
                       <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-[14px] font-semibold text-fg min-w-0">
+                        <span className="flex items-center gap-2 text-callout font-semibold text-fg min-w-0">
                           <span
                             aria-hidden
-                            className="size-5 rounded-[4px] text-[11px] font-bold inline-flex items-center justify-center shrink-0"
+                            className="size-5 rounded-chip text-label font-bold inline-flex items-center justify-center shrink-0"
                             style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
                           >
                             {(boot.space.name[0] ?? "S").toUpperCase()}
@@ -1805,18 +1807,18 @@ export function AdminPanel({
                     )}
                   </div>
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-[13px] text-fg-3">Address</span>
-                    <span className="font-mono text-[13px] text-fg">/{boot.space.slug}</span>
+                    <span className="w-36 shrink-0 text-footnote text-fg-3">Address</span>
+                    <span className="font-mono text-footnote text-fg">/{boot.space.slug}</span>
                   </div>
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-[13px] text-fg-3">Your role</span>
+                    <span className="w-36 shrink-0 text-footnote text-fg-3">Your role</span>
                     <Badge className="capitalize">{boot.current_member.access_level}</Badge>
                   </div>
                   <div className="py-3.5 flex items-start gap-4 flex-wrap sm:flex-nowrap">
                     <div className="w-36 shrink-0 pt-1">
-                      <div className="text-[13px] text-fg-3">Accent</div>
+                      <div className="text-footnote text-fg-3">Accent</div>
                       {boot.current_member.access_level === "member" && (
-                        <div className="text-[11.5px] text-fg-4 mt-0.5">Admins only</div>
+                        <div className="text-caption text-fg-4 mt-0.5">Admins only</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -1829,12 +1831,12 @@ export function AdminPanel({
                   </div>
                 </div>
                 {boot.current_member.access_level === "owner" && (
-                  <div className="mt-4 rounded-[6px] border border-danger/35 bg-danger-soft/35 px-4 py-3.5">
+                  <div className="mt-4 rounded-container border border-danger/35 bg-danger-soft/35 px-4 py-3.5">
                     {!confirmDeleteSpace ? (
                       <div className="flex items-center justify-between gap-4 flex-wrap">
                         <div className="min-w-0">
-                          <div className="text-[13.5px] font-semibold text-fg">Delete this space</div>
-                          <div className="text-[12.5px] text-fg-3 mt-0.5">
+                          <div className="text-callout font-semibold text-fg">Delete this space</div>
+                          <div className="text-footnote text-fg-3 mt-0.5">
                             Permanently deletes all channels, messages, tasks, and agents in /{boot.space.slug}.
                           </div>
                         </div>
@@ -1864,7 +1866,7 @@ export function AdminPanel({
                           });
                         }}
                       >
-                        <div className="text-[13px] text-fg">
+                        <div className="text-footnote text-fg">
                           Type <code className="font-mono font-semibold text-danger">{boot.space.slug}</code> to permanently delete this space and stop all hosted agents in it.
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1874,7 +1876,7 @@ export function AdminPanel({
                             onChange={(e) => setDeleteConfirmSlug(e.target.value)}
                             placeholder={boot.space.slug}
                             aria-label="Confirm space slug"
-                            className="h-8 px-2.5 w-52 rounded-[5px] border border-line-strong bg-card font-mono text-[13px] text-fg outline-none focus:border-danger"
+                            className="h-8 px-2.5 w-52 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none focus:border-danger"
                           />
                           <Button
                             type="submit"
@@ -1916,15 +1918,15 @@ export function AdminPanel({
                 className="pt-7 scroll-mt-6"
               >
                 <SettingsSectionHeading title="Account" body="Your current session in this space." />
-                <div className="rounded-[6px] border border-line bg-subtle/25 px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+                <div className="rounded-container border border-line bg-subtle/25 px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3 min-w-0">
                     <MemberAvatar id={boot.current_member.id} name={boot.current_member.display_name} kind="human" size="md" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[14px] font-semibold text-fg truncate">{boot.current_member.display_name}</span>
+                        <span className="text-callout font-semibold text-fg truncate">{boot.current_member.display_name}</span>
                         <Badge className="capitalize">{boot.current_member.access_level}</Badge>
                       </div>
-                      <div className="font-mono text-[12px] text-fg-4 truncate">@{boot.current_member.display_name}</div>
+                      <div className="font-mono text-caption text-fg-4 truncate">@{boot.current_member.display_name}</div>
                     </div>
                   </div>
                   <Button variant="danger" size="sm" icon={<LogOut />} onClick={onLogout}>

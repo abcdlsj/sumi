@@ -171,7 +171,7 @@ function AgentStatusLine({
         {singleActivity && (
           <span
             title={singleActivity}
-            className={`font-mono text-[11.5px] truncate ${busyHere[0].agent?.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
+            className={`font-mono text-caption truncate ${busyHere[0].agent?.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
           >
             · {singleActivity}
           </span>
@@ -183,7 +183,7 @@ function AgentStatusLine({
             onClick={() => void controlAgent(busyHere[0].id, "stop_turn")}
             aria-label={`Stop ${busyHere[0].display_name}`}
             title={`Stop ${busyHere[0].display_name}'s current turn`}
-            className="inline-flex items-center gap-1 px-1.5 h-5 rounded-[4px] text-[11.5px] font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+            className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
           >
             <Square className="size-2.5 fill-current" />
             Stop
@@ -240,7 +240,7 @@ function AgentStatusLine({
           {liveActivity && (
             <span
               title={liveActivity}
-              className={`font-mono text-[11.5px] truncate ${subject.agent.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
+              className={`font-mono text-caption truncate ${subject.agent.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}
             >
               · {liveActivity}
             </span>
@@ -252,7 +252,7 @@ function AgentStatusLine({
               onClick={() => void controlAgent(subject.id, "stop_turn")}
               aria-label={`Stop ${subject.display_name}`}
               title={`Stop ${subject.display_name}'s current turn`}
-              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-[4px] text-[11.5px] font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
             >
               <Square className="size-2.5 fill-current" />
               Stop
@@ -265,7 +265,7 @@ function AgentStatusLine({
               onClick={() => void controlAgent(subject.id, "restart")}
               aria-label={`Restart ${subject.display_name}`}
               title={`Restart ${subject.display_name}`}
-              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-[4px] text-[11.5px] font-medium text-fg-3 hover:text-fg hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-fg hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
             >
               <RefreshCw className="size-2.5" />
               Restart
@@ -277,7 +277,7 @@ function AgentStatusLine({
   }
 
   return (
-    <div className="h-6 px-5 pt-1 flex items-center gap-1.5 text-[12px] shrink-0" aria-live="polite">
+    <div className="h-6 px-5 pt-1 flex items-center gap-1.5 text-caption shrink-0" aria-live="polite">
       {statusContent}
     </div>
   );
@@ -294,17 +294,17 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-3 text-[12.5px] text-fg-3 hover:text-fg transition-colors py-0.5"
+        className="flex items-center gap-3 text-footnote text-fg-3 hover:text-fg transition-colors py-0.5"
       >
         <span className="w-9 flex justify-center shrink-0">
-          <span className="size-5 rounded-[4px] bg-subtle border border-line flex items-center justify-center">
+          <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
             {open ? <ChevronDown className="size-3 text-fg-3" /> : <ChevronRight className="size-3 text-fg-3" />}
           </span>
         </span>
         <span className="font-medium text-fg-2">{items.length} updates</span>
         {summaryAuthors && <span className="text-fg-4 truncate">· {summaryAuthors}</span>}
         {lastAt && (
-          <span title={formatTimestamp(lastAt)} className="tabular text-[11.5px] text-fg-4 shrink-0">
+          <span title={formatTimestamp(lastAt)} className="tabular text-caption text-fg-4 shrink-0">
             {formatClock(lastAt)}
           </span>
         )}
@@ -312,10 +312,10 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
       {open && (
         <div className="mt-1 ml-12 pl-3 border-l border-line space-y-1 animate-fade-in">
           {items.map((m) => (
-            <div key={m.id} className="text-[12.5px] text-fg-3 leading-relaxed">
+            <div key={m.id} className="text-footnote text-fg-3 leading-relaxed">
               <span className="font-medium text-fg-2">{m.author_display_name}</span>{" "}
               {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-              <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-[11.5px] text-fg-4">
+              <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-caption text-fg-4">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -365,7 +365,7 @@ function DayDivider({ iso }: { iso: string }) {
   return (
     <div className="sticky top-0 z-10 px-6 py-2.5 flex items-center gap-3 pointer-events-none">
       <span className="flex-1 h-px bg-line" />
-      <span className="h-6 px-2.5 rounded-[4px] bg-panel border border-line-strong text-[11.5px] font-semibold text-fg-2 inline-flex items-center">
+      <span className="h-6 px-2.5 rounded-chip bg-panel border border-line-strong text-caption font-semibold text-fg-2 inline-flex items-center">
         {formatDay(iso)}
       </span>
       <span className="flex-1 h-px bg-line" />
@@ -377,7 +377,7 @@ function UnreadDivider() {
   return (
     <div data-unread-anchor="new" className="px-6 py-2 flex items-center gap-2.5 animate-fade-in">
       <div className="flex-1 h-px bg-accent/70" />
-      <span className="h-[18px] px-1.5 rounded-[3px] bg-accent text-accent-fg text-[10.5px] font-semibold uppercase tracking-[0.05em] inline-flex items-center">
+      <span className="h-[18px] px-1.5 rounded-[4px] bg-accent text-accent-fg text-label font-semibold uppercase tracking-[0.05em] inline-flex items-center">
         New messages
       </span>
       <div className="flex-1 h-px bg-accent/70" />
@@ -537,13 +537,13 @@ function MessageComposer({
     <form onSubmit={(e) => void handleSend(e)} className="px-5 pt-1 pb-3.5">
       <div
         {...draft.dropProps}
-        className={`relative bg-card border rounded-[6px] focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
+        className={`relative bg-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >
         <MentionPopup picker={mentions} />
         {outsideMentions.length > 0 && (
-          <div className="mx-2 mt-2 px-3 py-2 rounded-[4px] bg-busy-soft/60 border border-busy/25 flex items-center gap-2 text-[12.5px] text-fg-2 animate-fade-in">
+          <div className="mx-2 mt-2 px-3 py-2 rounded-chip bg-busy-soft/60 border border-busy/25 flex items-center gap-2 text-footnote text-fg-2 animate-fade-in">
             <UserPlus className="size-3.5 text-busy shrink-0" />
             <span className="min-w-0 flex-1 truncate">
               <span className="font-semibold text-fg">{outsideMentions.map((m) => `@${m.display_name}`).join(", ")}</span>{" "}
@@ -572,7 +572,7 @@ function MessageComposer({
           </div>
         )}
         {replyTarget && (
-          <div className="mx-2 mt-2 px-3 py-1.5 rounded-[4px] bg-subtle border border-line flex items-center gap-2 text-[13px] animate-fade-in">
+          <div className="mx-2 mt-2 px-3 py-1.5 rounded-chip bg-subtle border border-line flex items-center gap-2 text-footnote animate-fade-in">
             <CornerUpLeft className="size-3.5 text-fg-3 shrink-0" />
             <span className="text-fg-3 shrink-0">Replying in thread to</span>
             <span className="font-semibold text-fg shrink-0">{replyTarget.author_display_name}</span>
@@ -583,7 +583,7 @@ function MessageComposer({
               onClick={onCancelReply}
               title="Cancel thread reply (Esc)"
               aria-label="Cancel thread reply"
-              className="size-6 rounded-[4px] hover:bg-hover text-fg-3 flex items-center justify-center shrink-0"
+              className="size-6 rounded-chip hover:bg-hover text-fg-3 flex items-center justify-center shrink-0"
             >
               <X className="size-3.5" />
             </button>
@@ -614,7 +614,7 @@ function MessageComposer({
           className="block w-full px-3.5 pt-2.5 pb-2 min-h-[44px] text-[length:var(--msg-font-size)] leading-relaxed bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
         />
         <AttachmentDraftRow draft={draft} />
-        <div className="px-2 py-1.5 border-t border-line bg-subtle/45 rounded-b-[5px] flex items-center justify-between gap-2">
+        <div className="px-2 py-1.5 border-t border-line bg-subtle/45 rounded-b-control flex items-center justify-between gap-2">
           <div className="flex items-center gap-0.5">
             <AttachmentPicker draft={draft} />
             <button
@@ -623,13 +623,13 @@ function MessageComposer({
               onClick={insertMentionTrigger}
               title="Mention someone (@)"
               aria-label="Mention someone"
-              className="size-7 rounded-[4px] hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
+              className="size-7 rounded-chip hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
             >
               <AtSign className="size-4" />
             </button>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-[11.5px] text-fg-4 hidden md:inline">
+            <span className="text-caption text-fg-4 hidden md:inline">
               {sendKey === "mod_enter" ? (
                 <>
                   <kbd className="font-sans">{isMacPlatform() ? "⌘" : "Ctrl"}+Enter</kbd> send · <kbd className="font-sans">Enter</kbd> newline
@@ -645,7 +645,7 @@ function MessageComposer({
               aria-label="Send"
               title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
               disabled={(!composer.trim() && draft.ids.length === 0) || draft.uploading || send.busy}
-              className="h-7 px-2.5 rounded-[4px] bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center gap-1.5 text-[12.5px] font-medium transition-colors"
+              className="h-7 px-2.5 rounded-chip bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center gap-1.5 text-footnote font-medium transition-colors"
             >
               <span>Send</span>
               <SendHorizontal className="size-3.5" />
@@ -755,11 +755,11 @@ const MessageRow = memo(function MessageRow({
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className="text-[14px] font-bold text-fg hover:underline underline-offset-2"
+                className="text-callout font-bold text-fg hover:underline underline-offset-2"
               >
                 {m.author_display_name}
               </button>
-              <span title={formatTimestamp(m.created_at)} className="tabular text-[11.5px] text-fg-4">
+              <span title={formatTimestamp(m.created_at)} className="tabular text-caption text-fg-4">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -773,15 +773,15 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-6 py-1.5 flex items-center gap-3 text-[13px] text-fg-3">
+        <div className="msg-row px-6 py-1.5 flex items-center gap-3 text-footnote text-fg-3">
           <span className="w-9 flex justify-center shrink-0">
-            <span className="size-5 rounded-[4px] bg-subtle border border-line flex items-center justify-center">
+            <span className="size-5 rounded-chip bg-subtle border border-line flex items-center justify-center">
               <Sparkles className="size-3 text-fg-3" />
             </span>
           </span>
           <span className="min-w-0">
             <span className="font-medium text-fg-2">{m.author_display_name}</span> {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-            <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-[11.5px] text-fg-4">
+            <span title={formatTimestamp(m.created_at)} className="ml-2 tabular text-caption text-fg-4">
               {formatClock(m.created_at)}
             </span>
           </span>
@@ -794,7 +794,7 @@ const MessageRow = memo(function MessageRow({
         >
           <div className="w-9 shrink-0">
             {grouped ? (
-              <span title={formatTimestamp(m.created_at)} className="block pt-[3px] text-right tabular text-[11px] leading-5 text-fg-4 opacity-0 group-hover:opacity-100">
+              <span title={formatTimestamp(m.created_at)} className="block pt-[3px] text-right tabular text-label leading-5 text-fg-4 opacity-0 group-hover:opacity-100">
                 {formatClock(m.created_at)}
               </span>
             ) : (
@@ -825,12 +825,12 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className="text-[14px] font-bold text-fg hover:underline underline-offset-2"
+                    className="text-callout font-bold text-fg hover:underline underline-offset-2"
                   >
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
-                <span title={formatTimestamp(m.created_at)} className="tabular text-[11.5px] text-fg-4">
+                <span title={formatTimestamp(m.created_at)} className="tabular text-caption text-fg-4">
                   {formatClock(m.created_at)}
                 </span>
               </div>
@@ -870,7 +870,7 @@ const MessageRow = memo(function MessageRow({
             />
 
             {m.attached_tasks && m.attached_tasks.length > 0 && (
-              <div className="mt-2 rounded-[6px] border border-line-strong bg-card divide-y divide-line overflow-hidden max-w-[580px]">
+              <div className="mt-2 rounded-container border border-line-strong bg-card divide-y divide-line overflow-hidden max-w-[580px]">
                 {m.attached_tasks.map((tk) => (
                   <button
                     key={tk.id}
@@ -878,15 +878,15 @@ const MessageRow = memo(function MessageRow({
                     className="w-full h-10 px-3 hover:bg-subtle flex items-center gap-2.5 text-left"
                   >
                     <TaskStatusIcon status={tk.status} />
-                    <span className="tabular text-[13px] text-fg-3 shrink-0">#{tk.number}</span>
-                    <span className="text-[14px] font-medium text-fg truncate flex-1">{tk.title}</span>
+                    <span className="tabular text-footnote text-fg-3 shrink-0">#{tk.number}</span>
+                    <span className="text-callout font-medium text-fg truncate flex-1">{tk.title}</span>
                     {tk.assignee_member_id ? (
-                      <span className="flex items-center gap-1.5 text-[13px] text-fg-2 shrink-0">
+                      <span className="flex items-center gap-1.5 text-footnote text-fg-2 shrink-0">
                         <MemberAvatar id={tk.assignee_member_id} name={tk.assignee_display_name ?? "?"} kind={tk.assignee_kind ?? "human"} size="xs" />
                         {tk.assignee_display_name}
                       </span>
                     ) : (
-                      <span className="text-[13px] text-fg-4 shrink-0">Unassigned</span>
+                      <span className="text-footnote text-fg-4 shrink-0">Unassigned</span>
                     )}
                   </button>
                 ))}
@@ -902,7 +902,7 @@ const MessageRow = memo(function MessageRow({
                   onChange={(e) => onChangeTaskTitle(e.target.value)}
                   onKeyDown={(e) => e.key === "Escape" && onCancelTask()}
                   placeholder="Task title"
-                  className="flex-1 h-9 px-3 rounded-[6px] border border-accent bg-card text-[14px] outline-none shadow-[var(--ring)]"
+                  className="flex-1 h-9 px-3 rounded-container border border-accent bg-card text-callout outline-none shadow-[var(--ring)]"
                 />
                 <Button type="submit" size="sm" loading={taskBusy} disabled={!newTaskTitle.trim()}>
                   Create task
@@ -937,7 +937,7 @@ const MessageRow = memo(function MessageRow({
                 toolbarPinned
                   ? "opacity-100 pointer-events-auto"
                   : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
-              } flex items-center gap-0.5 bg-card border border-line-strong rounded-[5px] p-0.5 shadow-md z-20`}
+              } flex items-center gap-0.5 bg-card border border-line-strong rounded-control p-0.5 shadow-md z-20`}
             >
               <QuickReactionButton
                 reactions={m.reactions}
@@ -954,7 +954,7 @@ const MessageRow = memo(function MessageRow({
                 type="button"
                 title="Reply in thread"
                 onClick={() => onReply(m.id)}
-                className="h-7 px-2 rounded-[4px] text-[12.5px] text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
+                className="h-7 px-2 rounded-chip text-footnote text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
               >
                 <CornerUpLeft className="size-3.5" /> Reply
               </button>
@@ -962,7 +962,7 @@ const MessageRow = memo(function MessageRow({
                 type="button"
                 title="Create task from message"
                 onClick={() => onStartTask(m.id)}
-                className="h-7 px-2 rounded-[4px] text-[12.5px] text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
+                className="h-7 px-2 rounded-chip text-footnote text-fg-2 hover:bg-hover hover:text-fg flex items-center gap-1.5"
               >
                 <ListPlus className="size-3.5" /> Task
               </button>
@@ -976,7 +976,7 @@ const MessageRow = memo(function MessageRow({
                     aria-label="More message actions"
                     aria-expanded={open}
                     onClick={toggle}
-                    className={`size-7 rounded-[4px] text-fg-2 hover:bg-hover hover:text-fg flex items-center justify-center ${
+                    className={`size-7 rounded-chip text-fg-2 hover:bg-hover hover:text-fg flex items-center justify-center ${
                       open ? "bg-hover text-fg" : ""
                     }`}
                   >
@@ -1243,7 +1243,7 @@ export function ConversationView({
           ) : (
             <Hash className="size-4 text-fg-3 shrink-0" />
           )}
-          <h1 className="text-[15px] font-semibold text-fg shrink-0">
+          <h1 className="text-subhead font-semibold text-fg shrink-0">
             {conv.kind === "dm" && peer ? (
               <button
                 type="button"
@@ -1268,7 +1268,7 @@ export function ConversationView({
             return (
               <>
                 <span className="w-px h-4 bg-line-strong shrink-0" />
-                <span className="text-[13.5px] text-fg-3 truncate" title={sub}>{sub}</span>
+                <span className="text-callout text-fg-3 truncate" title={sub}>{sub}</span>
               </>
             );
           })()}
@@ -1330,7 +1330,7 @@ export function ConversationView({
               aria-label="Channel tasks"
               aria-pressed={activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id}
               title="Channel tasks"
-              className={`h-8 pl-2 pr-2.5 rounded-[4px] border flex items-center gap-1.5 text-[13px] transition-colors ${
+              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
@@ -1346,7 +1346,7 @@ export function ConversationView({
               aria-label="Members"
               aria-pressed={activeDetail?.kind === "members" && activeDetail.convID === conv.id}
               title="Members"
-              className={`h-8 pl-2 pr-2.5 rounded-[4px] border flex items-center gap-1.5 text-[13px] transition-colors ${
+              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "members" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
@@ -1394,7 +1394,7 @@ export function ConversationView({
                   <>
                     {groups.length > 0 && (
                       <div className="pb-1">
-                        <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
+                        <div className="px-2.5 pt-1 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
                         {groups.map((g) => (
                           <MenuItem key={g.id} active={currentGroupID === g.id} icon={<FolderInput />} onSelect={() => moveGroup(g.id)}>
                             {g.name}
@@ -1563,12 +1563,12 @@ export function ConversationView({
       {isArchived ? (
         <div className="shrink-0 px-6 py-4 bg-bg/70 border-t border-line flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="size-9 rounded-[6px] bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
+            <span className="size-9 rounded-container bg-subtle border border-line text-fg-3 flex items-center justify-center shrink-0">
               <Archive className="size-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-[14px] font-medium text-fg">This channel is archived</div>
-              <div className="text-[12.5px] text-fg-3">No new messages, task updates, or notifications are allowed while archived.</div>
+              <div className="text-callout font-medium text-fg">This channel is archived</div>
+              <div className="text-footnote text-fg-3">No new messages, task updates, or notifications are allowed while archived.</div>
             </div>
           </div>
           {canGovern && (

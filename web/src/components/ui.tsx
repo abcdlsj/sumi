@@ -34,9 +34,9 @@ const VARIANTS: Record<Variant, string> = {
   danger: "bg-card text-danger border border-line-strong hover:bg-danger-soft hover:border-danger active:brightness-95",
 };
 const SIZES: Record<Size, string> = {
-  sm: "h-7 px-2.5 text-[13px] gap-1.5 rounded-[5px]",
-  md: "h-8 px-3 text-[13.5px] gap-1.5 rounded-[5px]",
-  lg: "h-10 px-4 text-[14px] gap-2 rounded-[6px]",
+  sm: "h-7 px-2.5 text-footnote gap-1.5 rounded-control",
+  md: "h-8 px-3 text-callout gap-1.5 rounded-control",
+  lg: "h-10 px-4 text-callout gap-2 rounded-container",
 };
 
 export function Button({
@@ -74,7 +74,7 @@ export function IconButton({
       {...rest}
       aria-label={label}
       title={label}
-      className={`size-8 rounded-[4px] inline-flex items-center justify-center transition-colors duration-100 [&>svg]:size-4 ${
+      className={`size-8 rounded-chip inline-flex items-center justify-center transition-colors duration-100 [&>svg]:size-4 ${
         active ? "bg-hover text-fg" : "text-fg-3 hover:bg-hover hover:text-fg active:bg-press"
       } ${className}`}
     >
@@ -84,7 +84,7 @@ export function IconButton({
 }
 
 const inputBase =
-  "w-full rounded-[5px] border bg-card text-[14px] text-fg outline-none transition-[border-color,box-shadow] duration-100 placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)] disabled:opacity-60";
+  "w-full rounded-control border bg-card text-callout text-fg outline-none transition-[border-color,box-shadow] duration-100 placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)] disabled:opacity-60";
 
 function FieldShell({
   id,
@@ -104,19 +104,19 @@ function FieldShell({
   return (
     <div className="space-y-1.5">
       {label && (
-        <label htmlFor={id} className="flex items-center gap-1.5 text-[13px] font-medium text-fg-2">
+        <label htmlFor={id} className="flex items-center gap-1.5 text-footnote font-medium text-fg-2">
           {label}
           {optional && <span className="text-fg-4 font-normal">Optional</span>}
         </label>
       )}
       {children}
       {error ? (
-        <p className="flex items-center gap-1.5 text-[12.5px] text-danger animate-fade-in">
+        <p className="flex items-center gap-1.5 text-footnote text-danger animate-fade-in">
           <AlertCircle className="size-3.5 shrink-0" />
           {error}
         </p>
       ) : hint ? (
-        <p className="text-[12.5px] text-fg-3 leading-snug">{hint}</p>
+        <p className="text-footnote text-fg-3 leading-snug">{hint}</p>
       ) : null}
     </div>
   );
@@ -373,7 +373,7 @@ export function Select<T extends string = string>({
     };
   }, [open, filtered, activeIdx, onChange]);
 
-  const heightCls = size === "sm" ? "h-8 px-2.5 text-[13.5px] rounded-[5px]" : "h-9 px-3 text-[14px] rounded-[5px]";
+  const heightCls = size === "sm" ? "h-8 px-2.5 text-callout rounded-control" : "h-9 px-3 text-callout rounded-control";
 
   const trigger = (
     <div className={`relative ${className}`}>
@@ -403,7 +403,7 @@ export function Select<T extends string = string>({
             role="listbox"
             aria-label={ariaLabel ?? label ?? "Options"}
             style={floatingStyle}
-            className="z-50 bg-card border border-line-strong rounded-[6px] shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
           >
             {searchable && (
               <div className="relative px-1 pb-1.5">
@@ -414,13 +414,13 @@ export function Select<T extends string = string>({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   spellCheck={spellCheck}
-                  className="w-full h-8 pl-7 pr-2.5 rounded-[4px] bg-subtle border border-line text-[13px] text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                  className="w-full h-8 pl-7 pr-2.5 rounded-chip bg-subtle border border-line text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
                 />
               </div>
             )}
             <div className="max-h-[240px] overflow-y-auto scroll-thin space-y-0.5">
               {filtered.length === 0 ? (
-                <div className="px-2.5 py-3 text-center text-[13px] text-fg-3">No matches</div>
+                <div className="px-2.5 py-3 text-center text-footnote text-fg-3">No matches</div>
               ) : (
                 filtered.map((opt, idx) => {
                   const isSelected = opt.value === value;
@@ -441,16 +441,16 @@ export function Select<T extends string = string>({
                         setOpen(false);
                         triggerRef.current?.focus();
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-[4px] flex items-center gap-2 text-left transition-colors disabled:opacity-45 disabled:pointer-events-none ${
+                      className={`w-full px-2.5 py-1.5 rounded-chip flex items-center gap-2 text-left transition-colors disabled:opacity-45 disabled:pointer-events-none ${
                         isActive ? "bg-hover" : "hover:bg-hover"
                       }`}
                     >
                       {opt.icon && <span className="shrink-0 flex items-center [&>svg]:size-4">{opt.icon}</span>}
                       <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-[13.5px] leading-5 ${isSelected ? "font-semibold text-fg" : "text-fg"}`}>{opt.label}</span>
-                        {opt.description && <span className="block truncate text-[12px] text-fg-3 leading-tight">{opt.description}</span>}
+                        <span className={`block truncate text-callout leading-5 ${isSelected ? "font-semibold text-fg" : "text-fg"}`}>{opt.label}</span>
+                        {opt.description && <span className="block truncate text-caption text-fg-3 leading-tight">{opt.description}</span>}
                       </span>
-                      {opt.trailing && <span className="shrink-0 text-[11.5px] text-fg-4">{opt.trailing}</span>}
+                      {opt.trailing && <span className="shrink-0 text-caption text-fg-4">{opt.trailing}</span>}
                       <span className="size-4 shrink-0 flex items-center justify-center text-accent">{isSelected && <Check className="size-3.5" />}</span>
                     </button>
                   );
@@ -508,7 +508,7 @@ export function MultiSelectList<T extends string = string>({
 
   return (
     <FieldShell id={id} label={label} hint={hint} optional={optional}>
-      <div className="rounded-[6px] border border-line-strong bg-card overflow-hidden">
+      <div className="rounded-container border border-line-strong bg-card overflow-hidden">
         {options.length > 5 && (
           <div className="relative px-2.5 py-2 border-b border-line">
             <Search className="size-3.5 text-fg-4 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -517,13 +517,13 @@ export function MultiSelectList<T extends string = string>({
               onChange={(e) => setQ(e.target.value)}
               placeholder={searchPlaceholder}
               spellCheck={spellCheck}
-              className="w-full h-7 pl-6 pr-2 rounded-[4px] bg-subtle text-[13px] text-fg outline-none placeholder:text-fg-4"
+              className="w-full h-7 pl-6 pr-2 rounded-chip bg-subtle text-footnote text-fg outline-none placeholder:text-fg-4"
             />
           </div>
         )}
         <div className="max-h-[180px] overflow-y-auto scroll-thin p-1 space-y-0.5">
           {filtered.length === 0 ? (
-            <div className="px-3 py-4 text-center text-[13px] text-fg-3">{options.length === 0 ? emptyText : "No matches"}</div>
+            <div className="px-3 py-4 text-center text-footnote text-fg-3">{options.length === 0 ? emptyText : "No matches"}</div>
           ) : (
             filtered.map((opt) => {
               const checked = selected.has(opt.value);
@@ -535,13 +535,13 @@ export function MultiSelectList<T extends string = string>({
                   aria-checked={checked}
                   disabled={opt.disabled}
                   onClick={() => toggle(opt.value)}
-                  className={`w-full px-2.5 py-1.5 rounded-[4px] flex items-center gap-2.5 text-left transition-colors ${
+                  className={`w-full px-2.5 py-1.5 rounded-chip flex items-center gap-2.5 text-left transition-colors ${
                     checked ? "bg-accent-soft/70" : "hover:bg-subtle"
                   }`}
                 >
                   <span
                     aria-hidden
-                    className={`size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
+                    className={`size-4 rounded-chip border flex items-center justify-center shrink-0 transition-colors ${
                       checked ? "bg-accent border-accent text-accent-fg" : "border-line-strong bg-card"
                     }`}
                   >
@@ -549,10 +549,10 @@ export function MultiSelectList<T extends string = string>({
                   </span>
                   {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13.5px] font-medium text-fg leading-5">{opt.label}</span>
-                    {opt.description && <span className="block truncate text-[11.5px] text-fg-3 leading-tight">{opt.description}</span>}
+                    <span className="block truncate text-callout font-medium text-fg leading-5">{opt.label}</span>
+                    {opt.description && <span className="block truncate text-caption text-fg-3 leading-tight">{opt.description}</span>}
                   </span>
-                  {opt.trailing && <span className="shrink-0 text-[11.5px] text-fg-4">{opt.trailing}</span>}
+                  {opt.trailing && <span className="shrink-0 text-caption text-fg-4">{opt.trailing}</span>}
                 </button>
               );
             })
@@ -581,12 +581,12 @@ export function EmptyState({
   return (
     <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center px-6 py-10">
       {icon && (
-        <div className="size-11 rounded-[6px] bg-subtle border border-line text-fg-3 flex items-center justify-center mb-4 [&>svg]:size-5">
+        <div className="size-11 rounded-container bg-subtle border border-line text-fg-3 flex items-center justify-center mb-4 [&>svg]:size-5">
           {icon}
         </div>
       )}
-      <div className="font-display text-[17px] font-semibold text-fg">{title}</div>
-      {body && <div className="mt-1.5 text-[14px] text-fg-3 max-w-[380px] leading-relaxed">{body}</div>}
+      <div className="font-display text-headline font-semibold text-fg">{title}</div>
+      {body && <div className="mt-1.5 text-callout text-fg-3 max-w-[380px] leading-relaxed">{body}</div>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
@@ -611,11 +611,11 @@ export function ErrorState({
       role="alert"
       className={`h-full flex flex-col items-center justify-center text-center px-6 ${compact ? "min-h-[160px] py-6" : "min-h-[260px] py-10"}`}
     >
-      <div className="size-10 rounded-[6px] bg-danger-soft border border-danger/20 text-danger flex items-center justify-center mb-3">
+      <div className="size-10 rounded-container bg-danger-soft border border-danger/20 text-danger flex items-center justify-center mb-3">
         <AlertCircle className="size-5" />
       </div>
-      <div className="text-[15px] font-semibold text-fg">{title}</div>
-      {message && <div className="mt-1 text-[13.5px] text-fg-3 max-w-[380px] leading-relaxed break-words">{message}</div>}
+      <div className="text-subhead font-semibold text-fg">{title}</div>
+      {message && <div className="mt-1 text-callout text-fg-3 max-w-[380px] leading-relaxed break-words">{message}</div>}
       {onRetry && (
         <div className="mt-4">
           <Button size="sm" variant="secondary" icon={<RefreshCw />} onClick={onRetry}>
@@ -677,7 +677,7 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className={`inline-flex items-center p-[2px] rounded-[5px] bg-subtle border border-line ${full ? "w-full" : ""}`}>
+    <div role="tablist" aria-label={ariaLabel} className={`inline-flex items-center p-[2px] rounded-control bg-subtle border border-line ${full ? "w-full" : ""}`}>
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -688,7 +688,7 @@ export function Segmented<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             aria-selected={active}
-            className={`${full ? "flex-1" : ""} h-7 px-2.5 rounded-[4px] text-[13px] inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color] duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
+            className={`${full ? "flex-1" : ""} h-7 px-2.5 rounded-chip text-footnote inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color] duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
               active ? "bg-card text-fg font-semibold border border-line-strong/80 shadow-[var(--shadow-xs)]" : "border border-transparent text-fg-3 hover:text-fg"
             }`}
           >
@@ -722,7 +722,7 @@ export function HeaderTabs<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             aria-selected={active}
-            className={`relative px-2.5 text-[13.5px] inline-flex items-center gap-1.5 transition-colors duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
+            className={`relative px-2.5 text-callout inline-flex items-center gap-1.5 transition-colors duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
               active ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
             }`}
           >
@@ -754,7 +754,7 @@ export function Badge({
     danger: "bg-danger-soft text-danger border-transparent",
   };
   return (
-    <span className={`inline-flex items-center gap-1 h-[22px] px-2 rounded-[4px] border text-[12px] font-medium whitespace-nowrap [&>svg]:size-3 ${tones[tone]} ${className}`}>
+    <span className={`inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-caption font-medium whitespace-nowrap [&>svg]:size-3 ${tones[tone]} ${className}`}>
       {children}
     </span>
   );
@@ -845,13 +845,13 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         style={{ width }}
-        className="relative max-w-full max-h-[80vh] flex flex-col bg-panel border border-line-strong rounded-[8px] shadow-lg animate-pop-in"
+        className="relative max-w-full max-h-[80vh] flex flex-col bg-panel border border-line-strong rounded-dialog shadow-lg animate-pop-in"
       >
         {title ? (
           <div className="px-6 pt-5 pb-1 flex items-start justify-between gap-4">
             <div>
-              <h2 className="font-display text-[18px] font-semibold text-fg leading-tight">{title}</h2>
-              {description && <p className="mt-1 text-[13.5px] text-fg-3 leading-relaxed">{description}</p>}
+              <h2 className="font-display text-headline font-semibold text-fg leading-tight">{title}</h2>
+              {description && <p className="mt-1 text-callout text-fg-3 leading-relaxed">{description}</p>}
             </div>
             <IconButton label="Close dialog" onClick={onClose} className="-mr-2 -mt-1">
               <X />
@@ -888,7 +888,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className="pointer-events-auto max-w-[420px] pl-3 pr-4 py-2.5 rounded-[6px] bg-card border border-line-strong shadow-lg text-[13.5px] text-fg flex items-start gap-2.5 animate-rise-in"
+            className="pointer-events-auto max-w-[420px] pl-3 pr-4 py-2.5 rounded-container bg-card border border-line-strong shadow-lg text-callout text-fg flex items-start gap-2.5 animate-rise-in"
           >
             {t.tone === "error" ? (
               <AlertCircle className="size-4 text-danger shrink-0 mt-0.5" />
@@ -991,7 +991,7 @@ export function Menu({
             ref={menuRef}
             role="menu"
             style={floatingStyle}
-            className="z-50 bg-card border border-line-strong rounded-[6px] shadow-lg p-1 animate-pop-in max-h-[360px] overflow-y-auto scroll-thin"
+            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in max-h-[360px] overflow-y-auto scroll-thin"
           >
             {children(() => setOpen(false))}
           </div>,
@@ -1021,12 +1021,12 @@ export function MenuItem({
       role={selectable ? "menuitemradio" : "menuitem"}
       aria-checked={selectable ? active : undefined}
       onClick={onSelect}
-      className="w-full px-2.5 py-1.5 rounded-[4px] text-left hover:bg-hover flex items-start gap-2.5 transition-colors"
+      className="w-full px-2.5 py-1.5 rounded-chip text-left hover:bg-hover flex items-start gap-2.5 transition-colors"
     >
       {icon != null && <span className="size-5 shrink-0 flex items-center justify-center text-fg-3 [&>svg]:size-4">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] text-fg leading-5">{children}</span>
-        {hint && <span className="block text-[12px] text-fg-3 leading-snug mt-0.5">{hint}</span>}
+        <span className="block text-callout text-fg leading-5">{children}</span>
+        {hint && <span className="block text-caption text-fg-3 leading-snug mt-0.5">{hint}</span>}
       </span>
       {selectable && <span className="size-5 shrink-0 flex items-center justify-center text-accent">{active && <Check className="size-4" />}</span>}
     </button>

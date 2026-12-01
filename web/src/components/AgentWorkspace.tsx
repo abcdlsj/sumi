@@ -292,7 +292,7 @@ export function AgentWorkspace({
     const entries = dirEntries[dirPath] ?? [];
     if (entries.length === 0 && depth > 0) {
       return (
-        <div style={{ paddingLeft: `${depth * 14 + 26}px` }} className="py-1 text-[12px] text-fg-4 italic">
+        <div style={{ paddingLeft: `${depth * 14 + 26}px` }} className="py-1 text-caption text-fg-4 italic">
           Empty folder
         </div>
       );
@@ -309,7 +309,7 @@ export function AgentWorkspace({
             title={entry.is_symlink ? "Symlinks cannot be opened" : entry.path}
             onClick={() => (entry.is_dir ? toggleDir(entry.path) : void openFile(entry.path))}
             style={{ paddingLeft: `${depth * 14 + 8}px` }}
-            className={`w-full pr-2.5 h-7 flex items-center gap-1.5 text-left rounded-[4px] text-[13px] transition-colors ${
+            className={`w-full pr-2.5 h-7 flex items-center gap-1.5 text-left rounded-chip text-footnote transition-colors ${
               entry.is_symlink
                 ? "text-fg-4 cursor-not-allowed opacity-70"
                 : isSelected
@@ -331,7 +331,7 @@ export function AgentWorkspace({
             <EntryIcon entry={entry} open={isOpen} />
             <span className="truncate flex-1">{entry.name}</span>
             {!entry.is_dir && !entry.is_symlink && (
-              <span className="tabular text-[11px] text-fg-4 shrink-0">{formatBytes(entry.size)}</span>
+              <span className="tabular text-label text-fg-4 shrink-0">{formatBytes(entry.size)}</span>
             )}
           </button>
           {entry.is_dir && isOpen && !isLoading && renderTree(entry.path, depth + 1)}
@@ -345,8 +345,8 @@ export function AgentWorkspace({
       return (
         <div className="flex-1 flex flex-col items-center justify-center px-6 text-center text-fg-3">
           {isMemory ? <Brain className="size-7 text-fg-4 mb-2" /> : <FolderOpen className="size-7 text-fg-4 mb-2" />}
-          <div className="text-[13.5px] font-medium text-fg-2">Select a file to inspect</div>
-          <div className="mt-1 text-[12.5px] text-fg-4">
+          <div className="text-callout font-medium text-fg-2">Select a file to inspect</div>
+          <div className="mt-1 text-footnote text-fg-4">
             Read-only view of {member.display_name}&apos;s {scopeLabel}.
           </div>
         </div>
@@ -363,26 +363,26 @@ export function AgentWorkspace({
             <button
               type="button"
               onClick={() => setSelectedFile(null)}
-              className="h-7 px-2 rounded-[5px] text-[12.5px] text-fg-2 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
+              className="h-7 px-2 rounded-control text-footnote text-fg-2 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
             >
               <ArrowLeft className="size-3.5" />
               Files
             </button>
           )}
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-fg truncate" title={selectedFile}>
+            <div className="text-footnote font-medium text-fg truncate" title={selectedFile}>
               {fileName}
             </div>
             {selectedFile.includes("/") && (
-              <div className="text-[11px] font-mono text-fg-4 truncate">{selectedFile}</div>
+              <div className="text-label font-mono text-fg-4 truncate">{selectedFile}</div>
             )}
           </div>
           {md && isText && (
-            <div className="p-0.5 rounded-[5px] bg-subtle border border-line flex items-center shrink-0">
+            <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => setMdMode("preview")}
-                className={`h-6 px-2 rounded-[4px] text-[11.5px] font-medium border transition-colors ${
+                className={`h-6 px-2 rounded-chip text-caption font-medium border transition-colors ${
                   mdMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                 }`}
               >
@@ -391,7 +391,7 @@ export function AgentWorkspace({
               <button
                 type="button"
                 onClick={() => setMdMode("raw")}
-                className={`h-6 px-2 rounded-[4px] text-[11.5px] font-medium border inline-flex items-center gap-1 transition-colors ${
+                className={`h-6 px-2 rounded-chip text-caption font-medium border inline-flex items-center gap-1 transition-colors ${
                   mdMode === "raw" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                 }`}
               >
@@ -414,27 +414,27 @@ export function AgentWorkspace({
 
         <div className="flex-1 min-h-0 overflow-auto scroll-thin bg-bg/40">
           {fileLoading ? (
-            <div className="h-40 flex items-center justify-center gap-2 text-[13px] text-fg-3">
+            <div className="h-40 flex items-center justify-center gap-2 text-footnote text-fg-3">
               <Loader2 className="size-4 animate-spin" />
               Loading file…
             </div>
           ) : fileError ? (
-            <div className="p-5 flex items-start gap-2.5 text-[13px] text-danger">
+            <div className="p-5 flex items-start gap-2.5 text-footnote text-danger">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
               <div className="min-w-0 break-words">{fileError}</div>
             </div>
           ) : fileContent?.binary ? (
             <div className="h-48 px-6 flex flex-col items-center justify-center text-center text-fg-3">
               <File className="size-7 text-fg-4 mb-2" />
-              <div className="text-[13.5px] font-medium text-fg-2">Binary file</div>
-              <div className="mt-1 text-[12.5px] text-fg-4">Preview is not available for binary files.</div>
+              <div className="text-callout font-medium text-fg-2">Binary file</div>
+              <div className="mt-1 text-footnote text-fg-4">Preview is not available for binary files.</div>
             </div>
           ) : fileContent?.encoding === "base64" && fileContent.mime_type ? (
             <div className="p-4 flex items-center justify-center min-h-[200px]">
               <img
                 src={`data:${fileContent.mime_type};base64,${fileContent.content}`}
                 alt={fileName}
-                className="max-w-full max-h-[65vh] rounded-[6px] border border-line object-contain bg-card"
+                className="max-w-full max-h-[65vh] rounded-container border border-line object-contain bg-card"
               />
             </div>
           ) : fileContent && md && mdMode === "preview" ? (
@@ -453,13 +453,13 @@ export function AgentWorkspace({
             fileContent.content ? (
               <CodeBlock code={fileContent.content} language={languageFromPath(selectedFile)} showLineNumbers bare />
             ) : (
-              <pre className="p-3.5 text-[12.5px] leading-[1.6] font-mono text-fg-4 italic">(empty file)</pre>
+              <pre className="p-3.5 text-footnote leading-[1.6] font-mono text-fg-4 italic">(empty file)</pre>
             )
           ) : null}
         </div>
 
         {fileContent && (
-          <div className="px-3 py-1.5 border-t border-line bg-panel flex items-center justify-between text-[11.5px] text-fg-4 shrink-0">
+          <div className="px-3 py-1.5 border-t border-line bg-panel flex items-center justify-between text-caption text-fg-4 shrink-0">
             <span className="tabular">{formatBytes(fileContent.size)}</span>
             {fileContent.mtime_ms > 0 && <span>Modified {formatMtime(fileContent.mtime_ms)}</span>}
           </div>
@@ -471,7 +471,7 @@ export function AgentWorkspace({
   function renderTreePane() {
     if (rootLoading) {
       return (
-        <div className="flex-1 flex items-center justify-center gap-2 text-[13px] text-fg-3">
+        <div className="flex-1 flex items-center justify-center gap-2 text-footnote text-fg-3">
           <Loader2 className="size-4 animate-spin" />
           Loading {scopeLabel}…
         </div>
@@ -481,14 +481,14 @@ export function AgentWorkspace({
       return (
         <div className="flex-1 p-5 flex flex-col items-center justify-center text-center">
           {offline ? <WifiOff className="size-6 text-fg-4 mb-2" /> : <AlertTriangle className="size-6 text-fg-4 mb-2" />}
-          <div className="text-[13.5px] font-medium text-fg-2">
+          <div className="text-callout font-medium text-fg-2">
             {offline ? "Computer is offline" : `${scopeTitle} unavailable`}
           </div>
-          <div className="mt-1 text-[12.5px] text-fg-3 max-w-[260px] break-words">{rootError}</div>
+          <div className="mt-1 text-footnote text-fg-3 max-w-[260px] break-words">{rootError}</div>
           <button
             type="button"
             onClick={refresh}
-            className="mt-3 h-7 px-3 rounded-[5px] border border-line bg-card text-[12.5px] text-fg-2 hover:text-fg hover:bg-hover inline-flex items-center gap-1.5 transition-colors"
+            className="mt-3 h-7 px-3 rounded-control border border-line bg-card text-footnote text-fg-2 hover:text-fg hover:bg-hover inline-flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw className="size-3.5" />
             Retry
@@ -500,8 +500,8 @@ export function AgentWorkspace({
       return (
         <div className="flex-1 p-6 flex flex-col items-center justify-center text-center text-fg-3">
           {isMemory ? <Brain className="size-7 text-fg-4 mb-2" /> : <Folder className="size-7 text-fg-4 mb-2" />}
-          <div className="text-[13.5px] font-medium text-fg-2">{isMemory ? "No memory yet" : "Workspace is empty"}</div>
-          <div className="mt-1 text-[12.5px] text-fg-4">
+          <div className="text-callout font-medium text-fg-2">{isMemory ? "No memory yet" : "Workspace is empty"}</div>
+          <div className="mt-1 text-footnote text-fg-4">
             {isMemory
               ? `${member.display_name} doesn't have any memory files yet.`
               : `Files created by ${member.display_name} will appear here.`}
@@ -527,7 +527,7 @@ export function AgentWorkspace({
               onChange={(e) => setTreeQuery(e.target.value)}
               placeholder="Filter files…"
               aria-label={`Filter ${scopeLabel} files`}
-              className="w-full h-7 pl-7 pr-6 rounded-[4px] border border-line-strong bg-card text-[12.5px] text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+              className="w-full h-7 pl-7 pr-6 rounded-chip border border-line-strong bg-card text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
             />
             {treeQuery && (
               <button
@@ -544,7 +544,7 @@ export function AgentWorkspace({
         <div className="flex-1 overflow-y-auto scroll-thin p-2 pt-1 space-y-0.5">
           {matchedNodes ? (
             matchedNodes.length === 0 ? (
-              <div className="py-6 text-center text-[12.5px] text-fg-4">No matching loaded files</div>
+              <div className="py-6 text-center text-footnote text-fg-4">No matching loaded files</div>
             ) : (
               matchedNodes.map((entry) => (
                 <button
@@ -552,7 +552,7 @@ export function AgentWorkspace({
                   type="button"
                   disabled={entry.is_symlink}
                   onClick={() => void openFile(entry.path)}
-                  className={`w-full px-2 h-7 flex items-center gap-1.5 text-left rounded-[4px] text-[13px] transition-colors ${
+                  className={`w-full px-2 h-7 flex items-center gap-1.5 text-left rounded-chip text-footnote transition-colors ${
                     selectedFile === entry.path ? "bg-accent-soft text-accent-text font-medium" : "text-fg-2 hover:bg-hover hover:text-fg"
                   }`}
                 >
@@ -572,7 +572,7 @@ export function AgentWorkspace({
   const toolbar = (
     <div className="px-3 py-2 border-b border-line flex items-center gap-1.5 bg-subtle/30 shrink-0">
       <div
-        className="flex-1 min-w-0 h-7 px-2 rounded-[4px] bg-card border border-line flex items-center gap-1.5 text-[11.5px] font-mono text-fg-3"
+        className="flex-1 min-w-0 h-7 px-2 rounded-chip bg-card border border-line flex items-center gap-1.5 text-caption font-mono text-fg-3"
         title={rootPath || `Agent ${scopeLabel}`}
       >
         {isMemory ? <Brain className="size-3.5 text-fg-4 shrink-0" /> : <Folder className="size-3.5 text-fg-4 shrink-0" />}
@@ -617,15 +617,15 @@ export function AgentWorkspace({
               if (e.target === e.currentTarget) setFullscreen(false);
             }}
           >
-            <div className="w-full max-w-[1040px] h-[80vh] rounded-[8px] bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in">
+            <div className="w-full max-w-[1040px] h-[80vh] rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in">
               <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   {isMemory ? <Brain className="size-4 text-accent-text shrink-0" /> : <FolderOpen className="size-4 text-accent-text shrink-0" />}
-                  <span className="text-[14.5px] font-semibold text-fg truncate">
+                  <span className="text-subhead font-semibold text-fg truncate">
                     {member.display_name} · {scopeTitle}
                   </span>
                   {rootPath && (
-                    <span className="hidden sm:inline font-mono text-[12px] text-fg-4 truncate max-w-[420px]" title={rootPath}>
+                    <span className="hidden sm:inline font-mono text-caption text-fg-4 truncate max-w-[420px]" title={rootPath}>
                       {rootPath}
                     </span>
                   )}

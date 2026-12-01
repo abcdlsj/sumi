@@ -72,45 +72,49 @@ export function agentSprite(seed: string): { cells: SpriteCell[][]; hue: number 
   return { cells: g.map((row) => [...row, ...[...row].reverse()]), hue };
 }
 
-const SPRITE_FILLS: Record<SpriteCell, string> = {
-  0: "transparent",
-  1: "var(--sprite-body)",
-  2: "var(--sprite-hi)",
-  3: "var(--sprite-eye)",
-  4: "var(--sprite-accent)",
-};
-
-const SIZES = { xs: 20, sm: 24, md: 36, lg: 40, xl: 56 } as const;
+/** Whole-pixel sizes: 8n plus two 1.5px edges, so every sprite cell lands on an integer grid. */
+const SIZES = { xs: 19, sm: 27, md: 35, lg: 43, xl: 59 } as const;
 export type AvatarSize = keyof typeof SIZES;
 
-function avatarRadius(px: number): number {
-  return px <= 24 ? 4 : px <= 40 ? 5 : 6;
+const SPRITE_TONES: { cell: SpriteCell; fill: string }[] = [
+  { cell: 1, fill: "var(--sprite-body)" },
+  { cell: 2, fill: "var(--sprite-hi)" },
+  { cell: 3, fill: "var(--sprite-eye)" },
+  { cell: 4, fill: "var(--sprite-accent)" },
+];
+
+/** One path per tone keeps a sprite at four DOM nodes instead of one per cell. */
+function spritePaths(cells: SpriteCell[][]): { fill: string; d: string }[] {
+  return SPRITE_TONES.map(({ cell, fill }) => {
+    let d = "";
+    cells.forEach((row, y) => row.forEach((v, x) => {
+      if (v === cell) d += `M${x} ${y}h1v1h-1z`;
+    }));
+    return { fill, d };
+  }).filter((p) => p.d);
 }
 
 export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?: AvatarSize; label?: string }) {
   const px = SIZES[size];
-  const { cells, hue } = useMemo(() => agentSprite(seed), [seed]);
+  const { paths, hue } = useMemo(() => {
+    const sprite = agentSprite(seed);
+    return { paths: spritePaths(sprite.cells), hue: sprite.hue };
+  }, [seed]);
   // Yellows and greens read brighter at equal lightness, so darken them in light mode.
-  const l = hue >= 30 && hue <= 110 ? "42%" : "52%";
+  const l = hue >= 30 && hue <= 110 ? "40%" : "50%";
   return (
-    <svg
-      width={px}
-      height={px}
-      viewBox="0 0 10 10"
+    <span
       role="img"
       aria-label={label}
-      className="agent-sprite shrink-0 block"
-      style={{
-        borderRadius: avatarRadius(px),
-        ["--sprite-h" as string]: hue,
-        ["--sprite-l" as string]: l,
-      }}
-      shapeRendering="crispEdges"
+      className="avatar-tile agent-sprite"
+      style={{ width: px, height: px, ["--sprite-h" as string]: hue, ["--sprite-l" as string]: l }}
     >
-      {cells.flatMap((row, y) =>
-        row.map((v, x) => (v ? <rect key={`${x}-${y}`} x={1 + x} y={1 + y} width={1.02} height={1.02} fill={SPRITE_FILLS[v]} /> : null)),
-      )}
-    </svg>
+      <svg viewBox="0 0 8 8" aria-hidden shapeRendering="crispEdges" className="block size-full">
+        {paths.map((p) => (
+          <path key={p.fill} d={p.d} fill={p.fill} />
+        ))}
+      </svg>
+    </span>
   );
 }
 
@@ -119,20 +123,20 @@ function initial(name: string): string {
   return first ? first.toUpperCase() : "?";
 }
 
-/** One letter on a rounded-square tile; the tone is seeded by the member id, not the name. */
+/** One ink letter on a pastel tile; the hue is seeded by the member id, not the name. */
 export function HumanAvatar({ seed, name, size = "md" }: { seed: string; name: string; size?: AvatarSize }) {
   const px = SIZES[size];
-  const tone = (fnv(seed || name) % 8) + 1;
+  const hue = HUES[fnv(seed || name) % HUES.length];
   return (
     <span
       role="img"
       aria-label={name}
-      className={`human-avatar avatar-tone-${tone}`}
+      className="avatar-tile human-avatar"
       style={{
         width: px,
         height: px,
-        borderRadius: avatarRadius(px),
-        fontSize: Math.max(9, Math.round(px * 0.45)),
+        fontSize: Math.max(9, Math.round(px * 0.46)),
+        ["--avatar-h" as string]: hue,
       }}
     >
       {initial(name)}
@@ -151,34 +155,40 @@ export function stateLabel(state?: RuntimeState): string {
   return STATE_LABEL[state ?? "offline"];
 }
 
-/** Square pixel status indicator with a fine hairline border; `ring` cuts it out against the avatar surface. */
+const STATE_FILL: Record<RuntimeState, string> = {
+  idle: "var(--dot-online)",
+  working: "var(--dot-busy)",
+  error: "var(--dot-error)",
+  offline: "var(--dot-offline)",
+};
+
+/** Square pixel status indicator with an ink edge; `ring` cuts it out against the surface behind it. It never animates. */
 export function StatusDot({ state, ring = "var(--panel)", size = 8 }: { state?: RuntimeState; ring?: string; size?: number }) {
   const s = state ?? "offline";
-  const fill =
-    s === "working"
-      ? "var(--busy)"
-      : s === "error"
-        ? "var(--danger)"
-        : s === "idle"
-          ? "var(--online)"
-          : ring === "transparent"
-            ? "var(--subtle)"
-            : ring;
   return (
     <span
       title={stateLabel(s)}
-      className={`block shrink-0 box-border ${s === "working" ? "animate-breathe" : ""}`}
+      className="block shrink-0 box-border"
       style={{
         width: size,
         height: size,
-        borderRadius: size <= 6 ? 1.5 : 2,
-        background: fill,
-        border: `1px solid ${s === "offline" ? "var(--text-4)" : "var(--dot-border)"}`,
-        boxShadow: ring === "transparent" ? undefined : `0 0 0 1.5px ${ring}`,
+        borderRadius: size <= 7 ? 1.5 : 2,
+        background: STATE_FILL[s],
+        border: `${size <= 9 ? 1 : 1.5}px solid var(--sticker-ink)`,
+        boxShadow: ring === "transparent" ? undefined : `0 0 0 2px ${ring}`,
       }}
     />
   );
 }
+
+/** Dot size and corner offset per avatar step; one corner holds one badge. */
+const DOT_PLACEMENT: Record<AvatarSize, [number, number]> = {
+  xs: [7, -2],
+  sm: [9, -3],
+  md: [11, -4],
+  lg: [12, -4],
+  xl: [15, -5],
+};
 
 export function MemberAvatar({
   id,
@@ -197,11 +207,11 @@ export function MemberAvatar({
 }) {
   const avatar = kind === "agent" ? <PixelAvatar seed={id} size={size} label={`${name} (agent)`} /> : <HumanAvatar seed={id} name={name} size={size} />;
   if (kind !== "agent" || state === undefined) return avatar;
-  const dot = size === "xs" ? 6 : size === "sm" ? 7 : size === "md" ? 8 : size === "lg" ? 9 : 10;
+  const [dot, offset] = DOT_PLACEMENT[size];
   return (
     <span className="relative inline-flex shrink-0">
       {avatar}
-      <span className="absolute -right-0.5 -bottom-0.5">
+      <span className="absolute" style={{ right: offset, bottom: offset }}>
         <StatusDot state={state} ring={ring} size={dot} />
       </span>
     </span>

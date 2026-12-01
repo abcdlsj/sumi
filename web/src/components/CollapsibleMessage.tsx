@@ -120,7 +120,7 @@ export function CollapsibleMessage({
               setOverride(entry);
             }
           }}
-          className="mt-1.5 h-6 px-2 -ml-2 rounded-[5px] text-[12.5px] font-medium text-accent-text hover:bg-accent-soft inline-flex items-center gap-1 transition-colors"
+          className="mt-1.5 h-6 px-2 -ml-2 rounded-control text-footnote font-medium text-accent-text hover:bg-accent-soft inline-flex items-center gap-1 transition-colors"
         >
           {expanded ? (
             <>

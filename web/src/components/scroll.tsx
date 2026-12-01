@@ -202,7 +202,7 @@ export function NewMessagesPill({
       <button
         type="button"
         onClick={onClick}
-        className={`pointer-events-auto h-7 pl-3 pr-2.5 rounded-[5px] shadow-md text-[12.5px] font-medium inline-flex items-center gap-1.5 animate-rise-in transition-colors ${
+        className={`pointer-events-auto h-7 pl-3 pr-2.5 rounded-control shadow-md text-footnote font-medium inline-flex items-center gap-1.5 animate-rise-in transition-colors ${
           hasNew
             ? "bg-accent text-accent-fg hover:bg-accent-hover"
             : "bg-card text-fg-2 border border-line-strong hover:bg-subtle hover:text-fg"
@@ -300,7 +300,7 @@ export function LoadEarlierButton({ hasMore, loading, onClick }: { hasMore: bool
         type="button"
         disabled={loading}
         onClick={onClick}
-        className="h-7 px-3 rounded-[6px] border border-line bg-card hover:bg-subtle text-[12.5px] font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+        className="h-7 px-3 rounded-container border border-line bg-card hover:bg-subtle text-footnote font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
       >
         {loading && <Loader2 className="size-3.5 animate-spin" />}
         {loading ? "Loading…" : "Load earlier messages"}

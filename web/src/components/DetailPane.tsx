@@ -41,7 +41,7 @@ const STATUSES: TaskStatus[] = ["todo", "in_progress", "in_review", "done", "clo
 function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClose: () => void; actions?: ReactNode }) {
   return (
     <header className="h-[52px] px-4 border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag">
-      <div className="flex items-center gap-2 min-w-0 text-[14px]">{children}</div>
+      <div className="flex items-center gap-2 min-w-0 text-callout">{children}</div>
       <div className="flex items-center gap-1 shrink-0">
         {actions}
         <IconButton label="Close panel" onClick={onClose}>
@@ -55,8 +55,8 @@ function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClo
 function KV({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <span className="text-[12.5px] text-fg-3 min-h-7 py-1 flex items-center">{label}</span>
-      <div className="min-w-0 min-h-7 py-1 flex items-center text-[13.5px] text-fg">{children}</div>
+      <span className="text-footnote text-fg-3 min-h-7 py-1 flex items-center">{label}</span>
+      <div className="min-w-0 min-h-7 py-1 flex items-center text-callout text-fg">{children}</div>
     </>
   );
 }
@@ -105,11 +105,11 @@ function CompactMessage({
             <button
               type="button"
               onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-              className="text-[13.5px] font-bold text-fg hover:underline underline-offset-2"
+              className="text-callout font-bold text-fg hover:underline underline-offset-2"
             >
               {m.author_display_name}
             </button>
-            <span className="tabular text-[12px] text-fg-4" title={formatTimestamp(m.created_at)}>
+            <span className="tabular text-caption text-fg-4" title={formatTimestamp(m.created_at)}>
               {formatClock(m.created_at)}
             </span>
           </div>
@@ -126,12 +126,12 @@ function CompactMessage({
   }
   if (m.kind !== "text") {
     return (
-      <div className="flex items-center gap-2 text-[13px] text-fg-3 pl-1">
+      <div className="flex items-center gap-2 text-footnote text-fg-3 pl-1">
         <span className="size-1.5 rounded-full bg-fg-4 shrink-0" />
         <span className="min-w-0">
           <span className="font-medium text-fg-2">{m.author_display_name}</span> {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
         </span>
-        <span className="tabular text-[12px] text-fg-4 shrink-0" title={formatTimestamp(m.created_at)}>
+        <span className="tabular text-caption text-fg-4 shrink-0" title={formatTimestamp(m.created_at)}>
           {formatClock(m.created_at)}
         </span>
       </div>
@@ -159,11 +159,11 @@ function CompactMessage({
           <button
             type="button"
             onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className="text-[13.5px] font-bold text-fg hover:underline underline-offset-2"
+            className="text-callout font-bold text-fg hover:underline underline-offset-2"
           >
             {m.author_display_name}
           </button>
-          <span className="tabular text-[12px] text-fg-4" title={formatTimestamp(m.created_at)}>
+          <span className="tabular text-caption text-fg-4" title={formatTimestamp(m.created_at)}>
             {formatClock(m.created_at)}
           </span>
         </div>
@@ -201,7 +201,7 @@ function CompactMessage({
           pickerOpen
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
-        } flex items-center gap-0.5 bg-card border border-line-strong rounded-[5px] p-0.5 shadow-sm z-20`}
+        } flex items-center gap-0.5 bg-card border border-line-strong rounded-control p-0.5 shadow-sm z-20`}
       >
         <ReactionPickerButton
           reactions={m.reactions}
@@ -215,7 +215,7 @@ function CompactMessage({
           aria-label="Copy message text"
           title="Copy text"
           onClick={() => void navigator.clipboard?.writeText(m.body_markdown).then(() => toast("Copied message text", "success"))}
-          className="size-6 rounded-[4px] text-fg-3 hover:bg-hover hover:text-fg flex items-center justify-center transition-colors"
+          className="size-6 rounded-chip text-fg-3 hover:bg-hover hover:text-fg flex items-center justify-center transition-colors"
         >
           <Copy className="size-3.5" />
         </button>
@@ -284,7 +284,7 @@ function ReplyBox({
     <form onSubmit={submit} className="p-3 border-t border-line shrink-0">
       <div
         {...draft.dropProps}
-        className={`relative rounded-[6px] border bg-card focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
+        className={`relative rounded-container border bg-card focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >
@@ -313,14 +313,14 @@ function ReplyBox({
             }}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="flex-1 min-h-8 px-1.5 py-1.5 text-[14px] leading-relaxed bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
+            className="flex-1 min-h-8 px-1.5 py-1.5 text-callout leading-relaxed bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
           />
           <button
             type="submit"
             aria-label="Send"
             title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
             disabled={busy || (!reply.trim() && draft.ids.length === 0) || draft.uploading}
-            className="size-8 rounded-[4px] bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center transition-colors shrink-0"
+            className="size-8 rounded-chip bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center transition-colors shrink-0"
           >
             <ArrowUp className="size-4" />
           </button>
@@ -518,7 +518,7 @@ function ChannelTasksDetail({
               onKeyDown={(e) => e.key === "Escape" && setCreating(false)}
               placeholder={`New task in #${conv?.slug ?? "channel"}…`}
               aria-label="New channel task title"
-              className="flex-1 h-8 px-2.5 rounded-[6px] border border-accent bg-card text-[13.5px] outline-none shadow-[var(--ring)] placeholder:text-fg-4"
+              className="flex-1 h-8 px-2.5 rounded-container border border-accent bg-card text-callout outline-none shadow-[var(--ring)] placeholder:text-fg-4"
             />
             <Button type="submit" size="sm" loading={act.busy} disabled={!title.trim()}>
               Add
@@ -543,7 +543,7 @@ function ChannelTasksDetail({
                   type="button"
                   aria-expanded={!isClosed}
                   onClick={() => setCollapsed((prev) => ({ ...prev, [g.status]: !prev[g.status] }))}
-                  className="w-full h-7 px-1.5 rounded-[5px] hover:bg-subtle flex items-center gap-1.5 text-[12.5px] font-semibold text-fg-2 transition-colors"
+                  className="w-full h-7 px-1.5 rounded-control hover:bg-subtle flex items-center gap-1.5 text-footnote font-semibold text-fg-2 transition-colors"
                 >
                   {isClosed ? <ChevronRight className="size-3.5 text-fg-4" /> : <ChevronDown className="size-3.5 text-fg-4" />}
                   <TaskStatusIcon status={g.status} size={13} />
@@ -551,7 +551,7 @@ function ChannelTasksDetail({
                   <span className="tabular font-normal text-fg-4 ml-0.5">{g.tasks.length}</span>
                 </button>
                 {!isClosed && (
-                  <div className="mt-1 rounded-[6px] border border-line bg-card divide-y divide-line overflow-hidden">
+                  <div className="mt-1 rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
                     {g.tasks.map((t) => (
                       <button
                         key={t.id}
@@ -559,8 +559,8 @@ function ChannelTasksDetail({
                         onClick={() => onSelectTarget({ kind: "task", taskID: t.id })}
                         className="w-full px-3 py-2 hover:bg-subtle flex items-center gap-2 text-left transition-colors"
                       >
-                        <span className="font-mono tabular text-[12px] text-fg-4 shrink-0">#{t.number}</span>
-                        <span className="text-[13.5px] font-medium text-fg truncate flex-1">{t.title}</span>
+                        <span className="font-mono tabular text-caption text-fg-4 shrink-0">#{t.number}</span>
+                        <span className="text-callout font-medium text-fg truncate flex-1">{t.title}</span>
                         {t.assignee_member_id && (
                           <MemberAvatar
                             id={t.assignee_member_id}
@@ -634,7 +634,7 @@ function MembersDetail({
         {isPrivate ? <Lock className="size-4 text-fg-3" /> : <Hash className="size-4 text-fg-3" />}
         <span className="font-semibold text-fg truncate">{conv?.slug}</span>
         <span className="text-fg-3">· Members</span>
-        {membersQ.data && <span className="font-mono text-[12px] text-fg-4">{members.length}</span>}
+        {membersQ.data && <span className="font-mono text-caption text-fg-4">{members.length}</span>}
       </PaneHeader>
       {adding && (
         <div className="p-3 border-b border-line animate-fade-in">
@@ -645,11 +645,11 @@ function MembersDetail({
             onChange={(e) => setQ(e.target.value)}
             placeholder="Find people and agents"
             aria-label="Find members to add"
-            className="w-full h-9 px-3 rounded-[6px] border border-line-strong bg-card text-[14px] outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+            className="w-full h-9 px-3 rounded-container border border-line-strong bg-card text-callout outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
           />
           <div className="mt-2 max-h-[240px] overflow-y-auto scroll-thin space-y-0.5">
             {candidates.length === 0 ? (
-              <p className="px-2 py-3 text-[13px] text-fg-3">{q ? "No one matches." : "Everyone in the space is already here."}</p>
+              <p className="px-2 py-3 text-footnote text-fg-3">{q ? "No one matches." : "Everyone in the space is already here."}</p>
             ) : (
               candidates.map((m) => (
                 <button
@@ -662,11 +662,11 @@ function MembersDetail({
                       refresh();
                     })
                   }
-                  className="w-full h-10 px-2 rounded-[6px] flex items-center gap-2.5 hover:bg-hover text-left disabled:opacity-60"
+                  className="w-full h-10 px-2 rounded-container flex items-center gap-2.5 hover:bg-hover text-left disabled:opacity-60"
                 >
                   <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.agent?.runtime_state} />
-                  <span className="flex-1 truncate text-[14px] text-fg">{m.display_name}</span>
-                  <span className="text-[12px] text-fg-4">{m.kind === "agent" ? "Agent" : m.access_level}</span>
+                  <span className="flex-1 truncate text-callout text-fg">{m.display_name}</span>
+                  <span className="text-caption text-fg-4">{m.kind === "agent" ? "Agent" : m.access_level}</span>
                   <Plus className="size-4 text-fg-3" />
                 </button>
               ))
@@ -676,7 +676,7 @@ function MembersDetail({
       )}
       <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-3">
         {!isPrivate && (
-          <p className="px-2 pb-3 text-[13px] text-fg-3 leading-snug">
+          <p className="px-2 pb-3 text-footnote text-fg-3 leading-snug">
             Public channel: people in the space can browse and join. Add agents explicitly to include them here.
           </p>
         )}
@@ -684,7 +684,7 @@ function MembersDetail({
           <div className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="h-10 px-2 flex items-center gap-2.5">
-                <span className="skeleton size-6 rounded-[5px]" />
+                <span className="skeleton size-6 rounded-control" />
                 <span className="skeleton h-3.5 w-28" />
               </div>
             ))}
@@ -703,17 +703,17 @@ function MembersDetail({
               const self = m.id === me.id;
               const canRemove = canManage || self;
               return (
-                <div key={m.id} className="group h-10 px-2 rounded-[6px] flex items-center gap-2.5 hover:bg-subtle">
+                <div key={m.id} className="group h-10 px-2 rounded-container flex items-center gap-2.5 hover:bg-subtle">
                   <button
                     className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                     onClick={() => onSelectTarget(memberDetailTarget(full))}
                   >
                     <MemberAvatar id={full.id} name={full.display_name} kind={full.kind} size="sm" state={full.agent?.runtime_state} />
-                    <span className="truncate text-[14px] text-fg">{full.display_name}</span>
+                    <span className="truncate text-callout text-fg">{full.display_name}</span>
                     {self && <Badge>You</Badge>}
                   </button>
                   <div className="relative shrink-0 h-7 flex items-center justify-end min-w-[60px]">
-                    <span className={`text-[12px] text-fg-4 ${canRemove ? "group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity" : ""}`}>
+                    <span className={`text-caption text-fg-4 ${canRemove ? "group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity" : ""}`}>
                       {full.kind === "agent" ? "Agent" : full.access_level}
                     </span>
                     {canRemove && (
@@ -726,7 +726,7 @@ function MembersDetail({
                             if (self && isPrivate) onClose();
                           })
                         }
-                        className="absolute right-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto h-7 px-2 rounded-[5px] text-[12.5px] text-fg-3 hover:text-danger hover:bg-danger-soft inline-flex items-center transition-opacity"
+                        className="absolute right-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto h-7 px-2 rounded-control text-footnote text-fg-3 hover:text-danger hover:bg-danger-soft inline-flex items-center transition-opacity"
                       >
                         {self ? "Leave" : "Remove"}
                       </button>
@@ -898,11 +898,11 @@ function TaskDetail({
             aria-expanded={false}
             aria-label="Expand task details"
             onClick={() => setDetailsCollapsed(false)}
-            className="w-full text-left group flex items-start justify-between gap-2.5 rounded-[6px] -mx-1.5 px-1.5 py-1 hover:bg-subtle transition-colors"
+            className="w-full text-left group flex items-start justify-between gap-2.5 rounded-container -mx-1.5 px-1.5 py-1 hover:bg-subtle transition-colors"
           >
             <div className="min-w-0 flex-1">
-              <div className="text-[14.5px] font-semibold text-fg truncate leading-snug">{task.title}</div>
-              <div className="mt-1 flex items-center gap-2 text-[12.5px] text-fg-3 min-w-0 flex-wrap">
+              <div className="text-subhead font-semibold text-fg truncate leading-snug">{task.title}</div>
+              <div className="mt-1 flex items-center gap-2 text-footnote text-fg-3 min-w-0 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-fg-2 font-medium shrink-0">
                   <TaskStatusIcon status={task.status} size={13} />
                   {taskStatusLabel(task.status)}
@@ -926,7 +926,7 @@ function TaskDetail({
                 <span className="tabular text-fg-4 shrink-0">rev {task.revision}</span>
               </div>
             </div>
-            <span className="h-6 px-1.5 rounded-[5px] text-[12.5px] text-fg-3 group-hover:text-fg inline-flex items-center gap-1 shrink-0 mt-0.5">
+            <span className="h-6 px-1.5 rounded-control text-footnote text-fg-3 group-hover:text-fg inline-flex items-center gap-1 shrink-0 mt-0.5">
               <ChevronDown className="size-3.5" />
               <span>Details</span>
             </span>
@@ -943,7 +943,7 @@ function TaskDetail({
                 onChange={(e) => setEditTitle(e.target.value)}
                 aria-label="Task title"
                 placeholder="Task title"
-                className="w-full h-9 px-3 rounded-[6px] border border-line-strong bg-card text-[15px] font-semibold text-fg outline-none focus:border-accent focus:shadow-[var(--ring)]"
+                className="w-full h-9 px-3 rounded-container border border-line-strong bg-card text-subhead font-semibold text-fg outline-none focus:border-accent focus:shadow-[var(--ring)]"
               />
               <textarea
                 rows={3}
@@ -952,7 +952,7 @@ function TaskDetail({
                 onChange={(e) => setEditDesc(e.target.value)}
                 aria-label="Task description"
                 placeholder="Add details…"
-                className="w-full px-3 py-2 rounded-[6px] border border-line-strong bg-card text-[14px] text-fg leading-relaxed outline-none resize-none focus:border-accent focus:shadow-[var(--ring)]"
+                className="w-full px-3 py-2 rounded-container border border-line-strong bg-card text-callout text-fg leading-relaxed outline-none resize-none focus:border-accent focus:shadow-[var(--ring)]"
               />
               <div className="flex justify-end gap-2">
                 <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
@@ -966,21 +966,21 @@ function TaskDetail({
           ) : (
             <>
               <div className="flex items-start justify-between gap-2">
-                <h2 className="font-display text-[19px] font-semibold text-fg leading-snug min-w-0 flex-1">{task.title}</h2>
+                <h2 className="font-display text-title font-semibold text-fg leading-snug min-w-0 flex-1">{task.title}</h2>
                 <button
                   type="button"
                   aria-expanded={true}
                   aria-label="Collapse task details"
                   title="Collapse task details"
                   onClick={() => setDetailsCollapsed(true)}
-                  className="h-7 px-2 -mr-1.5 rounded-[5px] text-[12.5px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
+                  className="h-7 px-2 -mr-1.5 rounded-control text-footnote text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
                 >
                   <ChevronUp className="size-3.5" />
                   <span>Hide</span>
                 </button>
               </div>
               {task.description && (
-                <p className="text-[14px] text-fg-2 leading-relaxed whitespace-pre-wrap max-h-[168px] overflow-y-auto scroll-thin pr-1">
+                <p className="text-callout text-fg-2 leading-relaxed whitespace-pre-wrap max-h-[168px] overflow-y-auto scroll-thin pr-1">
                   {task.description}
                 </p>
               )}
@@ -1069,13 +1069,13 @@ function TaskDetail({
               </div>
             </KV>
             <KV label="Revision">
-              <span className="tabular text-[13px] text-fg-3">rev {task.revision}</span>
+              <span className="tabular text-footnote text-fg-3">rev {task.revision}</span>
             </KV>
           </div>
         </section>
       )}
 
-      <div className="h-9 px-5 flex items-center justify-between text-[13px] text-fg-3 border-b border-line shrink-0 bg-bg/50">
+      <div className="h-9 px-5 flex items-center justify-between text-footnote text-fg-3 border-b border-line shrink-0 bg-bg/50">
         <span className="font-semibold text-fg-2 flex items-center gap-2">
           <MessageSquare className="size-4" /> Discussion
         </span>
@@ -1094,7 +1094,7 @@ function TaskDetail({
               onRetry={() => void msgsQ.refetch()}
             />
           ) : !task.conversation_id || (msgsQ.data?.messages.length ?? 0) === 0 ? (
-            <div className="py-12 text-center text-[14px] text-fg-3">No discussion yet. Replying starts the thread for #{task.number}.</div>
+            <div className="py-12 text-center text-callout text-fg-3">No discussion yet. Replying starts the thread for #{task.number}.</div>
           ) : (
             msgsQ.data!.messages.map((m) => (
               <CompactMessage
@@ -1237,7 +1237,7 @@ function ThreadDetail({
               <div
                 key={m.id}
                 data-thread-msg-id={m.id}
-                className={`rounded-[6px] transition-colors duration-200 ${
+                className={`rounded-container transition-colors duration-200 ${
                   highlightedMsgID === m.id
                     ? "bg-accent-soft/70 -mx-2 px-2 py-1"
                     : i === 0
@@ -1261,7 +1261,7 @@ function ThreadDetail({
                   onSelectAgent={(memberID) => onSelectTarget({ kind: "agent", memberID })}
                 />
                 {i === 0 && (msgsQ.data?.messages.length ?? 0) > 1 && (
-                  <div className="mt-3 pt-2 border-t border-line flex items-center gap-2 text-[12px] font-semibold text-fg-3">
+                  <div className="mt-3 pt-2 border-t border-line flex items-center gap-2 text-caption font-semibold text-fg-3">
                     <span className="tabular">{(msgsQ.data?.messages.length ?? 1) - 1} replies</span>
                   </div>
                 )}
@@ -1333,12 +1333,12 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
       {templates.length > 0 && (
         <div className="space-y-1.5 pb-3 border-b border-line">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-fg-3">Apply template</span>
+            <span className="text-footnote font-medium text-fg-3">Apply template</span>
             {activeTemplate && (
               <button
                 type="button"
                 onClick={resetDraft}
-                className="text-[12px] text-fg-3 hover:text-fg transition-colors"
+                className="text-caption text-fg-3 hover:text-fg transition-colors"
               >
                 Reset
               </button>
@@ -1354,19 +1354,19 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
                   aria-pressed={active}
                   onClick={() => applyTemplate(tpl)}
                   title={tpl.role_text || templateDriverSummary(tpl)}
-                  className={`h-7 px-2.5 rounded-[5px] border text-[12.5px] inline-flex items-center gap-1.5 transition-colors ${
+                  className={`h-7 px-2.5 rounded-control border text-footnote inline-flex items-center gap-1.5 transition-colors ${
                     active
                       ? "border-accent text-accent-text bg-accent-soft"
                       : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
                   }`}
                 >
                   <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
-                  <span className="font-mono text-[11px] opacity-65">{templateDriverSummary(tpl)}</span>
+                  <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
                 </button>
               );
             })}
           </div>
-          <p className="text-[12px] text-fg-3 leading-snug">
+          <p className="text-caption text-fg-3 leading-snug">
             {activeTemplate
               ? `Applied “${activeTemplate.name}”. Blank fields and API keys stay untouched — review before saving.`
               : "Fills driver fields defined by a template; blank fields and API keys are kept."}
@@ -1396,7 +1396,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section className="px-5 py-4">
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h3 className="text-[11.5px] font-semibold text-fg-3 uppercase tracking-[0.06em]">{title}</h3>
+        <h3 className="text-caption font-semibold text-fg-3 uppercase tracking-[0.06em]">{title}</h3>
         {action}
       </div>
       {children}
@@ -1575,7 +1575,7 @@ function AgentDetail({
         <button
           type="button"
           onClick={() => setTab("overview")}
-          className={`relative px-2.5 text-[13px] inline-flex items-center transition-colors ${
+          className={`relative px-2.5 text-footnote inline-flex items-center transition-colors ${
             tab === "overview" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -1585,7 +1585,7 @@ function AgentDetail({
         <button
           type="button"
           onClick={() => setTab("workspace")}
-          className={`relative px-2.5 text-[13px] inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
             tab === "workspace" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -1596,7 +1596,7 @@ function AgentDetail({
         <button
           type="button"
           onClick={() => setTab("memory")}
-          className={`relative px-2.5 text-[13px] inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
             tab === "memory" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -1616,7 +1616,7 @@ function AgentDetail({
             placeholder="Template name…"
             aria-label="Template name"
             maxLength={48}
-            className="flex-1 h-8 px-2.5 rounded-[6px] border border-accent bg-card text-[13.5px] text-fg outline-none shadow-[var(--ring)] placeholder:text-fg-4"
+            className="flex-1 h-8 px-2.5 rounded-container border border-accent bg-card text-callout text-fg outline-none shadow-[var(--ring)] placeholder:text-fg-4"
           />
           <Button type="button" size="sm" variant="ghost" onClick={() => setSavingTemplate(false)}>
             Cancel
@@ -1643,12 +1643,12 @@ function AgentDetail({
           <MemberAvatar id={member.id} name={member.display_name} kind="agent" size="xl" state={st} ring="var(--panel)" />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 min-w-0">
-              <div className="font-display text-[18px] font-bold text-fg truncate">{member.display_name}</div>
+              <div className="font-display text-headline font-bold text-fg truncate">{member.display_name}</div>
               <button
                 type="button"
                 title={`Copy @${member.display_name}`}
                 onClick={() => void navigator.clipboard?.writeText(`@${member.display_name}`).then(() => toast(`Copied @${member.display_name}`, "success"))}
-                className="font-mono text-[12px] text-fg-4 hover:text-fg-2 transition-colors truncate"
+                className="font-mono text-caption text-fg-4 hover:text-fg-2 transition-colors truncate"
               >
                 @{member.display_name}
               </button>
@@ -1665,23 +1665,23 @@ function AgentDetail({
 
         {st === "working" && (
           <div className="px-5 py-3 bg-busy-soft/55 border-l-[3px] border-l-busy flex items-center gap-3 animate-fade-in">
-            <span className="size-8 rounded-[5px] bg-busy-soft text-busy flex items-center justify-center shrink-0">
+            <span className="size-8 rounded-control bg-busy-soft text-busy flex items-center justify-center shrink-0">
               <RefreshCw className="size-4 animate-spin [animation-duration:2.4s]" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[12px] text-fg-3">Working in</div>
+              <div className="text-caption text-fg-3">Working in</div>
               {focus?.convID || focus?.taskID ? (
                 <button
                   onClick={() => (focus.taskID ? onSelectTarget({ kind: "task", taskID: focus.taskID }) : onOpenConversation?.(focus.convID!))}
-                  className="text-[13.5px] font-semibold text-fg hover:underline underline-offset-2 truncate block max-w-full"
+                  className="text-callout font-semibold text-fg hover:underline underline-offset-2 truncate block max-w-full"
                 >
                   {focus.label}
                 </button>
               ) : (
-                <div className="text-[13.5px] font-semibold text-fg">{focus?.label ?? "Unknown conversation"}</div>
+                <div className="text-callout font-semibold text-fg">{focus?.label ?? "Unknown conversation"}</div>
               )}
               {activityLabel(ag.activity) && (
-                <div className={`mt-0.5 text-[12px] font-mono truncate ${ag.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}>
+                <div className={`mt-0.5 text-caption font-mono truncate ${ag.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}>
                   {activityLabel(ag.activity)}
                 </div>
               )}
@@ -1703,7 +1703,7 @@ function AgentDetail({
         {st === "error" && (
           <div className="px-5 py-3 bg-danger-soft/80 border-l-[3px] border-l-danger flex items-start gap-3 animate-fade-in">
             <AlertTriangle className="size-4 text-danger shrink-0 mt-0.5" />
-            <div className="min-w-0 text-[13px]">
+            <div className="min-w-0 text-footnote">
               <div className="font-semibold text-danger font-mono">{ag.last_error_code || "error"}</div>
               {ag.last_error_detail && <div className="mt-1 text-fg-2 break-words leading-relaxed">{ag.last_error_detail}</div>}
               <div className="mt-1.5 text-fg-3">Fix the driver below or restart the agent.</div>
@@ -1737,8 +1737,8 @@ function AgentDetail({
                 </Button>
               </div>
               {confirmAction === "reset_memory" ? (
-                <div className="rounded-[5px] border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-[12.5px] text-fg leading-relaxed">
+                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
                     Reset runtime session and wipe <code className="font-mono">MEMORY.md</code> &amp; <code className="font-mono">notes/</code>? Workspace files stay intact.
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1751,8 +1751,8 @@ function AgentDetail({
                   </div>
                 </div>
               ) : confirmAction === "retire" ? (
-                <div className="rounded-[5px] border border-danger/40 bg-danger-soft/35 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-[12.5px] text-fg leading-relaxed">
+                <div className="rounded-control border border-danger/40 bg-danger-soft/35 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
                     Retire <span className="font-semibold">@{member.display_name}</span>? Its sidecar will stop, it will leave all channels, and the name becomes reusable.
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1796,51 +1796,51 @@ function AgentDetail({
               {ag.driver_kind === "acp" ? (
                 <>
                   <KV label="Provider">
-                    <span className="font-mono text-[13px]">{cfg?.provider || "—"}</span>
+                    <span className="font-mono text-footnote">{cfg?.provider || "—"}</span>
                   </KV>
                   {cfg?.command && cfg.command.length > 0 && (
                     <KV label="Command">
-                      <span className="font-mono text-[13px] break-all">{cfg.command.join(" ")}</span>
+                      <span className="font-mono text-footnote break-all">{cfg.command.join(" ")}</span>
                     </KV>
                   )}
                   {cfg?.context_window && (
                     <KV label="Context window">
-                      <span className="font-mono text-[13px]">{cfg.context_window.toLocaleString()} tokens</span>
+                      <span className="font-mono text-footnote">{cfg.context_window.toLocaleString()} tokens</span>
                     </KV>
                   )}
                   {cfg?.pi_provider && (
                     <KV label="pi provider">
-                      <span className="font-mono text-[13px]">{cfg.pi_provider}</span>
+                      <span className="font-mono text-footnote">{cfg.pi_provider}</span>
                     </KV>
                   )}
                   {cfg?.pi_model && (
                     <KV label="pi model">
-                      <span className="font-mono text-[13px]">{cfg.pi_model}</span>
+                      <span className="font-mono text-footnote">{cfg.pi_model}</span>
                     </KV>
                   )}
                   {cfg?.pi_packages && cfg.pi_packages.length > 0 && (
                     <KV label="pi packages">
-                      <span className="font-mono text-[13px] break-all">{cfg.pi_packages.join(", ")}</span>
+                      <span className="font-mono text-footnote break-all">{cfg.pi_packages.join(", ")}</span>
                     </KV>
                   )}
                   {cfg?.agy_model && (
                     <KV label="agy model">
-                      <span className="font-mono text-[13px]">{cfg.agy_model}</span>
+                      <span className="font-mono text-footnote">{cfg.agy_model}</span>
                     </KV>
                   )}
                   {cfg?.agy_effort && (
                     <KV label="agy effort">
-                      <span className="font-mono text-[13px]">{cfg.agy_effort}</span>
+                      <span className="font-mono text-footnote">{cfg.agy_effort}</span>
                     </KV>
                   )}
                 </>
               ) : (
                 <>
                   <KV label="Base URL">
-                    <span className="font-mono text-[13px] truncate">{cfg?.base_url || "—"}</span>
+                    <span className="font-mono text-footnote truncate">{cfg?.base_url || "—"}</span>
                   </KV>
                   <KV label="Model">
-                    <span className="font-mono text-[13px]">{cfg?.model || "—"}</span>
+                    <span className="font-mono text-footnote">{cfg?.model || "—"}</span>
                   </KV>
                   <KV label="API key">{cfg?.api_key_set ? <Badge tone="work">Saved</Badge> : <span className="text-fg-3">Not set</span>}</KV>
                 </>
@@ -1887,7 +1887,7 @@ function AgentDetail({
               }}
             >
               <div>
-                <label className="block text-[12px] text-fg-3 mb-1" htmlFor="agent-profile-name">
+                <label className="block text-caption text-fg-3 mb-1" htmlFor="agent-profile-name">
                   Display name
                 </label>
                 <input
@@ -1896,11 +1896,11 @@ function AgentDetail({
                   onChange={(e) => setNameDraft(nameInput(e.target.value))}
                   maxLength={32}
                   required
-                  className="w-full h-8 px-2.5 rounded-[5px] border border-line-strong bg-card font-mono text-[13px] text-fg outline-none focus:border-accent"
+                  className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-[12px] text-fg-3 mb-1" htmlFor="agent-profile-role">
+                <label className="block text-caption text-fg-3 mb-1" htmlFor="agent-profile-role">
                   Role instructions
                 </label>
                 <textarea
@@ -1910,7 +1910,7 @@ function AgentDetail({
                   spellCheck={spellCheck}
                   onChange={(e) => setRoleDraft(e.target.value)}
                   placeholder="What this agent owns and how it works…"
-                  className="w-full px-2.5 py-2 rounded-[5px] border border-line-strong bg-card text-[13px] text-fg outline-none focus:border-accent resize-y"
+                  className="w-full px-2.5 py-2 rounded-control border border-line-strong bg-card text-footnote text-fg outline-none focus:border-accent resize-y"
                 />
               </div>
               <div className="flex justify-end gap-1.5">
@@ -1923,23 +1923,23 @@ function AgentDetail({
               </div>
             </form>
           ) : ag.role_text ? (
-            <p className="rounded-[5px] border border-line bg-subtle/45 px-3 py-2.5 text-[13.5px] text-fg-2 whitespace-pre-wrap leading-relaxed">
+            <p className="rounded-control border border-line bg-subtle/45 px-3 py-2.5 text-callout text-fg-2 whitespace-pre-wrap leading-relaxed">
               {ag.role_text}
             </p>
           ) : (
-            <p className="text-[13px] text-fg-4 italic">No role defined.</p>
+            <p className="text-footnote text-fg-4 italic">No role defined.</p>
           )}
         </Section>
 
         <Section title="Permissions">
-          <div className="rounded-[5px] border border-line bg-card divide-y divide-line overflow-hidden">
+          <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden">
             {PERMISSIONS.map((p) => {
               const on = perms.has(p.code);
               return (
                 <label key={p.code} className={`px-3 py-2.5 flex items-center gap-3 ${canGovern ? "cursor-pointer hover:bg-subtle/60" : ""}`}>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] font-medium text-fg">{p.label}</span>
-                    <span className="block text-[12px] text-fg-3 mt-0.5">{p.hint}</span>
+                    <span className="block text-callout font-medium text-fg">{p.label}</span>
+                    <span className="block text-caption text-fg-3 mt-0.5">{p.hint}</span>
                   </span>
                   <input
                     type="checkbox"
@@ -2027,7 +2027,7 @@ function HumanDetail({
         <div className="px-5 py-5 flex items-center gap-3.5">
           <MemberAvatar id={member.id} name={member.display_name} kind="human" size="xl" />
           <div className="min-w-0 flex-1">
-            <div className="font-display text-[18px] font-bold text-fg truncate">{member.display_name}</div>
+            <div className="font-display text-headline font-bold text-fg truncate">{member.display_name}</div>
             <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
               <Badge className="capitalize">{member.access_level}</Badge>
               {isSelf && <Badge tone="accent">You</Badge>}
@@ -2038,7 +2038,7 @@ function HumanDetail({
         <Section title="Profile">
           <div className="grid grid-cols-[96px_1fr] gap-x-3">
             <KV label="Handle">
-              <span className="font-mono text-[13px]">@{member.display_name}</span>
+              <span className="font-mono text-footnote">@{member.display_name}</span>
             </KV>
             <KV label="Access">
               <span className="capitalize">{member.access_level}</span>
@@ -2055,7 +2055,7 @@ function HumanDetail({
           <Section title="Computers">
             <div className="space-y-1.5">
               {computers.map((c) => (
-                <div key={c.id} className="h-9 px-2.5 rounded-[6px] bg-subtle/60 flex items-center gap-2 text-[13.5px]">
+                <div key={c.id} className="h-9 px-2.5 rounded-container bg-subtle/60 flex items-center gap-2 text-callout">
                   <Monitor className="size-4 text-fg-3 shrink-0" />
                   <span className="truncate flex-1 text-fg">{c.name}</span>
                   <span className={`size-1.5 rounded-full shrink-0 ${c.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
@@ -2067,7 +2067,7 @@ function HumanDetail({
 
         {openTasks.length > 0 && (
           <Section title="Assigned tasks">
-            <div className="rounded-[6px] border border-line bg-card divide-y divide-line overflow-hidden">
+            <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
               {openTasks.map((tk) => (
                 <button
                   key={tk.id}
@@ -2075,8 +2075,8 @@ function HumanDetail({
                   className="w-full h-10 px-3 hover:bg-subtle flex items-center gap-2.5 text-left transition-colors"
                 >
                   <TaskStatusIcon status={tk.status} />
-                  <span className="font-mono text-[12.5px] text-fg-3 shrink-0">#{tk.number}</span>
-                  <span className="text-[13.5px] font-medium text-fg truncate flex-1">{tk.title}</span>
+                  <span className="font-mono text-footnote text-fg-3 shrink-0">#{tk.number}</span>
+                  <span className="text-callout font-medium text-fg truncate flex-1">{tk.title}</span>
                 </button>
               ))}
             </div>

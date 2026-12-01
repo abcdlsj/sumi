@@ -225,17 +225,17 @@ function KindCard({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex-1 text-left p-3 rounded-[5px] border transition-colors duration-100 ${
+      className={`flex-1 text-left p-3 rounded-control border transition-colors duration-100 ${
         active ? "border-accent bg-accent-soft/55" : "border-line-strong bg-card hover:bg-subtle/60"
       }`}
     >
       <div className="flex items-center gap-2">
-        <span className={`size-6 rounded-[4px] flex items-center justify-center [&>svg]:size-3.5 ${active ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"}`}>
+        <span className={`size-6 rounded-chip flex items-center justify-center [&>svg]:size-3.5 ${active ? "bg-accent text-accent-fg" : "bg-subtle text-fg-2"}`}>
           {icon}
         </span>
-        <span className="text-[13.5px] font-semibold text-fg">{title}</span>
+        <span className="text-callout font-semibold text-fg">{title}</span>
       </div>
-      <p className="mt-1.5 text-[12px] text-fg-3 leading-snug">{body}</p>
+      <p className="mt-1.5 text-caption text-fg-3 leading-snug">{body}</p>
     </button>
   );
 }
@@ -295,7 +295,7 @@ export function DriverFields({
 
       {draft.kind === "acp" ? (
         <div className="space-y-3.5 animate-fade-in">
-          <div className="rounded-[5px] border border-line-strong bg-card divide-y divide-line overflow-hidden" role="radiogroup" aria-label="ACP provider">
+          <div className="rounded-control border border-line-strong bg-card divide-y divide-line overflow-hidden" role="radiogroup" aria-label="ACP provider">
             {PROVIDERS.map((p) => {
               const ok = hasCustomCommand || !available || available.includes(p.id);
               const active = draft.provider === p.id;
@@ -315,8 +315,8 @@ export function DriverFields({
                     {active && <span className="size-2 rounded-full bg-accent" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] font-semibold text-fg">{p.name}</span>
-                    <span className="block text-[12px] text-fg-3">{ok ? p.desc : `Not found on ${computer?.name ?? "this computer"}`}</span>
+                    <span className="block text-callout font-semibold text-fg">{p.name}</span>
+                    <span className="block text-caption text-fg-3">{ok ? p.desc : `Not found on ${computer?.name ?? "this computer"}`}</span>
                   </span>
                 </button>
               );
@@ -327,7 +327,7 @@ export function DriverFields({
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
               aria-expanded={showAdvanced}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-fg-3 hover:text-fg transition-colors"
+              className="inline-flex items-center gap-1.5 text-footnote font-medium text-fg-3 hover:text-fg transition-colors"
             >
               <ChevronRight className={`size-3.5 transition-transform duration-150 ${showAdvanced ? "rotate-90" : ""}`} />
               <span>Advanced</span>
@@ -335,7 +335,7 @@ export function DriverFields({
             </button>
           </div>
           {showAdvanced && (
-            <div className="space-y-3.5 rounded-[6px] border border-line bg-subtle/40 p-3.5 animate-fade-in">
+            <div className="space-y-3.5 rounded-container border border-line bg-subtle/40 p-3.5 animate-fade-in">
               <Field
                 label="Custom command"
                 optional
@@ -387,7 +387,7 @@ export function DriverFields({
               />
               {draft.provider === "agy" && (
                 <div className="space-y-3 pt-2 border-t border-line">
-                  <p className="text-[12.5px] text-fg-3 leading-snug">
+                  <p className="text-footnote text-fg-3 leading-snug">
                     Optional Antigravity ACP overrides. Leave empty to follow the host agy default.
                   </p>
                   <Field
@@ -412,7 +412,7 @@ export function DriverFields({
               )}
               {draft.provider === "pi" && (
                 <div className="space-y-3 pt-2 border-t border-line">
-                  <p className="text-[12.5px] text-fg-3 leading-snug">
+                  <p className="text-footnote text-fg-3 leading-snug">
                     Optional pi isolation overrides. Leave empty to follow the host pi settings.
                   </p>
                   <Field
@@ -492,14 +492,14 @@ export function DriverFields({
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
                   aria-label={showKey ? "Hide API key" : "Show API key"}
-                  className="size-7 rounded-[6px] text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
+                  className="size-7 rounded-container text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
                 >
                   {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               }
             />
           ) : (
-            <p className="text-[12.5px] text-fg-3">API keys are never stored in templates — enter one when creating an agent.</p>
+            <p className="text-footnote text-fg-3">API keys are never stored in templates — enter one when creating an agent.</p>
           )}
         </div>
       )}
@@ -579,7 +579,7 @@ export function AgentTemplateDialog({
                 key={p.label}
                 type="button"
                 onClick={() => setRole(p.text)}
-                className={`h-7 px-2.5 rounded-[5px] border text-[12.5px] transition-colors ${
+                className={`h-7 px-2.5 rounded-control border text-footnote transition-colors ${
                   role === p.text ? "border-accent text-accent-text bg-accent-soft" : "border-line text-fg-3 hover:border-line-strong hover:text-fg"
                 }`}
               >
@@ -606,7 +606,7 @@ export function AgentTemplateDialog({
           />
         )}
         <div className="space-y-2">
-          <div className="text-[13px] font-medium text-fg-2">Driver</div>
+          <div className="text-footnote font-medium text-fg-2">Driver</div>
           <DriverFields draft={draft} onChange={setDraft} computer={computer} errors={errors} showApiKey={false} />
         </div>
         <div className="flex justify-end gap-2 pt-1">
@@ -830,14 +830,14 @@ export function AgentForm({
           )}
           {templates.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12.5px] font-medium text-fg-3">Templates</div>
+              <div className="text-footnote font-medium text-fg-3">Templates</div>
               <div className="flex flex-wrap gap-1.5">
                 {templates.map((tpl) => {
                   const active = activeTemplateID === tpl.id;
                   return (
                     <div
                       key={tpl.id}
-                      className={`inline-flex items-center h-7 rounded-[5px] border text-[12.5px] transition-colors ${
+                      className={`inline-flex items-center h-7 rounded-control border text-footnote transition-colors ${
                         active
                           ? "border-accent text-accent-text bg-accent-soft"
                           : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
@@ -850,7 +850,7 @@ export function AgentForm({
                         className="h-full pl-2.5 pr-1.5 inline-flex items-center gap-1.5"
                       >
                         <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
-                        <span className="font-mono text-[11px] opacity-65">{templateDriverSummary(tpl)}</span>
+                        <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
                       </button>
                       <button
                         type="button"
@@ -883,7 +883,7 @@ export function AgentForm({
       )}
 
       {apiKeyNotice && (
-        <div className="px-3 py-2 rounded-[6px] border border-line bg-subtle/60 text-[12.5px] text-fg-2 leading-snug animate-fade-in">
+        <div className="px-3 py-2 rounded-container border border-line bg-subtle/60 text-footnote text-fg-2 leading-snug animate-fade-in">
           API key from <span className="font-medium text-fg">{apiKeyNotice}</span> is not copied for security — enter one below if needed.
         </div>
       )}
@@ -914,7 +914,7 @@ export function AgentForm({
               key={p.label}
               type="button"
               onClick={() => setRole(p.text)}
-              className={`h-7 px-2.5 rounded-[5px] border text-[12.5px] transition-colors ${
+              className={`h-7 px-2.5 rounded-control border text-footnote transition-colors ${
                 role === p.text ? "border-accent text-accent-text bg-accent-soft" : "border-line text-fg-3 hover:border-line-strong hover:text-fg"
               }`}
             >
@@ -945,14 +945,14 @@ export function AgentForm({
       )}
 
       <div className="space-y-2">
-        <div className="text-[13px] font-medium text-fg-2">Driver</div>
+        <div className="text-footnote font-medium text-fg-2">Driver</div>
         <DriverFields draft={draft} onChange={setDraft} computer={computer} errors={errors} />
       </div>
 
       <div>
         {savingTemplate ? (
-          <div className="rounded-[6px] border border-line bg-subtle/40 p-3 space-y-2 animate-fade-in">
-            <div className="text-[12.5px] font-medium text-fg-2">Save current role &amp; driver as a template</div>
+          <div className="rounded-container border border-line bg-subtle/40 p-3 space-y-2 animate-fade-in">
+            <div className="text-footnote font-medium text-fg-2">Save current role &amp; driver as a template</div>
             <div className="flex items-center gap-2">
               <input
                 autoFocus
@@ -971,7 +971,7 @@ export function AgentForm({
                 placeholder="e.g. Backend Reviewer"
                 aria-label="Template name"
                 maxLength={48}
-                className="flex-1 h-8 px-2.5 rounded-[6px] border border-line-strong bg-card text-[13.5px] text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+                className="flex-1 h-8 px-2.5 rounded-container border border-line-strong bg-card text-callout text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
               />
               <Button type="button" size="sm" variant="ghost" onClick={() => setSavingTemplate(false)}>
                 Cancel
@@ -981,7 +981,7 @@ export function AgentForm({
               </Button>
             </div>
             {draft.kind === "builtin" && draft.apiKey && (
-              <p className="text-[12px] text-fg-3">API keys are never saved in templates.</p>
+              <p className="text-caption text-fg-3">API keys are never saved in templates.</p>
             )}
           </div>
         ) : (
@@ -990,7 +990,7 @@ export function AgentForm({
               <button
                 type="button"
                 onClick={handleUpdateActiveTemplate}
-                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-accent-text hover:underline underline-offset-2 transition-colors"
+                className="inline-flex items-center gap-1.5 text-footnote font-medium text-accent-text hover:underline underline-offset-2 transition-colors"
               >
                 <Pencil className="size-3.5" />
                 <span>Update “{activeTemplate.name}”</span>
@@ -1002,7 +1002,7 @@ export function AgentForm({
                 setTemplateName(name || "Agent template");
                 setSavingTemplate(true);
               }}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-fg-3 hover:text-fg transition-colors"
+              className="inline-flex items-center gap-1.5 text-footnote font-medium text-fg-3 hover:text-fg transition-colors"
             >
               <Bookmark className="size-3.5" />
               <span>{activeTemplate ? "Save as new template" : "Save as template"}</span>
@@ -1012,7 +1012,7 @@ export function AgentForm({
       </div>
 
       {serverError && (
-        <div className="px-3.5 py-2.5 rounded-[6px] bg-danger-soft text-danger text-[13.5px] animate-fade-in">{serverError}</div>
+        <div className="px-3.5 py-2.5 rounded-container bg-danger-soft text-danger text-callout animate-fade-in">{serverError}</div>
       )}
 
       {footer ? footer(submitBtn) : <div className="flex justify-end">{submitBtn}</div>}

@@ -92,7 +92,7 @@ export function NewChannelDialog({
         <Field label="Name" autoFocus leading={<Hash />} value={slug} onChange={(e) => setSlug(channelSlugInput(e.target.value))} placeholder="sumi_dev" required />
         <Field label="Topic" optional value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What is this channel about?" />
         <div className="space-y-1.5">
-          <div className="text-[13px] font-medium text-fg-2">Visibility</div>
+          <div className="text-footnote font-medium text-fg-2">Visibility</div>
           <Segmented
             full
             value={kind}
@@ -382,18 +382,18 @@ export function JumpDialog({
             }
           }}
           placeholder="Search channels, agents, tasks, or messages…"
-          className="flex-1 h-full text-[15px] bg-transparent outline-none placeholder:text-fg-4 pr-8"
+          className="flex-1 h-full text-subhead bg-transparent outline-none placeholder:text-fg-4 pr-8"
         />
       </div>
       <div className="max-h-[400px] overflow-y-auto scroll-thin p-2">
         {totalCount === 0 && !searching ? (
-          <div className="py-10 text-center text-[14px] text-fg-3">No matches</div>
+          <div className="py-10 text-center text-callout text-fg-3">No matches</div>
         ) : (
           <>
             {filtered.map((it, i) => (
               <div key={it.key}>
                 {(i === 0 || filtered[i - 1].group !== it.group) && (
-                  <div className="px-2.5 pt-2 pb-1 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-fg-4">{it.group}</div>
+                  <div className="px-2.5 pt-2 pb-1 text-caption font-semibold uppercase tracking-[0.04em] text-fg-4">{it.group}</div>
                 )}
                 <button
                   ref={(el) => {
@@ -402,25 +402,25 @@ export function JumpDialog({
                   type="button"
                   onMouseEnter={() => setSel(i)}
                   onClick={() => pick(i)}
-                  className={`w-full h-10 px-2.5 rounded-[6px] flex items-center gap-3 text-[14px] text-left transition-colors ${
+                  className={`w-full h-10 px-2.5 rounded-container flex items-center gap-3 text-callout text-left transition-colors ${
                     i === sel ? "bg-accent-soft text-fg" : "text-fg-2 hover:bg-hover"
                   }`}
                 >
                   <span className="size-5 flex items-center justify-center text-fg-3 shrink-0">{it.icon}</span>
                   <span className="truncate flex-1 min-w-0 flex items-baseline gap-2">
                     <span className="truncate">{it.label}</span>
-                    {it.subtitle && <span className="truncate text-[12px] text-fg-4 font-normal">{it.subtitle}</span>}
+                    {it.subtitle && <span className="truncate text-caption text-fg-4 font-normal">{it.subtitle}</span>}
                   </span>
                   {it.badge}
                   {it.shortcut && (
-                    <kbd className="text-[11px] font-mono px-1.5 py-0.5 rounded-[4px] bg-subtle border border-line text-fg-3 shrink-0">{it.shortcut}</kbd>
+                    <kbd className="text-label font-mono px-1.5 py-0.5 rounded-chip bg-subtle border border-line text-fg-3 shrink-0">{it.shortcut}</kbd>
                   )}
                 </button>
               </div>
             ))}
             {hits.length > 0 && (
               <div>
-                <div className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-fg-4">Messages</div>
+                <div className="px-2.5 pt-2.5 pb-1 text-caption font-semibold uppercase tracking-[0.04em] text-fg-4">Messages</div>
                 {hits.map((h, idx) => {
                   const rowIdx = filtered.length + idx;
                   return (
@@ -432,7 +432,7 @@ export function JumpDialog({
                       type="button"
                       onMouseEnter={() => setSel(rowIdx)}
                       onClick={() => pick(rowIdx)}
-                      className={`w-full px-2.5 py-2 rounded-[6px] flex items-start gap-2.5 text-left transition-colors ${
+                      className={`w-full px-2.5 py-2 rounded-container flex items-start gap-2.5 text-left transition-colors ${
                         rowIdx === sel ? "bg-accent-soft text-fg" : "text-fg-2 hover:bg-hover"
                       }`}
                     >
@@ -440,15 +440,15 @@ export function JumpDialog({
                         <MessageSquare className="size-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-[12px] text-fg-3">
+                        <span className="flex items-center gap-1.5 text-caption text-fg-3">
                           <span className="font-semibold text-fg">{h.author_display_name}</span>
                           <span>in</span>
                           <span className="font-medium text-fg-2 truncate">{h.conversation_title}</span>
-                          <span className="ml-auto tabular text-[11px] text-fg-4 shrink-0" title={formatTimestamp(h.created_at)}>
+                          <span className="ml-auto tabular text-label text-fg-4 shrink-0" title={formatTimestamp(h.created_at)}>
                             {formatShortTime(h.created_at)}
                           </span>
                         </span>
-                        <span className="mt-0.5 block text-[13px] text-fg-2 truncate font-body">
+                        <span className="mt-0.5 block text-footnote text-fg-2 truncate font-body">
                           <HighlightText text={h.snippet} query={q} />
                         </span>
                       </span>
@@ -460,7 +460,7 @@ export function JumpDialog({
           </>
         )}
       </div>
-      <div className="px-4 py-2 border-t border-line bg-subtle/40 flex items-center justify-between text-[11.5px] text-fg-4">
+      <div className="px-4 py-2 border-t border-line bg-subtle/40 flex items-center justify-between text-caption text-fg-4">
         <span>↑↓ Navigate · ↵ Select · Esc Close</span>
         <span>{isMacPlatform() ? "⌘K" : "Ctrl+K"}</span>
       </div>
@@ -499,15 +499,15 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       <div className="px-6 pb-6 pt-3 space-y-5">
         {groups.map((g) => (
           <div key={g.title}>
-            <div className="mb-2 flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-fg-4">
+            <div className="mb-2 flex items-center gap-1.5 text-caption font-semibold uppercase tracking-[0.05em] text-fg-4">
               <Keyboard className="size-3.5" />
               {g.title}
             </div>
-            <div className="rounded-[7px] border border-line bg-card divide-y divide-line overflow-hidden">
+            <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
               {g.rows.map((r) => (
-                <div key={r.label} className="px-3.5 h-10 flex items-center justify-between gap-3 text-[13.5px]">
+                <div key={r.label} className="px-3.5 h-10 flex items-center justify-between gap-3 text-callout">
                   <span className="text-fg-2">{r.label}</span>
-                  <kbd className="font-mono text-[11.5px] px-2 py-0.5 rounded-[4px] bg-subtle border border-line text-fg shrink-0">
+                  <kbd className="font-mono text-caption px-2 py-0.5 rounded-chip bg-subtle border border-line text-fg shrink-0">
                     {r.keys}
                   </kbd>
                 </div>

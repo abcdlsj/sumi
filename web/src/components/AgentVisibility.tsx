@@ -72,9 +72,9 @@ export function WorkingAgentsPopover({
       role="dialog"
       aria-label="Working now"
       style={style}
-      className="z-50 bg-card border border-line-strong rounded-[6px] shadow-lg overflow-hidden animate-pop-in"
+      className="z-50 bg-card border border-line-strong rounded-container shadow-lg overflow-hidden animate-pop-in"
     >
-      <div className="h-9 px-3 border-b border-line flex items-center justify-between text-[12px] font-semibold text-fg-2">
+      <div className="h-9 px-3 border-b border-line flex items-center justify-between text-caption font-semibold text-fg-2">
         <span>Working now</span>
         <span className="tabular font-mono text-fg-4">{agents.length}</span>
       </div>
@@ -83,7 +83,7 @@ export function WorkingAgentsPopover({
           const focus = agentFocus(boot, a);
           const act = activityLabel(a.agent?.activity);
           return (
-            <div key={a.id} className="rounded-[6px] hover:bg-subtle p-2 flex items-start gap-2.5 transition-colors">
+            <div key={a.id} className="rounded-container hover:bg-subtle p-2 flex items-start gap-2.5 transition-colors">
               <button
                 type="button"
                 onClick={() => {
@@ -105,7 +105,7 @@ export function WorkingAgentsPopover({
                       else if (focus?.convID && onOpenConversation) onOpenConversation(focus.convID);
                       else onOpenDetail({ kind: "agent", memberID: a.id });
                     }}
-                    className="text-[13.5px] font-semibold text-fg hover:underline underline-offset-2 truncate text-left"
+                    className="text-callout font-semibold text-fg hover:underline underline-offset-2 truncate text-left"
                   >
                     {a.display_name}
                   </button>
@@ -116,7 +116,7 @@ export function WorkingAgentsPopover({
                         onClick={() => onStopAgent(a.id)}
                         title={`Stop ${a.display_name}`}
                         aria-label={`Stop ${a.display_name}`}
-                        className="size-6 rounded-[4px] text-fg-4 hover:text-danger hover:bg-hover flex items-center justify-center shrink-0"
+                        className="size-6 rounded-chip text-fg-4 hover:text-danger hover:bg-hover flex items-center justify-center shrink-0"
                       >
                         <Square className="size-2.5 fill-current" />
                       </button>
@@ -129,17 +129,17 @@ export function WorkingAgentsPopover({
                       }}
                       title={`Inspect ${a.display_name}`}
                       aria-label={`Inspect ${a.display_name}`}
-                      className="size-6 rounded-[4px] text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
+                      className="size-6 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
                     >
                       <PanelRight className="size-3.5" />
                     </button>
                   </div>
                 </div>
                 {focus && (
-                  <div className="text-[12px] text-fg-3 truncate">in {focus.label}</div>
+                  <div className="text-caption text-fg-3 truncate">in {focus.label}</div>
                 )}
                 {act && (
-                  <div className={`mt-0.5 font-mono text-[11.5px] truncate ${a.agent?.activity?.stalled_seconds ? "text-warm" : "text-busy"}`}>
+                  <div className={`mt-0.5 font-mono text-caption truncate ${a.agent?.activity?.stalled_seconds ? "text-warm" : "text-busy"}`}>
                     {act}
                   </div>
                 )}
@@ -205,7 +205,7 @@ export function AgentReadReceipts({
       data-testid="agent-read-receipts"
       title={`Read by ${label}`}
       aria-label={`Read by ${label}`}
-      className="mt-0.5 flex items-center justify-end gap-1 text-[11px] leading-4 text-fg-4 select-none"
+      className="mt-0.5 flex items-center justify-end gap-1 text-label leading-4 text-fg-4 select-none"
     >
       <CheckCheck className="size-3 shrink-0 opacity-75" aria-hidden />
       <span className="inline-flex items-center flex-wrap justify-end gap-x-1">
@@ -303,12 +303,12 @@ export function MemberHoverCard({
             onMouseEnter={scheduleOpen}
             onMouseLeave={scheduleClose}
             style={style}
-            className="z-50 p-3 rounded-[6px] bg-card border border-line-strong shadow-lg animate-pop-in"
+            className="z-50 p-3 rounded-container bg-card border border-line-strong shadow-lg animate-pop-in"
           >
             <div className="flex items-start gap-2.5">
               <MemberAvatar id={member.id} name={member.display_name} kind={member.kind} size="md" state={st} ring="var(--card)" />
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold text-fg truncate">{member.display_name}</div>
+                <div className="text-callout font-semibold text-fg truncate">{member.display_name}</div>
                 <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
                   {member.kind === "agent" ? (
                     <Badge tone={st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral"}>
@@ -322,12 +322,12 @@ export function MemberHoverCard({
               </div>
             </div>
             {ag?.role_text && (
-              <p className="mt-2 text-[12.5px] text-fg-2 line-clamp-2 leading-snug font-body">{ag.role_text}</p>
+              <p className="mt-2 text-footnote text-fg-2 line-clamp-2 leading-snug font-body">{ag.role_text}</p>
             )}
             {st === "working" && (focus || act) && (
-              <div className="mt-2 px-2 py-1.5 rounded-[5px] bg-busy-soft/60 text-[12px]">
+              <div className="mt-2 px-2 py-1.5 rounded-control bg-busy-soft/60 text-caption">
                 {focus && <div className="text-fg-2 truncate">Working in <span className="font-medium text-fg">{focus.label}</span></div>}
-                {act && <div className="font-mono text-[11px] text-busy truncate">{act}</div>}
+                {act && <div className="font-mono text-label text-busy truncate">{act}</div>}
               </div>
             )}
             {(onInspect || (onMessage && !isSelf)) && (
@@ -339,7 +339,7 @@ export function MemberHoverCard({
                       setOpen(false);
                       onInspect(member);
                     }}
-                    className="h-7 px-2.5 rounded-[5px] bg-subtle hover:bg-hover text-[12px] font-medium text-fg-2 hover:text-fg inline-flex items-center gap-1.5 transition-colors"
+                    className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-caption font-medium text-fg-2 hover:text-fg inline-flex items-center gap-1.5 transition-colors"
                   >
                     <PanelRight className="size-3.5" />
                     Inspect
@@ -352,7 +352,7 @@ export function MemberHoverCard({
                       setOpen(false);
                       onMessage(member.id);
                     }}
-                    className="h-7 px-2.5 rounded-[5px] bg-subtle hover:bg-hover text-[12px] font-medium text-fg-2 hover:text-fg inline-flex items-center gap-1.5 transition-colors"
+                    className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-caption font-medium text-fg-2 hover:text-fg inline-flex items-center gap-1.5 transition-colors"
                   >
                     <MessageSquare className="size-3.5" />
                     Message
@@ -418,9 +418,9 @@ export function ThreadOutlineRail({
         <div
           role="navigation"
           aria-label="Thread outline"
-          className="mr-1.5 w-[240px] max-h-[280px] overflow-y-auto scroll-thin rounded-[6px] bg-card border border-line-strong shadow-lg p-1.5 animate-pop-in"
+          className="mr-1.5 w-[240px] max-h-[280px] overflow-y-auto scroll-thin rounded-container bg-card border border-line-strong shadow-lg p-1.5 animate-pop-in"
         >
-          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-fg-4">
+          <div className="px-2 py-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">
             Thread outline ({items.length})
           </div>
           {items.map((m) => {
@@ -433,13 +433,13 @@ export function ThreadOutlineRail({
                   setOpen(false);
                   onJump(m.id);
                 }}
-                className="w-full px-2 py-1.5 rounded-[5px] hover:bg-hover text-left transition-colors block"
+                className="w-full px-2 py-1.5 rounded-control hover:bg-hover text-left transition-colors block"
               >
-                <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                <div className="flex items-center justify-between gap-2 text-caption">
                   <span className="font-semibold text-fg truncate">{m.author_display_name}</span>
                   <span className="tabular text-fg-4 shrink-0">{formatClock(m.created_at)}</span>
                 </div>
-                <div className="text-[12px] text-fg-3 truncate">{preview}</div>
+                <div className="text-caption text-fg-3 truncate">{preview}</div>
               </button>
             );
           })}
@@ -449,7 +449,7 @@ export function ThreadOutlineRail({
         type="button"
         aria-label="Thread outline"
         onClick={() => setOpen((v) => !v)}
-        className="py-2 px-1 flex flex-col items-end gap-1.5 rounded-[5px] hover:bg-subtle/80 transition-colors"
+        className="py-2 px-1 flex flex-col items-end gap-1.5 rounded-control hover:bg-subtle/80 transition-colors"
       >
         {items.slice(0, 18).map((m) => {
           const own = m.author_member_id === selfID;

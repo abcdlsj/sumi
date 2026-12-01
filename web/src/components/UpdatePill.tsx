@@ -270,7 +270,7 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
       onClick={onActivate}
       style={{ ["--wails-draggable" as string]: "no-drag" }}
       className={`${
-        compact ? "size-9 text-[11px] rounded-[5px]" : "h-6 px-2 text-[11.5px] rounded-[4px]"
+        compact ? "size-9 text-label rounded-control" : "h-6 px-2 text-caption rounded-chip"
       } inline-flex items-center justify-center font-mono tabular leading-none shrink-0 transition-colors ${toneClass}`}
     >
       {label}

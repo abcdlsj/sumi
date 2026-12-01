@@ -43,7 +43,7 @@ export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) 
           onClick={() => setOpen(true)}
           title={`Server: ${label} · Switch`}
           aria-label={`Server: ${label}`}
-          className="relative mt-1 size-9 rounded-[5px] flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
+          className="relative mt-1 size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
         >
           {isLocal ? <HardDrive className="size-[16px]" /> : <Globe className="size-[16px]" />}
           {!isLocal && <span className="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-[var(--nav-rail)] bg-accent" />}
@@ -53,7 +53,7 @@ export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) 
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Server: ${label}`}
-          className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[6px] text-[12.5px] text-nav-fg-3 hover:text-nav-fg-strong hover:bg-nav-hover transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-nav-fg-3 hover:text-nav-fg-strong hover:bg-nav-hover transition-colors"
         >
           {isLocal ? <HardDrive className="size-3.5" /> : <Globe className="size-3.5 text-accent" />}
           <span className="font-mono truncate max-w-[220px]">{label}</span>
@@ -123,8 +123,8 @@ function DesktopServerDialog({
   return (
     <Modal open={open} onClose={onClose} label="Server" width={420}>
       <div className="pl-6 pr-12 pt-5 pb-3 border-b border-line">
-        <h2 className="text-[16px] font-semibold text-fg">Server</h2>
-        <p className="mt-0.5 text-[12.5px] font-mono text-fg-3 truncate">{currentUrl}</p>
+        <h2 className="text-headline font-semibold text-fg">Server</h2>
+        <p className="mt-0.5 text-footnote font-mono text-fg-3 truncate">{currentUrl}</p>
       </div>
       <form onSubmit={(e) => void submit(e)} className="px-6 py-5 space-y-4">
         <Segmented
@@ -139,7 +139,7 @@ function DesktopServerDialog({
           ]}
         />
         {mode === "local" ? (
-          <p className="text-[13px] text-fg-2">
+          <p className="text-footnote text-fg-2">
             Connect to this machine&apos;s built-in server at <span className="font-mono text-fg">{defaultLocalUrl}</span>.
           </p>
         ) : (
@@ -157,7 +157,7 @@ function DesktopServerDialog({
           />
         )}
         {error && (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-footnote text-danger">
             {error}
           </p>
         )}

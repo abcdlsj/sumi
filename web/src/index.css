@@ -2,120 +2,131 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Theme tokens. Components only use these variables, never raw colors. */
+/* Theme tokens. Components only use these variables, never raw colors.
+   Text and lines are one warm ink at several alphas; fills stay opaque so they stack. */
 :root {
-  --bg: #f4f5f7;
+  --ink: #171515;
+  --bg: #f7f6f3;
   --panel: #ffffff;
   --card: #ffffff;
-  --subtle: #f1f3f6;
-  --hover: #e9ecf1;
-  --press: #dfe3ea;
-  --line: #dfe2e8;
-  --line-strong: #c5cad4;
-  --text: #16181d;
-  --text-2: #3a3f4a;
-  --text-3: #616876;
-  --text-4: #8991a0;
+  --subtle: #f5f4f1;
+  --hover: #eeede9;
+  --press: #e5e3de;
+  --line: rgba(23, 21, 21, 0.12);
+  --line-seam: rgba(23, 21, 21, 0.24);
+  --line-strong: rgba(23, 21, 21, 0.36);
+  --text: #171515;
+  --text-2: rgba(23, 21, 21, 0.8);
+  --text-3: rgba(23, 21, 21, 0.62);
+  --text-4: rgba(23, 21, 21, 0.46);
+  --link: #2257b5;
   --accent: #f0602f;
   --accent-hover: #dc5323;
   --accent-fg: #ffffff;
-  --accent-soft: #fdeee7;
-  --accent-text: #c2410c;
-  --accent-ring: rgba(240, 96, 47, 0.2);
+  --accent-soft: #fde8df;
+  --accent-text: #b8400f;
+  --accent-ring: rgba(240, 96, 47, 0.22);
   /* "Needs me" follows the Space accent. */
   --warm: var(--accent-text);
   --warm-soft: var(--accent-soft);
-  --review: #b7791f;
-  --work: #0c9a82;
-  --work-soft: #e3f6f1;
-  /* Runtime state: idle reads as online green, working as amber. */
-  --online: #0c7d57;
-  --online-soft: #e2f3ec;
-  --busy: #9e6408;
-  --busy-soft: #fbf1dd;
-  --danger: #d92d2d;
-  --danger-soft: #fdeded;
+  --review: #a86d14;
+  --work: #0c8a74;
+  --work-soft: #e2f4ee;
+  /* Runtime state as text: idle reads as online green, working as amber. */
+  --online: #2f7d14;
+  --online-soft: #e6f4dc;
+  --busy: #94600a;
+  --busy-soft: #fbf0d6;
+  --danger: #cf3a1c;
+  --danger-soft: #fdebe5;
+  /* Runtime state as a fill (status dots): bright tones framed by an ink edge. */
+  --dot-online: #86d347;
+  --dot-busy: #f6c84c;
+  --dot-error: #f2784b;
+  --dot-offline: #d3d1cc;
 
-  /* Grounded dark-slate chrome anchoring the crisp light workspace. */
-  --nav: #1d222b;
-  --nav-rail: #141820;
-  --nav-text-strong: #f8fafc;
-  --nav-text: #dde2ea;
-  --nav-text-2: #a9b2c1;
-  --nav-text-3: #768092;
-  --nav-hover: rgba(255, 255, 255, 0.065);
-  --nav-active: rgba(255, 255, 255, 0.12);
-  --nav-fill: rgba(255, 255, 255, 0.06);
-  --nav-fill-2: rgba(255, 255, 255, 0.11);
-  --nav-line: rgba(255, 255, 255, 0.09);
-  --nav-line-strong: rgba(255, 255, 255, 0.2);
-  --nav-edge: #11151d;
-  --nav-online: #3dd68c;
-  --nav-busy: #f3bd4f;
-  --nav-danger: #ff8585;
+  /* Cream sidebar next to the paper canvas. */
+  --nav: #faf7ef;
+  --nav-rail: #f2eee3;
+  --nav-text-strong: #171515;
+  --nav-text: rgba(23, 21, 21, 0.86);
+  --nav-text-2: rgba(23, 21, 21, 0.72);
+  --nav-text-3: rgba(23, 21, 21, 0.52);
+  --nav-hover: rgba(23, 21, 21, 0.05);
+  --nav-active: var(--accent-soft);
+  --nav-fill: rgba(23, 21, 21, 0.04);
+  --nav-fill-2: rgba(23, 21, 21, 0.08);
+  --nav-line: rgba(23, 21, 21, 0.1);
+  --nav-line-strong: rgba(23, 21, 21, 0.22);
+  --nav-edge: rgba(23, 21, 21, 0.24);
+  --nav-online: var(--online);
+  --nav-busy: var(--busy);
+  --nav-danger: var(--danger);
 
-  --shadow-xs: 0 1px 1px rgba(16, 20, 28, 0.04);
-  --shadow-sm: 0 1px 2px rgba(16, 20, 28, 0.05);
-  --shadow-md: 0 2px 6px rgba(16, 20, 28, 0.08), 0 1px 2px rgba(16, 20, 28, 0.04);
-  --shadow-lg: 0 12px 32px rgba(16, 20, 28, 0.16), 0 2px 6px rgba(16, 20, 28, 0.06);
+  /* Sticker accents: a solid ink edge with a hard offset shadow, used sparingly. */
+  --sticker-ink: #171515;
+  --shadow-sticker: 2px 2px 0 var(--sticker-ink);
+  --shadow-xs: 0 1px 1px rgba(23, 21, 21, 0.04);
+  --shadow-sm: 0 1px 2px rgba(23, 21, 21, 0.06);
+  --shadow-md: 0 2px 6px rgba(23, 21, 21, 0.08), 0 0 0 1px rgba(23, 21, 21, 0.04);
+  --shadow-lg: 0 12px 32px rgba(23, 21, 21, 0.14), 0 0 0 1px rgba(23, 21, 21, 0.06);
   --ring: 0 0 0 2px var(--accent-ring);
-  --avatar-border: rgba(22, 24, 29, 0.14);
-  --dot-border: rgba(22, 24, 29, 0.28);
+  --avatar-edge: var(--ink);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #15181e;
-  --panel: #1b1f27;
-  --card: #212630;
-  --subtle: #252b36;
-  --hover: #2c3340;
-  --press: #343c4b;
-  --line: #2d3340;
-  --line-strong: #3d4555;
-  --text: #e6e9ef;
-  --text-2: #bfc6d4;
-  --text-3: #8c95a6;
-  --text-4: #656e7f;
+  --ink: #e6e6e2;
+  --bg: #151514;
+  --panel: #1d1d1b;
+  --card: #252523;
+  --subtle: #262624;
+  --hover: #2e2e2b;
+  --press: #373733;
+  --line: rgba(250, 250, 245, 0.1);
+  --line-seam: rgba(250, 250, 245, 0.2);
+  --line-strong: rgba(250, 250, 245, 0.3);
+  --text: #e6e6e2;
+  --text-2: rgba(230, 230, 226, 0.84);
+  --text-3: rgba(230, 230, 226, 0.64);
+  --text-4: rgba(230, 230, 226, 0.46);
+  --link: #8fb4f5;
   --accent: #ff7a45;
   --accent-hover: #ff8d5e;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(255, 122, 69, 0.15);
+  --accent-soft: rgba(255, 122, 69, 0.16);
   --accent-text: #ffa27a;
   --accent-ring: rgba(255, 122, 69, 0.3);
   --review: #f2c14e;
   --work: #2fd3b0;
   --work-soft: rgba(47, 211, 176, 0.12);
-  --online: #34d399;
-  --online-soft: rgba(52, 211, 153, 0.13);
-  --busy: #f2b544;
-  --busy-soft: rgba(242, 181, 68, 0.14);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.13);
+  --online: #8fdc5a;
+  --online-soft: rgba(143, 220, 90, 0.13);
+  --busy: #f2c14e;
+  --busy-soft: rgba(242, 193, 78, 0.14);
+  --danger: #ff8a66;
+  --danger-soft: rgba(255, 138, 102, 0.13);
+  --dot-offline: #6b6a66;
 
-  --nav: #14181f;
-  --nav-rail: #0e1117;
-  --nav-text-strong: #f3f5f8;
-  --nav-text: #d7dce5;
-  --nav-text-2: #9aa3b2;
-  --nav-text-3: #6c7587;
+  --nav: #121211;
+  --nav-rail: #0c0c0b;
+  --nav-text-strong: #f2f2ee;
+  --nav-text: #dcdcd7;
+  --nav-text-2: rgba(230, 230, 226, 0.7);
+  --nav-text-3: rgba(230, 230, 226, 0.5);
   --nav-hover: rgba(255, 255, 255, 0.06);
-  --nav-active: rgba(255, 255, 255, 0.11);
   --nav-fill: rgba(255, 255, 255, 0.055);
   --nav-fill-2: rgba(255, 255, 255, 0.1);
   --nav-line: rgba(255, 255, 255, 0.085);
   --nav-line-strong: rgba(255, 255, 255, 0.19);
-  --nav-edge: #2d3340;
-  --nav-online: #3dd68c;
-  --nav-busy: #f3bd4f;
-  --nav-danger: #ff8585;
+  --nav-edge: rgba(255, 255, 255, 0.12);
 
   --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.28);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.36);
-  --avatar-border: rgba(255, 255, 255, 0.14);
-  --dot-border: rgba(255, 255, 255, 0.28);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  /* The sticker ink stays dark so accent fills keep their edge; avatars use a light edge instead. */
+  --avatar-edge: rgba(250, 250, 245, 0.34);
   color-scheme: dark;
 }
 
@@ -190,6 +201,14 @@
   --color-press: var(--press);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-line-seam: var(--line-seam);
+  --color-ink: var(--ink);
+  --color-sticker-ink: var(--sticker-ink);
+  --color-link: var(--link);
+  --color-dot-online: var(--dot-online);
+  --color-dot-busy: var(--dot-busy);
+  --color-dot-error: var(--dot-error);
+  --color-dot-offline: var(--dot-offline);
   --color-fg: var(--text);
   --color-fg-2: var(--text-2);
   --color-fg-3: var(--text-3);
@@ -228,6 +247,32 @@
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
+  --shadow-sticker: var(--shadow-sticker);
+}
+
+/* Named type scale; every line height is a whole pixel. Message bodies use --msg-* instead. */
+@theme {
+  --text-label: 11px;
+  --text-label--line-height: 14px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 18px;
+  --text-callout: 14px;
+  --text-callout--line-height: 20px;
+  --text-subhead: 15px;
+  --text-subhead--line-height: 22px;
+  --text-headline: 17px;
+  --text-headline--line-height: 24px;
+  --text-title: 20px;
+  --text-title--line-height: 28px;
+  --text-display: 24px;
+  --text-display--line-height: 32px;
+
+  --radius-chip: 5px;
+  --radius-control: 7px;
+  --radius-container: 9px;
+  --radius-dialog: 12px;
 }
 
 @theme {
@@ -255,19 +300,23 @@
   }
 }
 
-/* Two workhorse faces, bundled with the app (main.tsx): Inter for UI chrome and
-   reading, JetBrains Mono for machine-written identifiers. CJK falls back to the
-   platform's Simplified Chinese faces. */
+/* Two faces, bundled with the app (main.tsx): Space Grotesk for what people say,
+   Space Mono for what machines write (times, counts, code). Arial sits before the
+   CJK faces so Cyrillic does not pick up wide CJK glyphs. */
 :root {
-  --font-ui: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-ui: "Space Grotesk Variable", Arial, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-body: var(--font-ui);
   --font-display: var(--font-ui);
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
   --base-font-size: 14px;
-  --msg-font-size: 14.5px;
-  --msg-line-height: 1.6;
+  --msg-font-size: 14px;
+  --msg-line-height: 22px;
   --code-font-size: 13px;
+  --code-line-height: 20px;
   --titlebar: 0px;
+}
+html[data-font="inter"] {
+  --font-ui: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 html[data-font="system"] {
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -276,25 +325,28 @@ html[data-font="serif"] {
   --font-ui: "Iowan Old Style", Georgia, Cambria, "Songti SC", "STSong", "Noto Serif CJK SC", "Times New Roman", serif;
 }
 html[data-font="mono"] {
-  --font-ui: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
+  --font-ui: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
 }
 html[data-font-size="sm"] {
   --base-font-size: 13px;
   --msg-font-size: 13px;
-  --msg-line-height: 1.55;
+  --msg-line-height: 20px;
   --code-font-size: 12px;
+  --code-line-height: 18px;
 }
 html[data-font-size="lg"] {
   --base-font-size: 15px;
   --msg-font-size: 16px;
-  --msg-line-height: 1.65;
+  --msg-line-height: 24px;
   --code-font-size: 14px;
+  --code-line-height: 22px;
 }
 html[data-font-size="xl"] {
   --base-font-size: 16px;
   --msg-font-size: 18px;
-  --msg-line-height: 1.65;
+  --msg-line-height: 28px;
   --code-font-size: 15px;
+  --code-line-height: 24px;
 }
 html.desktop {
   --titlebar: 52px;
@@ -314,8 +366,9 @@ html.desktop {
     color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--base-font-size);
-    line-height: 1.55;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   input,
   textarea,
@@ -334,7 +387,7 @@ html.desktop {
     border-radius: 4px;
   }
   ::selection {
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
   }
 }
 
@@ -435,59 +488,41 @@ html.desktop .titlebar-drag textarea {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-/* Human initials: a single letter on one flat rounded-square tile, framed like agent sprites. */
-.human-avatar {
+/* Avatar tiles: a 1.5px ink edge around a whole-pixel square, like a small sticker. */
+.avatar-tile {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  border: 1px solid var(--avatar-border);
-  color: #fff;
-  font-weight: 600;
-  line-height: 1;
+  overflow: hidden;
+  border: 1.5px solid var(--avatar-edge);
+  border-radius: 4px;
   user-select: none;
-  background-color: var(--avatar-tone);
 }
-/* Dark nav surfaces keep crisp light hairlines and calm dark-tile agent sprites even in light theme. */
-.bg-nav,
-.bg-nav-rail {
-  --avatar-border: rgba(255, 255, 255, 0.16);
-  --dot-border: rgba(255, 255, 255, 0.28);
+.human-avatar {
+  background: hsl(var(--avatar-h) 78% 86%);
+  color: #171515;
+  font-weight: 700;
+  line-height: 1;
 }
-.bg-nav .agent-sprite,
-.bg-nav-rail .agent-sprite {
-  background: hsl(var(--sprite-h) 34% 24%);
-  --sprite-body: hsl(var(--sprite-h) 58% 64%);
-  --sprite-hi: hsl(var(--sprite-h) 68% 78%);
-  --sprite-eye: hsl(var(--sprite-h) 40% 12%);
-  --sprite-accent: hsl(calc(var(--sprite-h) + 150) 78% 70%);
+.dark .human-avatar {
+  background: hsl(var(--avatar-h) 48% 72%);
 }
-.avatar-tone-1 { --avatar-tone: #a63f42; }
-.avatar-tone-2 { --avatar-tone: #b0503a; }
-.avatar-tone-3 { --avatar-tone: #9c6b16; }
-.avatar-tone-4 { --avatar-tone: #71752a; }
-.avatar-tone-5 { --avatar-tone: #3d7a4a; }
-.avatar-tone-6 { --avatar-tone: #2a7a72; }
-.avatar-tone-7 { --avatar-tone: #2f6d84; }
-.avatar-tone-8 { --avatar-tone: #3a6ea5; }
 
-/* Agent pixel sprites: light uses pastel tiles, dark lowers tile lightness so they sit calmly on dark surfaces. */
+/* Agent pixel sprites: pastel tiles in light, calmer dark tiles in dark. Eyes are always ink. */
 .agent-sprite {
-  box-sizing: border-box;
-  border: 1px solid var(--avatar-border);
-  background: hsl(var(--sprite-h) 70% 91%);
-  --sprite-body: hsl(var(--sprite-h) 55% var(--sprite-l));
-  --sprite-hi: hsl(var(--sprite-h) 65% calc(var(--sprite-l) + 18%));
-  --sprite-eye: hsl(var(--sprite-h) 45% 16%);
-  --sprite-accent: hsl(calc(var(--sprite-h) + 150) 75% 58%);
+  background: hsl(var(--sprite-h) 80% 88%);
+  --sprite-body: hsl(var(--sprite-h) 62% var(--sprite-l));
+  --sprite-hi: hsl(var(--sprite-h) 75% calc(var(--sprite-l) + 20%));
+  --sprite-eye: #171515;
+  --sprite-accent: hsl(calc(var(--sprite-h) + 150) 80% 58%);
 }
 .dark .agent-sprite {
-  background: hsl(var(--sprite-h) 34% 20%);
-  --sprite-body: hsl(var(--sprite-h) 58% 60%);
-  --sprite-hi: hsl(var(--sprite-h) 68% 76%);
-  --sprite-eye: hsl(var(--sprite-h) 40% 12%);
-  --sprite-accent: hsl(calc(var(--sprite-h) + 150) 78% 68%);
+  background: hsl(var(--sprite-h) 28% 26%);
+  --sprite-body: hsl(var(--sprite-h) 62% 64%);
+  --sprite-hi: hsl(var(--sprite-h) 72% 80%);
+  --sprite-accent: hsl(calc(var(--sprite-h) + 150) 80% 68%);
 }
 
 .skeleton {

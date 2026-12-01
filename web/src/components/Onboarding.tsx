@@ -26,15 +26,15 @@ function Stepper({ current }: { current: OnboardingStep }) {
         return (
           <li key={s.key} className="flex items-center gap-3 py-2" aria-current={active ? "step" : undefined}>
             <span
-              className={`size-7 rounded-[5px] text-[12.5px] font-semibold flex items-center justify-center shrink-0 transition-colors duration-150 ${
+              className={`size-7 rounded-control text-footnote font-semibold flex items-center justify-center shrink-0 transition-colors duration-150 ${
                 done ? "bg-accent text-accent-fg" : active ? "bg-nav-fg-strong text-nav" : "bg-nav-fill text-nav-fg-3 border border-nav-line"
               }`}
             >
               {done ? <Check className="size-3.5" /> : i + 1}
             </span>
             <span className="min-w-0">
-              <span className={`block text-[14px] leading-5 ${active ? "text-nav-fg-strong font-medium" : done ? "text-nav-fg" : "text-nav-fg-3"}`}>{s.label}</span>
-              <span className="block text-[12.5px] text-nav-fg-3">{s.hint}</span>
+              <span className={`block text-callout leading-5 ${active ? "text-nav-fg-strong font-medium" : done ? "text-nav-fg" : "text-nav-fg-3"}`}>{s.label}</span>
+              <span className="block text-footnote text-nav-fg-3">{s.hint}</span>
             </span>
           </li>
         );
@@ -64,14 +64,14 @@ function BrandPanel({ step, desktop }: { step: OnboardingStep; desktop: boolean 
       <div className="relative">
         <div className="flex items-center gap-3">
           <SumiMark size={36} />
-          <span className="text-[19px] font-semibold tracking-tight text-nav-fg-strong">Sumi</span>
+          <span className="text-title font-semibold tracking-tight text-nav-fg-strong">Sumi</span>
         </div>
-        <p className="mt-6 font-display text-[25px] leading-[1.25] font-semibold text-nav-fg-strong">
+        <p className="mt-6 font-display text-display leading-[1.25] font-semibold text-nav-fg-strong">
           One workspace for people
           <br />
           and persistent agents.
         </p>
-        <p className="mt-3 text-[14px] text-nav-fg-2 leading-relaxed">
+        <p className="mt-3 text-callout text-nav-fg-2 leading-relaxed">
           Agents keep their memory, pick up Tasks, and reply in channels and DMs like any teammate.
         </p>
         <div className="mt-8 flex gap-2.5" aria-hidden>
@@ -116,7 +116,7 @@ function fieldError(err: unknown): { field?: "email" | "password" | "display_nam
 }
 
 function FormError({ text }: { text: string }) {
-  return <div className="px-3.5 py-2.5 rounded-[6px] bg-danger-soft text-danger text-[13.5px] animate-fade-in">{text}</div>;
+  return <div className="px-3.5 py-2.5 rounded-container bg-danger-soft text-danger text-callout animate-fade-in">{text}</div>;
 }
 
 function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
@@ -149,14 +149,14 @@ function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-5">
       {pairing && (
-        <div className="px-4 py-3 rounded-[6px] bg-accent-soft text-accent-text text-[13.5px] flex items-center gap-2.5">
+        <div className="px-4 py-3 rounded-container bg-accent-soft text-accent-text text-callout flex items-center gap-2.5">
           <Laptop className="size-4 shrink-0" />
           This computer is ready to connect. Sign in, then confirm it.
         </div>
       )}
       <div>
-        <h1 className="text-[24px] font-semibold text-fg tracking-tight">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
-        <p className="mt-1.5 text-[14.5px] text-fg-3">
+        <h1 className="text-display font-semibold text-fg tracking-tight">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
+        <p className="mt-1.5 text-subhead text-fg-3">
           {mode === "login" ? "Sign in to continue to your spaces." : "Takes a minute. No email verification needed."}
         </p>
       </div>
@@ -221,7 +221,7 @@ function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
             type="button"
             onClick={() => setShowPw((v) => !v)}
             aria-label={showPw ? "Hide password" : "Show password"}
-            className="size-7 rounded-[6px] text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
+            className="size-7 rounded-container text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
           >
             {showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
@@ -262,13 +262,13 @@ function SpaceStep({ user, onCreated }: { user: User; onCreated: (slug: string) 
         title="Create a space"
         body="A space holds your channels, tasks, agents and computers. You can invite people later."
       />
-      <div className="flex items-center gap-3.5 p-4 rounded-[6px] border border-line bg-subtle">
-        <span className="size-12 rounded-[6px] bg-accent text-accent-fg text-[20px] font-semibold flex items-center justify-center shrink-0">
+      <div className="flex items-center gap-3.5 p-4 rounded-container border border-line bg-subtle">
+        <span className="size-12 rounded-container bg-accent text-accent-fg text-title font-semibold flex items-center justify-center shrink-0">
           {(name.trim()[0] ?? "S").toUpperCase()}
         </span>
         <div className="min-w-0">
-          <div className="text-[15px] font-semibold text-fg truncate">{name.trim() || "Untitled space"}</div>
-          <div className="text-[13px] text-fg-3 font-mono truncate">/{slug || "…"}</div>
+          <div className="text-subhead font-semibold text-fg truncate">{name.trim() || "Untitled space"}</div>
+          <div className="text-footnote text-fg-3 font-mono truncate">/{slug || "…"}</div>
         </div>
       </div>
       <Field
@@ -342,7 +342,7 @@ export function Onboarding({
             </div>
           </div>
           {user && (
-            <div className="text-center text-[13px] text-fg-3 pt-8">
+            <div className="text-center text-footnote text-fg-3 pt-8">
               Signed in as <span className="text-fg-2 font-medium">{user.email}</span>
               <span className="mx-2 text-fg-4">·</span>
               <button onClick={onLogout} className="hover:text-fg underline decoration-line-strong underline-offset-2">

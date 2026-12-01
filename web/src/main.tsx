@@ -15,7 +15,9 @@ import {
 import { applyTheme } from "./theme";
 import { consumeStartupHandoff } from "./updateHandoff";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource/space-mono/400.css";
+import "@fontsource/space-mono/700.css";
 import "./index.css";
 
 const queryClient = new QueryClient({

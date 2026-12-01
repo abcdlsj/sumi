@@ -84,7 +84,7 @@ class MarkdownErrorBoundary extends Component<{ body: string; children: ReactNod
   }
   render() {
     if (this.state.failed) {
-      return <pre className="whitespace-pre-wrap break-words font-mono text-[13px] text-fg-2">{this.props.body}</pre>;
+      return <pre className="whitespace-pre-wrap break-words font-mono text-footnote text-fg-2">{this.props.body}</pre>;
     }
     return this.props.children;
   }
@@ -329,7 +329,7 @@ export const MessageBody = memo(function MessageBody({
       },
       table({ children }) {
         return (
-          <div className="my-2 overflow-x-auto rounded-[6px] border border-line bg-card">
+          <div className="my-2 overflow-x-auto rounded-container border border-line bg-card">
             <table>{children}</table>
           </div>
         );
@@ -383,7 +383,7 @@ export const MessageBody = memo(function MessageBody({
           const task = taskByNum.get(taskKey);
           if (!task) return <span {...props}>{children}</span>;
           const cls =
-            "inline-flex items-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-[4px] font-mono text-[0.88em] font-medium bg-subtle text-fg border border-line transition-colors";
+            "inline-flex items-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-chip font-mono text-[0.88em] font-medium bg-subtle text-fg border border-line transition-colors";
           if (!clickableTask) {
             return (
               <span data-task-ref={task.number} className={cls}>
@@ -411,7 +411,7 @@ export const MessageBody = memo(function MessageBody({
           return (
             <span
               data-mention="all"
-              className="inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-[4px] text-[0.9em] leading-[1.35] font-medium bg-accent-soft/65 text-fg ring-1 ring-inset ring-accent/20"
+              className="inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.9em] leading-[1.35] font-medium bg-accent-soft/65 text-fg ring-1 ring-inset ring-accent/20"
             >
               {children}
             </span>
@@ -423,8 +423,8 @@ export const MessageBody = memo(function MessageBody({
 
         const isSelf = member.id === selfID;
         const base = isSelf
-          ? "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-[4px] text-[0.9em] leading-[1.35] font-medium bg-accent-soft/65 text-fg ring-1 ring-inset ring-accent/20 transition-colors"
-          : "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-[4px] text-[0.9em] leading-[1.35] font-medium bg-subtle text-fg-2 transition-colors";
+          ? "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.9em] leading-[1.35] font-medium bg-accent-soft/65 text-fg ring-1 ring-inset ring-accent/20 transition-colors"
+          : "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.9em] leading-[1.35] font-medium bg-subtle text-fg-2 transition-colors";
         const hover = isSelf
           ? " hover:bg-accent-soft hover:underline underline-offset-2"
           : " hover:bg-hover hover:text-fg hover:underline underline-offset-2";

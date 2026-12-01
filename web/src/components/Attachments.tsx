@@ -143,7 +143,7 @@ export function AttachmentPicker({
         disabled={draft.uploading}
         title="Attach files"
         aria-label="Attach files"
-        className="size-7 rounded-[4px] hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center disabled:opacity-40 transition-colors"
+        className="size-7 rounded-chip hover:bg-hover text-fg-3 hover:text-fg flex items-center justify-center disabled:opacity-40 transition-colors"
       >
         {draft.uploading ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
       </button>
@@ -162,30 +162,30 @@ export function AttachmentDraftRow({
       {draft.pending.map((a) => (
         <span
           key={a.id}
-          className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-1 rounded-[6px] border border-line bg-subtle text-[13px] text-fg-2 max-w-[260px] animate-pop-in"
+          className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-1 rounded-container border border-line bg-subtle text-footnote text-fg-2 max-w-[260px] animate-pop-in"
         >
           {isImage(a.media_type, a.name) ? (
             <img
               src={api.attachmentURL(draft.spaceSlug, a.id)}
               alt=""
-              className="size-6 rounded-[4px] object-cover border border-line bg-card shrink-0"
+              className="size-6 rounded-chip object-cover border border-line bg-card shrink-0"
             />
           ) : (
             <FileText className="size-4 text-fg-3 shrink-0 ml-0.5" />
           )}
           <span className="truncate">{a.name}</span>
-          <span className="tabular text-[12px] text-fg-4 shrink-0">{formatBytes(a.size_bytes)}</span>
+          <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(a.size_bytes)}</span>
           <button
             type="button"
             onClick={() => draft.remove(a.id)}
             aria-label={`Remove ${a.name}`}
-            className="size-6 rounded-[4px] hover:bg-hover text-fg-3 flex items-center justify-center"
+            className="size-6 rounded-chip hover:bg-hover text-fg-3 flex items-center justify-center"
           >
             <X className="size-3.5" />
           </button>
         </span>
       ))}
-      {draft.error && <span className="text-[13px] text-danger">{draft.error}</span>}
+      {draft.error && <span className="text-footnote text-danger">{draft.error}</span>}
     </div>
   );
 }
@@ -322,7 +322,7 @@ function ImageLightbox({
       >
         <div
           onWheel={onWheel}
-          className="relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-[8px] shadow-lg checkerboard-bg flex items-center justify-center"
+          className="relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-dialog shadow-lg checkerboard-bg flex items-center justify-center"
         >
           <img
             src={url}
@@ -343,10 +343,10 @@ function ImageLightbox({
             className="max-w-[86vw] max-h-[72vh] object-contain select-none transition-transform duration-100"
           />
         </div>
-        <div className="px-3.5 py-2 rounded-[8px] bg-card border border-line shadow-md flex items-center gap-2.5 text-[13px] flex-wrap justify-center">
+        <div className="px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center">
           <span className="font-medium text-fg truncate max-w-[260px]">{attachment.name}</span>
           {hasMultiple && (
-            <span className="font-mono tabular text-[12px] text-fg-3 shrink-0">
+            <span className="font-mono tabular text-caption text-fg-3 shrink-0">
               {index + 1} / {images.length}
             </span>
           )}
@@ -364,7 +364,7 @@ function ImageLightbox({
                   return next;
                 });
               }}
-              className="size-7 rounded-[5px] hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
+              className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
             >
               <ZoomOut className="size-3.5" />
             </button>
@@ -372,7 +372,7 @@ function ImageLightbox({
               type="button"
               aria-label="Reset zoom"
               onClick={resetZoom}
-              className="h-7 px-1.5 rounded-[5px] hover:bg-hover font-mono tabular text-[12px] text-fg-2 inline-flex items-center gap-1"
+              className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
             >
               {Math.round(scale * 100)}%
               {scale > 1 && <RotateCcw className="size-3 text-fg-4" />}
@@ -382,7 +382,7 @@ function ImageLightbox({
               aria-label="Zoom in"
               disabled={scale >= 4}
               onClick={() => setScale((s) => Math.min(4, Number((s + 0.5).toFixed(2))))}
-              className="size-7 rounded-[5px] hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
+              className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
             >
               <ZoomIn className="size-3.5" />
             </button>
@@ -390,7 +390,7 @@ function ImageLightbox({
           <a
             href={url}
             download={attachment.name}
-            className="h-7 px-2.5 rounded-[5px] bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 font-medium transition-colors"
+            className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 font-medium transition-colors"
           >
             <Download className="size-3.5" />
             Download
@@ -399,20 +399,20 @@ function ImageLightbox({
             type="button"
             onClick={onClose}
             aria-label="Close preview"
-            className="size-7 rounded-[5px] hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
+            className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
           >
             <X className="size-4" />
           </button>
         </div>
         {hasMultiple && (
-          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-[8px] bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
+          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-dialog bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
             {images.map((img, i) => (
               <button
                 key={img.id}
                 type="button"
                 aria-label={`View image ${i + 1}: ${img.name}`}
                 onClick={() => setIndex(i)}
-                className={`size-10 rounded-[5px] overflow-hidden border transition-all shrink-0 checkerboard-bg ${
+                className={`size-10 rounded-control overflow-hidden border transition-all shrink-0 checkerboard-bg ${
                   i === index ? "border-accent ring-2 ring-accent/40" : "border-line opacity-65 hover:opacity-100"
                 }`}
               >
@@ -504,21 +504,21 @@ function DocumentPreviewModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[840px] max-h-[82vh] rounded-[8px] bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in"
+        className="w-full max-w-[840px] max-h-[82vh] rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in"
       >
         <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="size-4 text-fg-3 shrink-0" />
-            <span className="text-[14px] font-semibold text-fg truncate">{attachment.name}</span>
-            <span className="tabular text-[12px] text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+            <span className="text-callout font-semibold text-fg truncate">{attachment.name}</span>
+            <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {md && content !== null && (
-              <div className="p-0.5 rounded-[5px] bg-subtle border border-line flex items-center">
+              <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center">
                 <button
                   type="button"
                   onClick={() => setMdMode("preview")}
-                  className={`h-6 px-2 rounded-[4px] text-[11.5px] font-medium border transition-colors ${
+                  className={`h-6 px-2 rounded-chip text-caption font-medium border transition-colors ${
                     mdMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                   }`}
                 >
@@ -527,7 +527,7 @@ function DocumentPreviewModal({
                 <button
                   type="button"
                   onClick={() => setMdMode("raw")}
-                  className={`h-6 px-2 rounded-[4px] text-[11.5px] font-medium border inline-flex items-center gap-1 transition-colors ${
+                  className={`h-6 px-2 rounded-chip text-caption font-medium border inline-flex items-center gap-1 transition-colors ${
                     mdMode === "raw" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                   }`}
                 >
@@ -546,7 +546,7 @@ function DocumentPreviewModal({
                   });
                 }}
                 aria-label="Copy file content"
-                className="h-7 px-2.5 rounded-[5px] bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 text-[12.5px] font-medium transition-colors"
+                className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 text-footnote font-medium transition-colors"
               >
                 {copied ? <Check className="size-3.5 text-work" /> : <Copy className="size-3.5" />}
                 {copied ? "Copied" : "Copy"}
@@ -555,7 +555,7 @@ function DocumentPreviewModal({
             <a
               href={url}
               download={attachment.name}
-              className="h-7 px-2.5 rounded-[5px] bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 text-[12.5px] font-medium transition-colors"
+              className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 text-footnote font-medium transition-colors"
             >
               <Download className="size-3.5" />
               Download
@@ -564,7 +564,7 @@ function DocumentPreviewModal({
               type="button"
               onClick={onClose}
               aria-label="Close document preview"
-              className="size-7 rounded-[5px] hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
+              className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
             >
               <X className="size-4" />
             </button>
@@ -572,12 +572,12 @@ function DocumentPreviewModal({
         </div>
         <div className="flex-1 min-h-0 overflow-auto scroll-thin bg-bg/40">
           {loading ? (
-            <div className="h-44 flex items-center justify-center gap-2 text-[13.5px] text-fg-3">
+            <div className="h-44 flex items-center justify-center gap-2 text-callout text-fg-3">
               <Loader2 className="size-4 animate-spin" />
               Loading preview…
             </div>
           ) : error ? (
-            <div className="p-6 text-center text-[13.5px] text-fg-3">{error}</div>
+            <div className="p-6 text-center text-callout text-fg-3">{error}</div>
           ) : content !== null && md && mdMode === "preview" ? (
             <div className="p-5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
               <MessageBody body={content} members={[]} />
@@ -619,7 +619,7 @@ function InlineImage({
   const url = api.attachmentURL(spaceSlug, attachment.id);
   return (
     <div
-      className={`group/img relative inline-block border border-line rounded-[6px] overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
+      className={`group/img relative inline-block border border-line rounded-container overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
         loaded ? "" : "min-w-[180px] min-h-[120px]"
       }`}
     >
@@ -640,7 +640,7 @@ function InlineImage({
           onClick={onPreview}
           title={`Preview ${attachment.name}`}
           aria-label={`Preview ${attachment.name}`}
-          className="size-7 rounded-[5px] bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
+          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
         >
           <Maximize2 className="size-3.5" />
         </button>
@@ -649,7 +649,7 @@ function InlineImage({
           download={attachment.name}
           title={`Download ${attachment.name}`}
           aria-label={`Download ${attachment.name}`}
-          className="size-7 rounded-[5px] bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
+          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
         >
           <Download className="size-3.5" />
         </a>
@@ -708,12 +708,12 @@ function InlineDocumentCard({
   const preview = content !== null ? truncateInlinePreview(content) : null;
 
   return (
-    <div className="border border-line rounded-[6px] overflow-hidden max-w-[560px] bg-card">
+    <div className="border border-line rounded-container overflow-hidden max-w-[560px] bg-card">
       <div className="h-9 px-3 border-b border-line bg-subtle/45 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <FileText className="size-3.5 text-fg-3 shrink-0" />
-          <span className="truncate text-[13px] font-medium text-fg">{attachment.name}</span>
-          <span className="tabular text-[11.5px] text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+          <span className="truncate text-footnote font-medium text-fg">{attachment.name}</span>
+          <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           <button
@@ -721,7 +721,7 @@ function InlineDocumentCard({
             onClick={() => onPreview(content)}
             title={`Preview ${attachment.name}`}
             aria-label={`Preview ${attachment.name}`}
-            className="size-7 rounded-[5px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
+            className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
           >
             <Eye className="size-3.5" />
           </button>
@@ -730,7 +730,7 @@ function InlineDocumentCard({
             download={attachment.name}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}
-            className="size-7 rounded-[5px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
+            className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
           >
             <Download className="size-3.5" />
           </a>
@@ -742,13 +742,13 @@ function InlineDocumentCard({
           <span className="skeleton block h-3 w-1/2" />
         </div>
       ) : error ? (
-        <div className="px-3.5 py-2.5 text-[12.5px] text-fg-3">{error}</div>
+        <div className="px-3.5 py-2.5 text-footnote text-fg-3">{error}</div>
       ) : preview ? (
         <div
           className={`max-h-[180px] overflow-hidden bg-bg/30 ${preview.truncated ? "mask-fade-b" : ""}`}
         >
           {md ? (
-            <div className="px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg md">
+            <div className="px-3.5 py-2.5 text-callout leading-relaxed text-fg md">
               <MessageBody body={preview.snippet} members={[]} />
             </div>
           ) : (
@@ -756,7 +756,7 @@ function InlineDocumentCard({
               code={preview.snippet}
               language={lang}
               bare
-              className="!px-3.5 !py-2.5 !text-[12px] !leading-[1.55]"
+              className="!px-3.5 !py-2.5 !text-caption !leading-[1.55]"
             />
           )}
         </div>
@@ -802,22 +802,22 @@ export function MessageAttachments({
         </div>
       )}
       {otherFiles.length > 0 && (
-        <div className="border border-line rounded-[6px] divide-y divide-line overflow-hidden max-w-[460px] bg-card">
+        <div className="border border-line rounded-container divide-y divide-line overflow-hidden max-w-[460px] bg-card">
           {otherFiles.map((a) => {
             const url = api.attachmentURL(spaceSlug, a.id);
             return (
-              <div key={a.id} className="h-11 px-3 flex items-center justify-between gap-2 hover:bg-subtle text-[14px] transition-colors">
+              <div key={a.id} className="h-11 px-3 flex items-center justify-between gap-2 hover:bg-subtle text-callout transition-colors">
                 <a href={url} download={a.name} className="flex items-center gap-2 min-w-0 flex-1">
                   <FileText className="size-4 text-fg-3 shrink-0" />
                   <span className="truncate text-fg">{a.name}</span>
                 </a>
-                <span className="tabular text-[12.5px] text-fg-3 shrink-0">{formatBytes(a.size_bytes)}</span>
+                <span className="tabular text-footnote text-fg-3 shrink-0">{formatBytes(a.size_bytes)}</span>
                 <a
                   href={url}
                   download={a.name}
                   title={`Download ${a.name}`}
                   aria-label={`Download ${a.name}`}
-                  className="size-7 rounded-[5px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center shrink-0"
+                  className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center shrink-0"
                 >
                   <Download className="size-3.5" />
                 </a>

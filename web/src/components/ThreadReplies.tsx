@@ -23,15 +23,15 @@ export function ThreadReplySummary({
     <button
       type="button"
       onClick={onOpen}
-      className="group/thread mt-2 w-full max-w-[580px] text-left rounded-[6px] border border-line border-l-2 border-l-line-strong bg-subtle/40 hover:bg-subtle hover:border-line-strong hover:border-l-accent px-2.5 py-1.5 transition-colors"
+      className="group/thread mt-2 w-full max-w-[580px] text-left rounded-container border border-line border-l-2 border-l-line-strong bg-subtle/40 hover:bg-subtle hover:border-line-strong hover:border-l-accent px-2.5 py-1.5 transition-colors"
     >
       <span className="flex items-center gap-1.5 h-5 px-0.5">
         <MessageSquare className="size-3.5 text-accent-text shrink-0" />
-        <span className="text-[12.5px] font-semibold text-accent-text">
+        <span className="text-footnote font-semibold text-accent-text">
           {replyCount} {replyCount === 1 ? "reply" : "replies"}
         </span>
         {lastReplyAt && (
-          <span className="ml-auto tabular text-[11.5px] text-fg-4" title={formatTimestamp(lastReplyAt)}>
+          <span className="ml-auto tabular text-caption text-fg-4" title={formatTimestamp(lastReplyAt)}>
             Last {formatClock(lastReplyAt)}
           </span>
         )}
@@ -45,9 +45,9 @@ export function ThreadReplySummary({
             kind={reply.author_kind ?? "human"}
             size="xs"
           />
-          <span className="shrink-0 max-w-[132px] truncate text-[12.5px] font-semibold text-fg-2">{reply.author_display_name}</span>
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-3">{reply.preview}</span>
-          <span className="shrink-0 tabular text-[11px] text-fg-4" title={formatTimestamp(reply.created_at)}>
+          <span className="shrink-0 max-w-[132px] truncate text-footnote font-semibold text-fg-2">{reply.author_display_name}</span>
+          <span className="min-w-0 flex-1 truncate text-footnote text-fg-3">{reply.preview}</span>
+          <span className="shrink-0 tabular text-label text-fg-4" title={formatTimestamp(reply.created_at)}>
             {formatClock(reply.created_at)}
           </span>
         </span>

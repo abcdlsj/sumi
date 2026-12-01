@@ -17,10 +17,10 @@ function useSpaceBoot(spaceSlug: string, poll: boolean) {
 export function StepHeading({ icon, title, body }: { icon: ReactNode; title: string; body: ReactNode }) {
   return (
     <div className="flex items-start gap-3.5">
-      <div className="size-10 rounded-[6px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0 [&>svg]:size-5">{icon}</div>
+      <div className="size-10 rounded-container bg-accent-soft text-accent-text flex items-center justify-center shrink-0 [&>svg]:size-5">{icon}</div>
       <div className="pt-0.5">
-        <h1 className="font-display text-[20px] font-semibold text-fg leading-tight">{title}</h1>
-        <p className="mt-1 text-[14px] text-fg-3 leading-relaxed">{body}</p>
+        <h1 className="font-display text-title font-semibold text-fg leading-tight">{title}</h1>
+        <p className="mt-1 text-callout text-fg-3 leading-relaxed">{body}</p>
       </div>
     </div>
   );
@@ -30,16 +30,16 @@ export function ComputerRow({ c }: { c: Computer }) {
   const online = c.connection_status === "online";
   return (
     <div className="h-14 px-4 flex items-center gap-3 animate-rise-in">
-      <span className="size-9 rounded-[6px] bg-subtle text-fg-2 flex items-center justify-center shrink-0">
+      <span className="size-9 rounded-container bg-subtle text-fg-2 flex items-center justify-center shrink-0">
         <Monitor className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] font-medium text-fg truncate">{c.name}</span>
-        <span className="block text-[12.5px] text-fg-3 truncate">
+        <span className="block text-callout font-medium text-fg truncate">{c.name}</span>
+        <span className="block text-footnote text-fg-3 truncate">
           {c.hostname} · {c.os === "macos" ? "macOS" : "Linux"}
         </span>
       </span>
-      <span className={`inline-flex items-center gap-2 text-[13px] font-medium ${online ? "text-online" : "text-fg-3"}`}>
+      <span className={`inline-flex items-center gap-2 text-footnote font-medium ${online ? "text-online" : "text-fg-3"}`}>
         <span className={`size-2 rounded-full ${online ? "bg-online" : "bg-fg-4 animate-breathe"}`} />
         {online ? "Online" : "Waiting for connection"}
       </span>
@@ -78,10 +78,10 @@ export function PairingCard({
 
   if (infoQ.isLoading) {
     return (
-      <div className="rounded-[8px] border border-line p-5 space-y-3">
+      <div className="rounded-dialog border border-line p-5 space-y-3">
         <Skeleton className="h-5 w-44" />
         <Skeleton className="h-4 w-60" />
-        <Skeleton className="h-10 w-full rounded-[6px]" />
+        <Skeleton className="h-10 w-full rounded-container" />
       </div>
     );
   }
@@ -89,7 +89,7 @@ export function PairingCard({
   const gone = (infoQ.error instanceof ApiError && infoQ.error.status === 404) || (infoQ.data && infoQ.data.status !== "pending");
   if (gone || !infoQ.data) {
     return (
-      <div className="rounded-[8px] border border-line bg-subtle p-5 text-[14px] text-fg-2 animate-fade-in">
+      <div className="rounded-dialog border border-line bg-subtle p-5 text-callout text-fg-2 animate-fade-in">
         {infoQ.data?.status === "confirmed"
           ? "This computer is already connected."
           : "This pairing request has expired. The desktop app issues a new one automatically."}
@@ -116,27 +116,27 @@ export function PairingCard({
           onConfirmed();
         });
       }}
-      className="rounded-[6px] border border-accent shadow-[var(--ring)] bg-card overflow-hidden animate-rise-in"
+      className="rounded-container border border-accent shadow-[var(--ring)] bg-card overflow-hidden animate-rise-in"
     >
       <div className="px-5 py-4 flex items-center gap-3.5 border-b border-line">
-        <span className="size-11 rounded-[6px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+        <span className="size-11 rounded-container bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
           <Laptop className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-semibold text-fg truncate">{info.hostname}</div>
-          <div className="text-[13px] text-fg-3 flex items-center gap-1.5">
+          <div className="text-subhead font-semibold text-fg truncate">{info.hostname}</div>
+          <div className="text-footnote text-fg-3 flex items-center gap-1.5">
             {info.os === "macos" && <Apple className="size-3.5" />}
             {info.os === "macos" ? "macOS" : "Linux"} · Sumi desktop app
           </div>
         </div>
         <div className="text-right">
-          <div className="text-[12px] text-fg-3">Code</div>
-          <div className="font-mono text-[17px] font-semibold tracking-[0.18em] text-fg">{pairing.code}</div>
+          <div className="text-caption text-fg-3">Code</div>
+          <div className="font-mono text-headline font-semibold tracking-[0.18em] text-fg">{pairing.code}</div>
         </div>
       </div>
       <div className="p-5 space-y-4">
         <Field label="Computer name" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
-        <p className="text-[13px] text-fg-3 leading-relaxed">
+        <p className="text-footnote text-fg-3 leading-relaxed">
           Confirm only if this code matches the one in the Sumi app on your computer. It joins your account, and agents you create in any of your spaces can run on it.
         </p>
         <div className="flex items-center gap-2">
@@ -179,19 +179,19 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
         <PairingCard spaceSlug={spaceSlug} pairing={pairing} onConfirmed={() => setPairing(null)} onDismiss={() => setPairing(null)} />
       ) : issued ? (
         <div className="space-y-2.5 animate-rise-in">
-          <div className="text-[14px] font-medium text-fg">Run this on {compName}</div>
-          <div className="rounded-[6px] border border-line bg-subtle p-3.5 flex items-start gap-3">
+          <div className="text-callout font-medium text-fg">Run this on {compName}</div>
+          <div className="rounded-container border border-line bg-subtle p-3.5 flex items-start gap-3">
             <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
-            <code className="flex-1 font-mono text-[13px] break-all text-fg-2 leading-relaxed">{command}</code>
+            <code className="flex-1 font-mono text-footnote break-all text-fg-2 leading-relaxed">{command}</code>
             <CopyButton text={command} />
           </div>
-          <p className="text-[13px] text-fg-3">The token is shown once. Keep it private.</p>
+          <p className="text-footnote text-fg-3">The token is shown once. Keep it private.</p>
         </div>
       ) : computers.length > 0 && !manual ? null : (
         <div className="space-y-4">
-          <div className="rounded-[6px] border border-line bg-subtle px-4 py-3.5 flex items-start gap-3">
+          <div className="rounded-container border border-line bg-subtle px-4 py-3.5 flex items-start gap-3">
             <Laptop className="size-5 text-fg-2 shrink-0 mt-0.5" />
-            <div className="text-[13.5px] text-fg-2 leading-relaxed">
+            <div className="text-callout text-fg-2 leading-relaxed">
               <span className="font-medium text-fg">Using the Sumi desktop app?</span> Open it on your Mac — it asks to join and you confirm it here with one click.
             </div>
           </div>
@@ -206,7 +206,7 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
             }}
             className="space-y-3"
           >
-            <div className="text-[13px] font-medium text-fg-2">Or connect any machine with a command</div>
+            <div className="text-footnote font-medium text-fg-2">Or connect any machine with a command</div>
             <div className="flex items-end gap-2">
               <div className="flex-1">
                 <Field aria-label="Computer name" value={compName} onChange={(e) => setCompName(e.target.value)} required />
@@ -228,20 +228,20 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
       )}
 
       {computers.length > 0 && (
-        <div className="rounded-[6px] border border-line bg-card divide-y divide-line overflow-hidden">
+        <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
           {computers.map((c) => (
             <ComputerRow key={c.id} c={c} />
           ))}
         </div>
       )}
       {computers.length > 0 && !manual && !issued && !pairing && (
-        <button type="button" onClick={() => setManual(true)} className="text-[13.5px] text-accent-text hover:underline underline-offset-2">
+        <button type="button" onClick={() => setManual(true)} className="text-callout text-accent-text hover:underline underline-offset-2">
           Connect another computer
         </button>
       )}
 
       <div className="flex items-center justify-between pt-1">
-        <button type="button" onClick={onNext} className="text-[14px] text-fg-3 hover:text-fg">
+        <button type="button" onClick={onNext} className="text-callout text-fg-3 hover:text-fg">
           Skip for now
         </button>
         <Button size="lg" disabled={computers.length === 0} onClick={onNext}>
@@ -274,11 +274,11 @@ export function AgentStep({
       />
       {bootQ.isLoading ? (
         <div className="space-y-3">
-          <Skeleton className="h-14 w-full rounded-[8px]" />
-          <Skeleton className="h-24 w-full rounded-[8px]" />
+          <Skeleton className="h-14 w-full rounded-dialog" />
+          <Skeleton className="h-24 w-full rounded-dialog" />
         </div>
       ) : computers.length === 0 ? (
-        <div className="rounded-[8px] border border-line bg-subtle p-4 text-[14px] text-fg-2">
+        <div className="rounded-dialog border border-line bg-subtle p-4 text-callout text-fg-2">
           Connect a computer first. Agents need a computer to run on.
         </div>
       ) : (
@@ -291,7 +291,7 @@ export function AgentStep({
           }}
           footer={(submit) => (
             <div className="flex items-center justify-between pt-1">
-              <button type="button" onClick={onSkip} className="text-[14px] text-fg-3 hover:text-fg">
+              <button type="button" onClick={onSkip} className="text-callout text-fg-3 hover:text-fg">
                 Skip for now
               </button>
               {submit}
@@ -301,7 +301,7 @@ export function AgentStep({
       )}
       {computers.length === 0 && (
         <div className="flex justify-start">
-          <button type="button" onClick={onSkip} className="text-[14px] text-fg-3 hover:text-fg">
+          <button type="button" onClick={onSkip} className="text-callout text-fg-3 hover:text-fg">
             Skip for now
           </button>
         </div>

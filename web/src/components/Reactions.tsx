@@ -147,7 +147,7 @@ function ReactionPopover({
       role="dialog"
       aria-label="Pick a reaction"
       style={style}
-      className="z-50 p-1 rounded-[6px] bg-card border border-line-strong shadow-lg flex items-center justify-between gap-0.5 animate-pop-in"
+      className="z-50 p-1 rounded-container bg-card border border-line-strong shadow-lg flex items-center justify-between gap-0.5 animate-pop-in"
     >
       {REACTION_EMOJIS.map((item) => {
         const active = reactedSet.has(item.code);
@@ -162,7 +162,7 @@ function ReactionPopover({
               onPick(item.code);
               onClose();
             }}
-            className={`size-7 rounded-[4px] flex items-center justify-center transition-colors ${
+            className={`size-7 rounded-chip flex items-center justify-center transition-colors ${
               active ? "bg-accent-soft shadow-[var(--ring)]" : "hover:bg-hover"
             }`}
           >
@@ -233,7 +233,7 @@ export function QuickReactionButton({
       aria-pressed={reacted}
       title={reacted ? `Remove :${favorite}:` : `React with :${favorite}: · ${meta.label}`}
       onClick={() => onToggle(favorite, reacted)}
-      className={`size-7 rounded-[4px] flex items-center justify-center ${
+      className={`size-7 rounded-chip flex items-center justify-center ${
         reacted ? "bg-accent-soft text-accent-text" : "text-fg-2 hover:bg-hover hover:text-fg"
       }`}
     >
@@ -269,7 +269,7 @@ export function ReactionPickerButton({
         onClick={() => onOpenChange(!open)}
         className={`${
           compact ? "size-7 justify-center" : "h-7 px-2 gap-1.5"
-        } rounded-[5px] text-[13px] text-fg-2 hover:bg-hover hover:text-fg flex items-center transition-colors ${
+        } rounded-control text-footnote text-fg-2 hover:bg-hover hover:text-fg flex items-center transition-colors ${
           open ? "bg-hover text-fg" : ""
         }`}
       >
@@ -325,14 +325,14 @@ export function MessageReactions({
           aria-label={`${g.emoji} reaction, ${g.count}`}
           aria-pressed={g.reacted}
           onClick={() => onToggle(g.emoji, g.reacted)}
-          className={`h-6 pl-1.5 pr-2 rounded-[4px] border inline-flex items-center gap-1 text-[11.5px] transition-colors ${
+          className={`h-6 pl-1.5 pr-2 rounded-chip border inline-flex items-center gap-1 text-caption transition-colors ${
             g.reacted
               ? "bg-accent-soft border-accent/40 text-accent-text font-medium"
               : "bg-subtle border-line text-fg-2 hover:bg-hover hover:border-line-strong"
           }`}
         >
           <EmojiIcon emoji={g.emoji} size={13} />
-          <span className="tabular text-[11px] leading-none">{g.count}</span>
+          <span className="tabular text-label leading-none">{g.count}</span>
         </button>
       ))}
       <div className="relative">
@@ -343,7 +343,7 @@ export function MessageReactions({
           aria-expanded={inlineOpen}
           title="Add reaction"
           onClick={() => setInlineOpen((v) => !v)}
-          className="h-6 px-1.5 rounded-[5px] border border-transparent text-fg-3 hover:bg-hover hover:border-line hover:text-fg inline-flex items-center justify-center transition-colors"
+          className="h-6 px-1.5 rounded-control border border-transparent text-fg-3 hover:bg-hover hover:border-line hover:text-fg inline-flex items-center justify-center transition-colors"
         >
           <SmilePlus className="size-3" />
         </button>

@@ -9,7 +9,7 @@ export function MessageListSkeleton({ rows = 6, compact = false }: { rows?: numb
     <div className={compact ? "px-4 py-4 space-y-5" : "px-6 py-5 space-y-6"} aria-label="Loading messages">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex items-start gap-3">
-          <Skeleton className={`${compact ? "size-7" : "size-9"} rounded-[6px] shrink-0`} />
+          <Skeleton className={`${compact ? "size-7" : "size-9"} rounded-container shrink-0`} />
           <div className="flex-1 space-y-2 pt-0.5">
             <div className="flex items-center gap-2">
               <Skeleton className="h-3.5 w-24" />
@@ -33,7 +33,7 @@ export function RowListSkeleton({ rows = 7 }: { rows?: number }) {
           <Skeleton className="h-3.5 w-9 shrink-0" />
           <Skeleton className={`h-3.5 ${W[i % W.length]} max-w-[420px]`} />
           <span className="flex-1" />
-          <Skeleton className="size-6 rounded-[4px] shrink-0" />
+          <Skeleton className="size-6 rounded-chip shrink-0" />
         </div>
       ))}
     </div>
@@ -45,7 +45,7 @@ export function InboxSkeleton() {
     <div className="divide-y divide-line border-b border-line" aria-label="Loading inbox">
       {Array.from({ length: 5 }).map((_, i) => (
         <div key={i} className="px-6 py-3 flex items-center gap-3">
-          <Skeleton className="size-8 rounded-[5px] shrink-0" />
+          <Skeleton className="size-8 rounded-control shrink-0" />
           <div className="flex-1 space-y-2">
             <div className="flex items-center gap-2">
               <Skeleton className="h-3.5 w-24" />
@@ -53,7 +53,7 @@ export function InboxSkeleton() {
             </div>
             <Skeleton className={`h-3.5 ${W[i % W.length]}`} />
           </div>
-          <Skeleton className="h-7 w-16 rounded-[5px]" />
+          <Skeleton className="h-7 w-16 rounded-control" />
         </div>
       ))}
     </div>
@@ -74,7 +74,7 @@ export function DetailSkeleton() {
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="contents">
               <Skeleton className="h-3.5 w-16" />
-              <Skeleton className="h-7 w-36 rounded-[6px]" />
+              <Skeleton className="h-7 w-36 rounded-container" />
             </div>
           ))}
         </div>
@@ -93,7 +93,7 @@ function SidebarSkeleton({ desktop }: { desktop: boolean }) {
         </div>
       )}
       <div className="px-3 pt-3 space-y-5">
-        <Skeleton nav className="h-8 w-full rounded-[5px]" />
+        <Skeleton nav className="h-8 w-full rounded-control" />
         <div className="space-y-3 px-1">
           <Skeleton nav className="h-4 w-24" />
           <Skeleton nav className="h-4 w-20" />
@@ -103,7 +103,7 @@ function SidebarSkeleton({ desktop }: { desktop: boolean }) {
             <Skeleton nav className="h-3 w-16" />
             {Array.from({ length: n }).map((_, i) => (
               <div key={i} className="flex items-center gap-2.5">
-                <Skeleton nav className={`size-6 ${g === 0 ? "rounded-[4px]" : "rounded-[5px]"}`} />
+                <Skeleton nav className={`size-6 ${g === 0 ? "rounded-chip" : "rounded-control"}`} />
                 <Skeleton nav className={`h-3.5 ${["w-24", "w-32", "w-20"][i]}`} />
               </div>
             ))}
@@ -128,7 +128,7 @@ export function WorkbenchSkeleton() {
         )}
         <div className="flex-1 min-h-0 grid" style={{ gridTemplateColumns: "56px minmax(0, 1fr)" }}>
           <nav className="bg-nav-rail border-r border-nav-line flex flex-col items-center py-3 gap-2">
-            <Skeleton nav className="size-9 rounded-[6px]" />
+            <Skeleton nav className="size-9 rounded-container" />
           </nav>
           <SidebarSkeleton desktop={desktop} />
         </div>
@@ -142,7 +142,7 @@ export function WorkbenchSkeleton() {
           <MessageListSkeleton rows={6} />
         </div>
         <div className="px-5 pb-4 pt-2">
-          <Skeleton className="h-[88px] w-full rounded-[6px]" />
+          <Skeleton className="h-[88px] w-full rounded-container" />
         </div>
       </main>
     </div>

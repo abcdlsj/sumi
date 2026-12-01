@@ -92,21 +92,21 @@ export function ActionCard({
         data-testid="action-card"
         data-card-type={card.card_type}
         data-card-status={card.status}
-        className="mt-1.5 rounded-[6px] border border-line-strong bg-card max-w-[440px] overflow-hidden"
+        className="mt-1.5 rounded-container border border-line-strong bg-card max-w-[440px] overflow-hidden"
       >
         <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2 bg-subtle/35">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="size-6 rounded-[5px] bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
+            <span className="size-6 rounded-control bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
               <Bot className="size-3.5" />
             </span>
-            <span className="text-[13.5px] font-semibold text-fg truncate">{card.title || "Create agent"}</span>
+            <span className="text-callout font-semibold text-fg truncate">{card.title || "Create agent"}</span>
           </div>
           {isPending && <Badge tone="warm">Pending</Badge>}
           {isExecuted && <Badge tone="online">Created</Badge>}
           {isDismissed && <Badge tone="neutral">Dismissed</Badge>}
         </div>
 
-        <div className="px-3.5 py-3 space-y-1.5 text-[13px]">
+        <div className="px-3.5 py-3 space-y-1.5 text-footnote">
           <div className="flex items-baseline gap-2">
             <span className="text-fg-3 w-12 shrink-0">Name</span>
             <span className="font-medium text-fg truncate">{params.display_name || "Auto-assigned"}</span>
@@ -120,7 +120,7 @@ export function ActionCard({
           {drv && (
             <div className="flex items-baseline gap-2">
               <span className="text-fg-3 w-12 shrink-0">Driver</span>
-              <span className="font-mono text-[12px] text-fg-2 truncate">{drv}</span>
+              <span className="font-mono text-caption text-fg-2 truncate">{drv}</span>
             </div>
           )}
         </div>
@@ -148,10 +148,10 @@ export function ActionCard({
                 </Button>
               </>
             ) : (
-              <span className="text-[12px] text-fg-3">Requires an admin or owner to confirm.</span>
+              <span className="text-caption text-fg-3">Requires an admin or owner to confirm.</span>
             )
           ) : isExecuted ? (
-            <div className="flex items-center gap-1.5 text-[12.5px] text-fg-2 min-w-0">
+            <div className="flex items-center gap-1.5 text-footnote text-fg-2 min-w-0">
               <CheckCircle2 className="size-3.5 text-online shrink-0" />
               <span className="truncate">
                 Created{" "}
@@ -170,7 +170,7 @@ export function ActionCard({
               </span>
             </div>
           ) : (
-            <span className="text-[12.5px] text-fg-3">
+            <span className="text-footnote text-fg-3">
               Dismissed{card.executed_by_name ? ` by ${card.executed_by_name}` : ""}
             </span>
           )}
@@ -185,13 +185,13 @@ export function ActionCard({
       data-testid="action-card"
       data-card-type={card.card_type}
       data-card-status={card.status}
-      className="mt-1.5 rounded-[6px] border border-line-strong bg-card max-w-[440px] px-3.5 py-2.5 flex items-center justify-between gap-2"
+      className="mt-1.5 rounded-container border border-line-strong bg-card max-w-[440px] px-3.5 py-2.5 flex items-center justify-between gap-2"
     >
       <div className="flex items-center gap-2 min-w-0">
         <Sparkles className="size-3.5 text-fg-3 shrink-0" />
         <div className="min-w-0">
-          <div className="text-[13.5px] font-medium text-fg truncate">{card.title}</div>
-          {card.description && <div className="text-[12.5px] text-fg-3 truncate">{card.description}</div>}
+          <div className="text-callout font-medium text-fg truncate">{card.title}</div>
+          {card.description && <div className="text-footnote text-fg-3 truncate">{card.description}</div>}
         </div>
       </div>
       <Badge tone={isPending ? "warm" : isExecuted ? "online" : "neutral"}>{card.status}</Badge>

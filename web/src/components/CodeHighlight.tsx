@@ -257,21 +257,21 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
-  const cardBg = readCssToken("--card", dark ? "#212630" : "#ffffff");
+  const cardBg = readCssToken("--card", dark ? "#252523" : "#ffffff");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
     setFailed(false);
     setSvg(null);
-    const subtle = readCssToken("--subtle", dark ? "#252b36" : "#f1f3f6");
-    const panel = readCssToken("--panel", dark ? "#1b1f27" : "#ffffff");
-    const line = readCssToken("--line", dark ? "#2d3340" : "#dfe2e8");
-    const lineStrong = readCssToken("--line-strong", dark ? "#3d4555" : "#c5cad4");
-    const text = readCssToken("--text", dark ? "#e6e9ef" : "#16181d");
-    const text3 = readCssToken("--text-3", dark ? "#8c95a6" : "#616876");
+    const subtle = readCssToken("--subtle", dark ? "#262624" : "#f5f4f1");
+    const panel = readCssToken("--panel", dark ? "#1d1d1b" : "#ffffff");
+    const line = readCssToken("--line", dark ? "#343432" : "#e3e1dd");
+    const lineStrong = readCssToken("--line-strong", dark ? "#5a5a56" : "#a9a6a2");
+    const text = readCssToken("--text", dark ? "#e6e6e2" : "#171515");
+    const text3 = readCssToken("--text-3", dark ? "#9a9a96" : "#6c6a6a");
     const accentColor = readCssToken("--accent", dark ? "#ff7a45" : "#f0602f");
-    const accentSoft = readCssToken("--accent-soft", dark ? "#352625" : "#fdeee7");
+    const accentSoft = readCssToken("--accent-soft", dark ? "#3a2a22" : "#fde8df");
     void import("mermaid")
       .then(async (mod) => {
         const mermaid = mod.default;
@@ -296,10 +296,10 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
             clusterBkg: subtle,
             clusterBorder: lineStrong,
             edgeLabelBackground: cardBg,
-            fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+            fontFamily: '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif',
             fontSize: "13px",
           },
-          fontFamily: "Inter, system-ui, sans-serif",
+          fontFamily: '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif',
         });
         const id = `sumi-mmd-${Math.random().toString(36).slice(2, 10)}`;
         const rendered = await mermaid.render(id, code.trim());
@@ -324,9 +324,9 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
   const showDiagram = mode === "diagram" && !failed;
 
   return (
-    <div className="my-2 rounded-[6px] border border-line bg-card overflow-hidden">
+    <div className="my-2 rounded-container border border-line bg-card overflow-hidden">
       <div className="h-8 px-2.5 border-b border-line bg-subtle/70 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11.5px] font-mono text-fg-3">
+        <div className="flex items-center gap-1.5 text-caption font-mono text-fg-3">
           <GitBranch className="size-3.5 text-fg-4" />
           <span>mermaid</span>
         </div>
@@ -337,27 +337,27 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
                 type="button"
                 aria-label="Zoom out diagram"
                 onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(1))))}
-                className="size-6 rounded-[4px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
+                className="size-6 rounded-chip text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
               >
                 <ZoomOut className="size-3.5" />
               </button>
-              <span className="tabular font-mono text-[11px] text-fg-4 w-9 text-center">{Math.round(zoom * 100)}%</span>
+              <span className="tabular font-mono text-label text-fg-4 w-9 text-center">{Math.round(zoom * 100)}%</span>
               <button
                 type="button"
                 aria-label="Zoom in diagram"
                 onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
-                className="size-6 rounded-[4px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
+                className="size-6 rounded-chip text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
               >
                 <ZoomIn className="size-3.5" />
               </button>
             </>
           )}
-          <div className="p-0.5 rounded-[4px] bg-subtle border border-line inline-flex items-center">
+          <div className="p-0.5 rounded-chip bg-subtle border border-line inline-flex items-center">
             <button
               type="button"
               onClick={() => setMode("diagram")}
               disabled={failed}
-              className={`h-5 px-1.5 rounded-[3px] text-[11px] font-medium transition-colors disabled:opacity-40 ${
+              className={`h-5 px-1.5 rounded-[4px] text-label font-medium transition-colors disabled:opacity-40 ${
                 showDiagram ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
               }`}
             >
@@ -366,7 +366,7 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
             <button
               type="button"
               onClick={() => setMode("code")}
-              className={`h-5 px-1.5 rounded-[3px] text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+              className={`h-5 px-1.5 rounded-[4px] text-label font-medium inline-flex items-center gap-1 transition-colors ${
                 !showDiagram ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
               }`}
             >
@@ -387,10 +387,10 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
             className="w-full border-0 block bg-card"
           />
         ) : (
-          <div className="px-3.5 py-4 text-[12.5px] text-fg-3 font-mono">Rendering diagram…</div>
+          <div className="px-3.5 py-4 text-footnote text-fg-3 font-mono">Rendering diagram…</div>
         )
       ) : (
-        <pre className="!my-0 !border-0 !rounded-none !bg-transparent p-3 text-[13px] leading-[1.55] font-mono overflow-x-auto">
+        <pre className="!my-0 !border-0 !rounded-none !bg-transparent p-3 text-footnote leading-[1.55] font-mono overflow-x-auto">
           <code>{code}</code>
         </pre>
       )}
@@ -439,7 +439,7 @@ export function CodeBlock({
       onClick={copy}
       aria-label={copied ? "Copied code" : "Copy code"}
       title={copied ? "Copied" : "Copy"}
-      className="h-6 px-2 rounded-[5px] text-[11.5px] text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 transition-colors shrink-0"
+      className="h-6 px-2 rounded-control text-caption text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 transition-colors shrink-0"
     >
       {copied ? <Check className="size-3.5 text-work" /> : <Copy className="size-3.5" />}
       <span>{copied ? "Copied" : "Copy"}</span>
@@ -494,9 +494,9 @@ export function CodeBlock({
 
   if (rawLang) {
     return (
-      <div className={`my-2 rounded-[6px] border border-line bg-subtle overflow-hidden ${className}`}>
+      <div className={`my-2 rounded-container border border-line bg-subtle overflow-hidden ${className}`}>
         <div className="h-8 px-3 border-b border-line bg-card/50 flex items-center justify-between gap-2">
-          <span className="font-mono text-[11.5px] text-fg-3 select-none truncate">{rawLang}</span>
+          <span className="font-mono text-caption text-fg-3 select-none truncate">{rawLang}</span>
           {copyBtn}
         </div>
         <pre className="!m-0 !border-0 !rounded-none !bg-transparent px-3.5 py-2.5 overflow-x-auto text-[length:var(--code-font-size)] leading-[1.55] font-mono scroll-thin">
@@ -508,7 +508,7 @@ export function CodeBlock({
 
   // Unlabelled fenced block: reserve a dedicated right column for Copy so it never overlaps line 1.
   return (
-    <div className={`group/code my-2 rounded-[6px] border border-line bg-subtle flex items-start overflow-hidden ${className}`}>
+    <div className={`group/code my-2 rounded-container border border-line bg-subtle flex items-start overflow-hidden ${className}`}>
       <pre className="!m-0 !border-0 !rounded-none !bg-transparent flex-1 min-w-0 px-3.5 py-2.5 overflow-x-auto text-[length:var(--code-font-size)] leading-[1.55] font-mono scroll-thin">
         {codeBody}
       </pre>
