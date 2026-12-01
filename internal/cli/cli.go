@@ -676,6 +676,8 @@ func Run(args []string, stdout io.Writer) int {
 	// Agent subcommands
 	agentCmd := &cobra.Command{Use: "agent", Short: "Manage agents"}
 	var agName, agRole, agDriver, agSrcConv, agProvider, agBaseURL, agModel string
+	var agAgyModel, agAgyEffort string
+	var agContextWindow int
 	var agCommand []string
 	agentCreateCmd := &cobra.Command{
 		Use: "create",
@@ -689,6 +691,15 @@ func Run(args []string, stdout io.Writer) int {
 				}
 				if cmd := parseCLIArgv(agCommand); len(cmd) > 0 {
 					cfg["command"] = cmd
+				}
+				if agAgyModel != "" {
+					cfg["agy_model"] = agAgyModel
+				}
+				if agAgyEffort != "" {
+					cfg["agy_effort"] = agAgyEffort
+				}
+				if agContextWindow > 0 {
+					cfg["context_window"] = agContextWindow
 				}
 			default:
 				cfg["base_url"] = agBaseURL
@@ -714,8 +725,11 @@ func Run(args []string, stdout io.Writer) int {
 	agentCreateCmd.Flags().StringVar(&agName, "name", "", "display_name (auto-assigned from the name pool when omitted)")
 	agentCreateCmd.Flags().StringVar(&agRole, "role", "", "role text")
 	agentCreateCmd.Flags().StringVar(&agDriver, "driver", "builtin", "builtin|acp")
-	agentCreateCmd.Flags().StringVar(&agProvider, "provider", "", "acp provider: pi|codex|claude")
+	agentCreateCmd.Flags().StringVar(&agProvider, "provider", "", "acp provider: pi|codex|claude|agy")
 	agentCreateCmd.Flags().StringArrayVar(&agCommand, "command", nil, "acp launch command (repeatable or space-separated)")
+	agentCreateCmd.Flags().StringVar(&agAgyModel, "agy-model", "", "acp/agy model slug (e.g. gemini-4-hydrogen)")
+	agentCreateCmd.Flags().StringVar(&agAgyEffort, "agy-effort", "", "acp/agy thinking effort: low|medium|high|xhigh|max")
+	agentCreateCmd.Flags().IntVar(&agContextWindow, "context-window", 0, "acp context window override in tokens")
 	agentCreateCmd.Flags().StringVar(&agBaseURL, "base-url", "", "builtin OpenAI-compatible base URL")
 	agentCreateCmd.Flags().StringVar(&agModel, "model", "", "builtin model")
 	agentCreateCmd.Flags().StringVar(&agSrcConv, "source-conversation", "", "optional conversation id")
