@@ -516,7 +516,7 @@ function MessageComposer({
     <form onSubmit={(e) => void handleSend(e)} className="px-5 pt-1 pb-3.5">
       <div
         {...draft.dropProps}
-        className={`relative bg-card border-[1.5px] rounded-dialog focus-within:border-ink transition-[border-color,background-color] ${
+        className={`relative bg-card border-[1.5px] rounded-[10px] focus-within:border-ink transition-[border-color,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >
@@ -590,7 +590,7 @@ function MessageComposer({
           }}
           placeholder={replyingTo ? "Reply in thread…" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
           aria-label={replyingTo ? "Reply in thread" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
-          className="block w-full px-3.5 pt-2.5 pb-1.5 min-h-[44px] text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
+          className="block w-full px-3.5 pt-3 pb-1.5 min-h-[44px] text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
         />
         <AttachmentDraftRow draft={draft} />
         <div className="px-1.5 pt-0.5 pb-1.5 flex items-center justify-between gap-2">
@@ -608,7 +608,7 @@ function MessageComposer({
             </button>
           </div>
           <div className="flex items-center gap-3">
-            <span className="font-mono text-label text-fg-4 hidden md:inline">
+            <span className={`font-mono text-label text-fg-4 hidden ${composer ? "" : "md:inline"}`}>
               {sendKey === "mod_enter" ? (
                 <>
                   <kbd>{isMacPlatform() ? "⌘" : "Ctrl"}+Enter</kbd> send · <kbd>Enter</kbd> newline
@@ -1222,7 +1222,7 @@ export function ConversationView({
           ) : (
             <Hash className="size-4 text-fg-3 shrink-0" />
           )}
-          <h1 className="text-subhead font-semibold text-fg shrink-0">
+          <h1 className="text-headline font-semibold text-fg shrink-0 tracking-[-0.01em]">
             {conv.kind === "dm" && peer ? (
               <button
                 type="button"
@@ -1246,8 +1246,7 @@ export function ConversationView({
             const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
             return (
               <>
-                <span className="w-px h-4 bg-line-strong shrink-0" />
-                <span className="text-callout text-fg-3 truncate" title={sub}>{sub}</span>
+                <span className="min-w-0 text-caption text-fg-4 truncate self-baseline pt-[3px]" title={sub}>{sub}</span>
               </>
             );
           })()}
@@ -1536,6 +1535,7 @@ export function ConversationView({
             </div>
           )}
         </div>
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-panel to-transparent z-10" />
         <NewMessagesPill count={newCount} farFromEnd={farFromEnd} onClick={jumpToEnd} />
       </div>
 

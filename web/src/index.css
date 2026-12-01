@@ -596,16 +596,18 @@ html.desktop .titlebar-drag textarea {
   overflow-wrap: anywhere;
 }
 .md > * + * {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .md a {
   color: var(--link);
-  text-decoration: none;
-}
-.md a:hover {
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  transition: text-decoration-color 120ms ease-out;
+}
+.md a:hover {
+  text-decoration-color: currentColor;
 }
 .md strong {
   font-weight: 600;
@@ -692,16 +694,25 @@ html.desktop .titlebar-drag textarea {
 .md > h4:first-child {
   margin-top: 0;
 }
+/* Tables size to their content inside a hairline card; MessageBody wraps them in .md-table. */
+.md .md-table {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--card);
+}
 .md table {
-  width: 100%;
   border-collapse: collapse;
-  font-size: 0.92em;
+  font-size: 14px;
+  line-height: 20px;
 }
 .md th,
 .md td {
   border-bottom: 1px solid var(--line);
   border-right: 1px solid var(--line);
-  padding: 0.4em 0.75em;
+  padding: 6px 12px;
   text-align: left;
 }
 .md th:last-child,

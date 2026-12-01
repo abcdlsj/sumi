@@ -329,7 +329,7 @@ export const MessageBody = memo(function MessageBody({
       },
       table({ children }) {
         return (
-          <div className="my-2 overflow-x-auto rounded-container border border-line bg-card">
+          <div className="md-table my-2">
             <table>{children}</table>
           </div>
         );
