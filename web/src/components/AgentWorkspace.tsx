@@ -34,6 +34,7 @@ import {
   type WorkspaceFileNode,
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
+import { HtmlPreview, isHtmlFile } from "./Attachments";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { MessageBody } from "./MessageBody";
 import { ResizeHandle } from "./Resize";
@@ -50,7 +51,7 @@ function readHiddenPref(): boolean {
 }
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif"]);
-const CODE_EXTS = new Set(["ts", "tsx", "js", "jsx", "go", "py", "rs", "sh", "bash", "zsh", "json", "yaml", "yml", "toml", "sql", "css", "html", "xml", "c", "cpp", "h"]);
+const CODE_EXTS = new Set(["ts", "tsx", "js", "jsx", "go", "py", "rs", "sh", "bash", "zsh", "json", "yaml", "yml", "toml", "sql", "css", "html", "htm", "xml", "c", "cpp", "h"]);
 
 function fileExt(name: string): string {
   const idx = name.lastIndexOf(".");
@@ -136,7 +137,7 @@ export function AgentWorkspace({
   const [fileContent, setFileContent] = useState<WorkspaceFileContent | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [mdMode, setMdMode] = useState<"preview" | "raw">("preview");
+  const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
   const [copiedPath, setCopiedPath] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -184,7 +185,7 @@ export function AgentWorkspace({
       setFileLoading(true);
       setFileError(null);
       setFileContent(null);
-      setMdMode("preview");
+      setViewMode("preview");
       try {
         const res = isMemory
           ? await api.readAgentMemoryFile(spaceSlug, member.id, relPath)
@@ -353,8 +354,11 @@ export function AgentWorkspace({
       );
     }
     const md = isMarkdown(selectedFile);
+    const html = isHtmlFile(selectedFile, fileContent?.mime_type);
+    const hasPreviewToggle = md || html;
     const fileName = selectedFile.split("/").pop() ?? selectedFile;
     const isText = Boolean(fileContent && !fileContent.binary && fileContent.encoding !== "base64");
+    const showingHtmlPreview = Boolean(fileContent && isText && html && viewMode === "preview");
 
     return (
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -377,26 +381,26 @@ export function AgentWorkspace({
               <div className="text-label font-mono text-fg-4 truncate">{selectedFile}</div>
             )}
           </div>
-          {md && isText && (
+          {hasPreviewToggle && isText && (
             <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center shrink-0">
               <button
                 type="button"
-                onClick={() => setMdMode("preview")}
+                onClick={() => setViewMode("preview")}
                 className={`h-6 px-2 rounded-chip text-caption font-medium border transition-colors ${
-                  mdMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
+                  viewMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                 }`}
               >
                 Preview
               </button>
               <button
                 type="button"
-                onClick={() => setMdMode("raw")}
+                onClick={() => setViewMode("code")}
                 className={`h-6 px-2 rounded-chip text-caption font-medium border inline-flex items-center gap-1 transition-colors ${
-                  mdMode === "raw" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
+                  viewMode === "code" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                 }`}
               >
                 <Code2 className="size-3" />
-                Raw
+                {html ? "Code" : "Raw"}
               </button>
             </div>
           )}
@@ -412,7 +416,7 @@ export function AgentWorkspace({
           )}
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto scroll-thin bg-bg/40">
+        <div className={`flex-1 min-h-0 bg-bg/40 ${showingHtmlPreview ? "overflow-hidden" : "overflow-auto scroll-thin"}`}>
           {fileLoading ? (
             <div className="h-40 flex items-center justify-center gap-2 text-footnote text-fg-3">
               <Loader2 className="size-4 animate-spin" />
@@ -437,7 +441,9 @@ export function AgentWorkspace({
                 className="max-w-full max-h-[65vh] rounded-container border border-line object-contain bg-card"
               />
             </div>
-          ) : fileContent && md && mdMode === "preview" ? (
+          ) : showingHtmlPreview && fileContent ? (
+            <HtmlPreview title={fileName} html={fileContent.content} />
+          ) : fileContent && md && viewMode === "preview" ? (
             <div className="p-4 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
               <MessageBody
                 body={fileContent.content}
@@ -603,7 +609,7 @@ export function AgentWorkspace({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {toolbar}
+      {!selectedFile && toolbar}
       {selectedFile ? renderFileViewer(true) : renderTreePane()}
 
       {fullscreen &&

@@ -315,6 +315,51 @@ describe("AgentDetail activity", () => {
     expect(await screen.findByText("Hello world!")).toBeTruthy();
   });
 
+  it("previews HTML files in Workspace with Code toggle and hides the redundant directory toolbar", async () => {
+    const htmlSource = "<!doctype html><html><body><h1>Redesign</h1></body></html>";
+    vi.spyOn(api, "listAgentWorkspace").mockResolvedValue({
+      root_path: "/tmp/agents/a1/workspace",
+      path: "",
+      entries: [{ name: "redesign.html", path: "redesign.html", is_dir: false, size: htmlSource.length, mtime_ms: Date.now() }],
+    });
+    vi.spyOn(api, "readAgentWorkspaceFile").mockResolvedValue({
+      path: "redesign.html",
+      size: htmlSource.length,
+      mtime_ms: Date.now(),
+      binary: false,
+      encoding: "utf8",
+      content: htmlSource,
+    });
+
+    renderAgent({});
+    fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    expect(await screen.findByRole("button", { name: "Expand workspace" })).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: /redesign\.html/ }));
+    let frame: HTMLIFrameElement | null = null;
+    await waitFor(() => {
+      frame = document.querySelector('iframe[title="redesign.html"]');
+      expect(frame).toBeTruthy();
+    });
+    expect(frame!.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame!.getAttribute("srcdoc")).toBe(htmlSource);
+
+    // Directory toolbar is hidden while viewing a file so Copy / Expand are not duplicated.
+    expect(screen.queryByRole("button", { name: "Expand workspace" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy workspace path" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand workspace viewer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy file" })).toBeTruthy();
+
+    // Switch to Code view.
+    fireEvent.click(screen.getByRole("button", { name: "Code" }));
+    expect(document.querySelector('iframe[title="redesign.html"]')).toBeNull();
+    expect(screen.getByText(/Redesign/)).toBeTruthy();
+
+    // Returning to Files restores the directory toolbar.
+    fireEvent.click(screen.getByRole("button", { name: "Files" }));
+    expect(await screen.findByRole("button", { name: "Expand workspace" })).toBeTruthy();
+  });
+
   it("switches to the Memory tab and renders MEMORY.md", async () => {
     const listSpy = vi.spyOn(api, "listAgentMemory").mockResolvedValue({
       root_path: "/tmp/agents/a1/memory",

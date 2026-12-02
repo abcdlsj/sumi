@@ -95,6 +95,45 @@ describe("MessageAttachments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview agent-chart.png" }));
     expect(screen.getByRole("dialog", { name: "agent-chart.png" })).toBeTruthy();
   });
+
+  it("renders HTML attachments in a sandboxed preview iframe and switches to source code", async () => {
+    const htmlDoc: Attachment = {
+      id: "att-html",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "mockup.html",
+      media_type: "text/html",
+      size_bytes: 64,
+      created_at: "2026-11-20T10:03:00Z",
+    };
+    const htmlSource = "<!doctype html><html><body><h1>Mockup</h1></body></html>";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      text: async () => htmlSource,
+    } as Response);
+
+    render(<MessageAttachments spaceSlug="studio" attachments={[htmlDoc]} />);
+
+    const inlineFrame = await screen.findByTitle("mockup.html");
+    expect(inlineFrame.tagName).toBe("IFRAME");
+    expect(inlineFrame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(inlineFrame.getAttribute("srcdoc")).toBe(htmlSource);
+
+    // Switch inline card to Code view.
+    fireEvent.click(screen.getByRole("button", { name: "Code" }));
+    expect(screen.queryByTitle("mockup.html")).toBeNull();
+    expect(screen.getByText(/Mockup/)).toBeTruthy();
+
+    // Expand to full modal and switch back to Preview.
+    fireEvent.click(screen.getByRole("button", { name: "Preview mockup.html" }));
+    const dialog = await screen.findByRole("dialog", { name: "mockup.html" });
+    expect(within(dialog).getByText(/Mockup/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
+    const modalFrame = within(dialog).getByTitle("mockup.html");
+    expect(modalFrame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(modalFrame.getAttribute("srcdoc")).toBe(htmlSource);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("closing overlays with the window shortcut", () => {

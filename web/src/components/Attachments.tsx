@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, Eye, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
@@ -9,7 +9,7 @@ import { MessageBody } from "./MessageBody";
 const PREVIEWABLE_EXTS = new Set([
   "md", "markdown", "txt", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "xml",
   "diff", "patch", "go", "ts", "tsx", "js", "jsx", "py", "rs", "sh", "bash", "zsh",
-  "sql", "css", "html", "c", "cpp", "h", "java", "rb", "swift", "kt", "graphql",
+  "sql", "css", "html", "htm", "c", "cpp", "h", "java", "rb", "swift", "kt", "graphql",
 ]);
 const MAX_INLINE_PREVIEW_BYTES = 1024 * 1024;
 
@@ -31,6 +31,33 @@ function fileExtension(name: string): string {
 export function isMarkdownFile(name: string): boolean {
   const ext = fileExtension(name);
   return ext === "md" || ext === "markdown";
+}
+
+export function isHtmlFile(name: string, mediaType?: string): boolean {
+  if (mediaType?.toLowerCase().split(";")[0]?.trim() === "text/html") return true;
+  const ext = fileExtension(name);
+  return ext === "html" || ext === "htm";
+}
+
+/** Sandboxed HTML preview isolated on an opaque origin (no allow-same-origin). */
+export function HtmlPreview({
+  title,
+  html,
+  className = "w-full h-full border-0 block bg-white",
+}: {
+  title: string;
+  html: string;
+  className?: string;
+}) {
+  return (
+    <iframe
+      title={title}
+      srcDoc={html}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      className={className}
+    />
+  );
 }
 
 export function isPreviewableDocument(a: Attachment): boolean {
@@ -427,25 +454,30 @@ function ImageLightbox({
   );
 }
 
-/** In-app preview modal for text, Markdown, JSON, and code attachments reusing the shared renderer. */
+/** In-app preview modal for text, Markdown, HTML, JSON, and code attachments reusing the shared renderer. */
 function DocumentPreviewModal({
   spaceSlug,
   attachment,
   initialContent,
+  initialMode = "preview",
   onClose,
 }: {
   spaceSlug: string;
   attachment: Attachment;
   initialContent?: string | null;
+  initialMode?: "preview" | "code";
   onClose: () => void;
 }) {
   const [content, setContent] = useState<string | null>(initialContent ?? null);
   const [loading, setLoading] = useState(initialContent === undefined || initialContent === null);
   const [error, setError] = useState<string | null>(null);
-  const [mdMode, setMdMode] = useState<"preview" | "raw">("preview");
+  const [viewMode, setViewMode] = useState<"preview" | "code">(initialMode);
   const [copied, setCopied] = useState(false);
   const url = api.attachmentURL(spaceSlug, attachment.id);
   const md = isMarkdownFile(attachment.name);
+  const html = isHtmlFile(attachment.name, attachment.media_type);
+  const hasPreviewToggle = md || html;
+  const showingHtmlPreview = content !== null && html && viewMode === "preview";
   const lang = languageFromPath(attachment.name);
 
   useEffect(() => {
@@ -504,7 +536,9 @@ function DocumentPreviewModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[840px] max-h-[82vh] rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in"
+        className={`w-full rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in ${
+          showingHtmlPreview ? "max-w-[960px] h-[82vh]" : "max-w-[840px] max-h-[82vh]"
+        }`}
       >
         <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -513,26 +547,26 @@ function DocumentPreviewModal({
             <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {md && content !== null && (
+            {hasPreviewToggle && content !== null && (
               <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center">
                 <button
                   type="button"
-                  onClick={() => setMdMode("preview")}
+                  onClick={() => setViewMode("preview")}
                   className={`h-6 px-2 rounded-chip text-caption font-medium border transition-colors ${
-                    mdMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
+                    viewMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                   }`}
                 >
                   Preview
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMdMode("raw")}
+                  onClick={() => setViewMode("code")}
                   className={`h-6 px-2 rounded-chip text-caption font-medium border inline-flex items-center gap-1 transition-colors ${
-                    mdMode === "raw" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
+                    viewMode === "code" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                   }`}
                 >
                   <Code2 className="size-3" />
-                  Raw
+                  {html ? "Code" : "Raw"}
                 </button>
               </div>
             )}
@@ -570,7 +604,7 @@ function DocumentPreviewModal({
             </button>
           </div>
         </div>
-        <div className="flex-1 min-h-0 overflow-auto scroll-thin bg-bg/40">
+        <div className={`flex-1 min-h-0 bg-bg/40 ${showingHtmlPreview ? "overflow-hidden" : "overflow-auto scroll-thin"}`}>
           {loading ? (
             <div className="h-44 flex items-center justify-center gap-2 text-callout text-fg-3">
               <Loader2 className="size-4 animate-spin" />
@@ -578,7 +612,9 @@ function DocumentPreviewModal({
             </div>
           ) : error ? (
             <div className="p-6 text-center text-callout text-fg-3">{error}</div>
-          ) : content !== null && md && mdMode === "preview" ? (
+          ) : showingHtmlPreview ? (
+            <HtmlPreview title={attachment.name} html={content} />
+          ) : content !== null && md && viewMode === "preview" ? (
             <div className="p-5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
               <MessageBody body={content} members={[]} />
             </div>
@@ -658,7 +694,7 @@ function InlineImage({
   );
 }
 
-/** Inline preview card for text, Markdown, JSON, and code attachments; clicking Preview opens the full modal. */
+/** Inline preview card for text, Markdown, HTML, JSON, and code attachments; clicking Expand opens the full modal. */
 function InlineDocumentCard({
   spaceSlug,
   attachment,
@@ -666,15 +702,17 @@ function InlineDocumentCard({
 }: {
   spaceSlug: string;
   attachment: Attachment;
-  onPreview: (content: string | null) => void;
+  onPreview: (content: string | null, mode?: "preview" | "code") => void;
 }) {
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(attachment.size_bytes <= MAX_INLINE_PREVIEW_BYTES);
   const [error, setError] = useState<string | null>(
     attachment.size_bytes > MAX_INLINE_PREVIEW_BYTES ? "File is larger than 1 MB. Download to inspect locally." : null,
   );
+  const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
   const url = api.attachmentURL(spaceSlug, attachment.id);
   const md = isMarkdownFile(attachment.name);
+  const html = isHtmlFile(attachment.name, attachment.media_type);
   const lang = languageFromPath(attachment.name);
 
   useEffect(() => {
@@ -715,15 +753,38 @@ function InlineDocumentCard({
           <span className="truncate text-footnote font-medium text-fg">{attachment.name}</span>
           <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
         </div>
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {html && content !== null && (
+            <div className="p-0.5 rounded-chip bg-subtle border border-line inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => setViewMode("preview")}
+                className={`h-5 px-1.5 rounded-[4px] text-label font-medium transition-colors ${
+                  viewMode === "preview" ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
+                }`}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("code")}
+                className={`h-5 px-1.5 rounded-[4px] text-label font-medium inline-flex items-center gap-1 transition-colors ${
+                  viewMode === "code" ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
+                }`}
+              >
+                <Code2 className="size-3" />
+                Code
+              </button>
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => onPreview(content)}
+            onClick={() => onPreview(content, viewMode)}
             title={`Preview ${attachment.name}`}
             aria-label={`Preview ${attachment.name}`}
             className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
           >
-            <Eye className="size-3.5" />
+            <Maximize2 className="size-3.5" />
           </button>
           <a
             href={url}
@@ -743,6 +804,8 @@ function InlineDocumentCard({
         </div>
       ) : error ? (
         <div className="px-3.5 py-2.5 text-footnote text-fg-3">{error}</div>
+      ) : content !== null && html && viewMode === "preview" ? (
+        <HtmlPreview title={attachment.name} html={content} className="w-full h-[220px] border-0 block bg-white" />
       ) : preview ? (
         <div
           className={`max-h-[180px] overflow-hidden bg-bg/30 ${preview.truncated ? "mask-fade-b" : ""}`}
@@ -774,7 +837,7 @@ export function MessageAttachments({
   attachments?: Attachment[];
 }) {
   const [imagePreviewIdx, setImagePreviewIdx] = useState<number | null>(null);
-  const [docPreview, setDocPreview] = useState<{ attachment: Attachment; content: string | null } | null>(null);
+  const [docPreview, setDocPreview] = useState<{ attachment: Attachment; content: string | null; mode: "preview" | "code" } | null>(null);
   if (!attachments || attachments.length === 0) return null;
   const images = attachments.filter((a) => isImage(a.media_type, a.name));
   const previewableDocs = attachments.filter((a) => !isImage(a.media_type, a.name) && isPreviewableDocument(a));
@@ -796,7 +859,7 @@ export function MessageAttachments({
               key={a.id}
               spaceSlug={spaceSlug}
               attachment={a}
-              onPreview={(content) => setDocPreview({ attachment: a, content })}
+              onPreview={(content, mode = "preview") => setDocPreview({ attachment: a, content, mode })}
             />
           ))}
         </div>
@@ -839,6 +902,7 @@ export function MessageAttachments({
           spaceSlug={spaceSlug}
           attachment={docPreview.attachment}
           initialContent={docPreview.content}
+          initialMode={docPreview.mode}
           onClose={() => setDocPreview(null)}
         />
       )}
