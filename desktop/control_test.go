@@ -530,3 +530,77 @@ func TestControlServerComputerPairEndpoint(t *testing.T) {
 		t.Fatalf("unexpected ticket response: status=%d ticket=%+v", resp.StatusCode, ticket)
 	}
 }
+
+func TestControlServerOfflineAndReconnect(t *testing.T) {
+	rt := newRuntime(Config{
+		ServerURL: "https://remote.sumi.team",
+		DataDir:   t.TempDir(),
+	}, slog.New(slog.DiscardHandler))
+	defer rt.detach()
+
+	cs, err := startControlServer(
+		rt,
+		func(context.Context, string) (desktopServerState, error) { return desktopServerState{}, nil },
+		func(string) error { return nil },
+		func() error { return nil },
+		func() error { return nil },
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	if err != nil {
+		t.Fatalf("start control server: %v", err)
+	}
+	defer cs.shutdown()
+
+	// Offline page rejects missing/bad token.
+	resp, err := http.Get(cs.baseURL + "/desktop/offline?token=wrong")
+	if err != nil {
+		t.Fatalf("GET /desktop/offline bad token: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for bad token, got %d", resp.StatusCode)
+	}
+
+	// Offline page renders HTML with server URL and Switch to Local action for remote server.
+	resp, err = http.Get(cs.offlineURL("Tunnel dropped"))
+	if err != nil {
+		t.Fatalf("GET /desktop/offline: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	html := string(body)
+	if !strings.Contains(html, "Server disconnected") || !strings.Contains(html, "https://remote.sumi.team") || !strings.Contains(html, "Switch to Local") {
+		t.Fatalf("offline page missing expected content: %q", html)
+	}
+
+	// POST /desktop/reconnect accepts origin == cs.baseURL (the offline page itself).
+	cs.setReconnectHandler(func(context.Context) error { return errServerUnreachable })
+	req, _ := http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/reconnect", nil)
+	req.Header.Set("Origin", cs.baseURL)
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/reconnect unreachable: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected 502 when unreachable, got %d", resp.StatusCode)
+	}
+
+	cs.setReconnectHandler(func(context.Context) error { return nil })
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/reconnect", nil)
+	req.Header.Set("Origin", cs.baseURL)
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/reconnect ok: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on reconnect success, got %d", resp.StatusCode)
+	}
+}

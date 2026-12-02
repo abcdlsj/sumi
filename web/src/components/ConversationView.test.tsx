@@ -148,7 +148,7 @@ describe("message stream", () => {
     box.scrollTop = 80;
     fireEvent.scroll(box);
     fireEvent.change(screen.getByRole("textbox", { name: "Message #engineering" }), { target: { value: "on it" } });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message #engineering" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message #engineering" }), { key: "Enter", metaKey: true });
 
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
     await arrive(qc, box, [msg(1), msg(2), msg(3, lisi, "on it")], 700);
@@ -227,7 +227,7 @@ describe("composer", () => {
     const view = renderView();
     const box = await screen.findByRole("textbox", { name: "Message #engineering" });
     fireEvent.change(box, { target: { value: "shipping it" } });
-    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(""));
     expect(document.activeElement).toBe(box);
@@ -279,7 +279,7 @@ describe("@mention autocomplete", () => {
 
     fireEvent.keyDown(box, { key: "ArrowDown" });
     expect(within(list).getAllByRole("option")[1].getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
 
     expect((box as HTMLTextAreaElement).value).toBe("@Sam ");
     expect(api.sendMessage).not.toHaveBeenCalled();

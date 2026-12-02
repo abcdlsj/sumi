@@ -9,7 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func attachNativeWebViewConfig(_ *application.App, _ *application.WebviewWindow, _ *slog.Logger) func() {
+func attachNativeWebViewConfig(_ *application.App, _ *application.WebviewWindow, _ string, _ *slog.Logger) func() {
 	return func() {}
 }
 

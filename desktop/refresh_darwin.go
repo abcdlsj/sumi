@@ -10,6 +10,7 @@ package main
 #import <WebKit/WebKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <stdlib.h>
 
 static WKWebView *sumiFindWebViewInView(NSView *view) {
 	if (!view) {
@@ -238,6 +239,73 @@ static int sumiAlignTrafficLights(NSWindow *window, CGFloat headerHeight, CGFloa
 @end
 
 static char sumiTrafficLightKeeperKey;
+static char sumiOfflineURLKey;
+
+static void sumiHandleNavigationFailure(id self, SEL _cmd, WKWebView *webView, WKNavigation *navigation, NSError *error) {
+	(void)self;
+	(void)_cmd;
+	(void)navigation;
+	if (!webView || !error) {
+		return;
+	}
+	if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled) {
+		return;
+	}
+	NSString *current = webView.URL.absoluteString;
+	if (current && [current containsString:@"/desktop/offline"]) {
+		return;
+	}
+	NSString *base = objc_getAssociatedObject(webView, &sumiOfflineURLKey);
+	if (!base || base.length == 0) {
+		return;
+	}
+	NSString *reason = error.localizedDescription ?: @"Unable to load the server.";
+	NSString *encoded = [reason stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+	NSString *sep = [base containsString:@"?"] ? @"&" : @"?";
+	NSString *target = [NSString stringWithFormat:@"%@%@reason=%@", base, sep, encoded ?: @""];
+	NSURL *url = [NSURL URLWithString:target];
+	if (url) {
+		[webView loadRequest:[NSURLRequest requestWithURL:url]];
+	}
+}
+
+static void sumiInstallNavigationFallback(WKWebView *webView, const char *offlineURLC) {
+	if (!webView || !offlineURLC || offlineURLC[0] == '\0') {
+		return;
+	}
+	NSString *offlineURL = [NSString stringWithUTF8String:offlineURLC];
+	if (!offlineURL) {
+		return;
+	}
+	objc_setAssociatedObject(webView, &sumiOfflineURLKey, offlineURL, OBJC_ASSOCIATION_COPY_NONATOMIC);
+	id delegate = webView.navigationDelegate;
+	if (!delegate) {
+		return;
+	}
+	Class cls = object_getClass(delegate);
+	if (!cls) {
+		return;
+	}
+	SEL provSel = @selector(webView:didFailProvisionalNavigation:withError:);
+	if (!class_respondsToSelector(cls, provSel)) {
+		class_addMethod(cls, provSel, (IMP)sumiHandleNavigationFailure, "v@:@@@");
+	}
+	SEL navSel = @selector(webView:didFailNavigation:withError:);
+	if (!class_respondsToSelector(cls, navSel)) {
+		class_addMethod(cls, navSel, (IMP)sumiHandleNavigationFailure, "v@:@@@");
+	}
+}
+
+static void sumiSetWindowOfflineFallback(void *nsWindowPtr, const char *offlineURLC) {
+	if (!nsWindowPtr || ![NSThread isMainThread]) {
+		return;
+	}
+	@autoreleasepool {
+		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
+		WKWebView *webView = sumiFindWebView(window);
+		sumiInstallNavigationFallback(webView, offlineURLC);
+	}
+}
 
 static int sumiInstallTrafficLightKeeper(NSWindow *window) {
 	if (!window) {
@@ -531,7 +599,7 @@ func probeTrafficLightAlignment() trafficLightProbeResult {
 // attachNativeWebViewConfig applies macOS WKWebView settings (120Hz ProMotion refresh and
 // overscroll/rubber-band disable) as soon as the main WebviewWindow's native NSWindow exists.
 // It returns a synchronous main-thread helper that guarantees configuration has run before reveal.
-func attachNativeWebViewConfig(app *application.App, window *application.WebviewWindow, logger *slog.Logger) func() {
+func attachNativeWebViewConfig(app *application.App, window *application.WebviewWindow, offlineBaseURL string, logger *slog.Logger) func() {
 	var done atomic.Bool
 	applyNow := func() {
 		if done.Load() || window == nil {
@@ -540,6 +608,11 @@ func attachNativeWebViewConfig(app *application.App, window *application.Webview
 		found, refreshUnlocked, overscrollApplied := configureNativeWindowWebView(window.NativeWindow())
 		if !found {
 			return
+		}
+		if offlineBaseURL != "" {
+			cURL := C.CString(offlineBaseURL)
+			C.sumiSetWindowOfflineFallback(window.NativeWindow(), cURL)
+			C.free(unsafe.Pointer(cURL))
 		}
 		done.Store(true)
 		logger.Info(

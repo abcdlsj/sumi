@@ -46,10 +46,12 @@ func main() {
 	rt := newRuntime(cfg, logger)
 	bootCtx := context.Background()
 	// Boot or hot-upgrade detached dependencies before first paint so the window opens straight onto the Server origin.
-	if err := rt.ensureServer(bootCtx); err != nil {
-		logger.Error("Cannot start local server", "error", err.Error())
+	initialServerErr := rt.ensureServer(bootCtx)
+	if initialServerErr != nil {
+		logger.Error("Cannot reach server on startup", "error", initialServerErr.Error())
+	} else {
+		rt.startDaemon(bootCtx)
 	}
-	rt.startDaemon(bootCtx)
 
 	var (
 		app              *application.App
@@ -232,19 +234,41 @@ func main() {
 		},
 	})
 
+	onReconnect := func(ctx context.Context) error {
+		if err := rt.ensureServer(ctx); err != nil {
+			return err
+		}
+		if rt.hasComputerToken() {
+			rt.startDaemon(bootCtx)
+		}
+		refreshStatus()
+		targetURL := buildStartURL(rt.serverURL(), nil)
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			if window != nil {
+				application.InvokeAsync(func() { window.SetURL(targetURL) })
+			}
+		}()
+		return nil
+	}
+
 	ctrl, err = startControlServer(rt, onSwitch, onOpenURL, onHideWindow, onRevealWindow, upd, logger)
 	if err != nil {
 		logger.Warn("Desktop control server unavailable", "error", err.Error())
 	} else {
 		ctrl.setPairHandler(onPair)
+		ctrl.setReconnectHandler(onReconnect)
 	}
 
 	var initPairer *pairer
 	var initTicket *pairingTicket
-	if cfg.ServerURL == defaultServerURL && !rt.hasComputerToken() {
+	if initialServerErr == nil && cfg.ServerURL == defaultServerURL && !rt.hasComputerToken() {
 		initPairer, initTicket = preparePairing(cfg.ServerURL)
 	}
 	startURL := buildStartURL(cfg.ServerURL, initTicket)
+	if initialServerErr != nil && ctrl != nil {
+		startURL = ctrl.offlineURL("Could not reach the configured server on startup.")
+	}
 
 	app = application.New(application.Options{
 		Name:        "Sumi",
@@ -324,7 +348,27 @@ func main() {
 		window.Hide()
 		e.Cancel()
 	})
-	ensureConfigured = attachNativeWebViewConfig(app, window, logger)
+	window.OnWindowEvent(events.Mac.WebViewWebContentProcessDidTerminate, func(*application.WindowEvent) {
+		logger.Warn("WebView content process terminated; recovering")
+		go func() {
+			ctx, cancel := context.WithTimeout(bootCtx, 3*time.Second)
+			err := rt.ensureServer(ctx)
+			cancel()
+			if window == nil {
+				return
+			}
+			target := buildStartURL(rt.serverURL(), nil)
+			if err != nil && ctrl != nil {
+				target = ctrl.offlineURL("The connection to the server was interrupted.")
+			}
+			application.InvokeAsync(func() { window.SetURL(target) })
+		}()
+	})
+	offlineBase := ""
+	if ctrl != nil {
+		offlineBase = ctrl.offlineURL("")
+	}
+	ensureConfigured = attachNativeWebViewConfig(app, window, offlineBase, logger)
 	installApplicationMenu(app, window)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {

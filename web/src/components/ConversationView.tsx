@@ -41,6 +41,7 @@ import { AttachmentDraftRow, AttachmentPicker, MessageAttachments, useAttachment
 import { CollapsibleMessage } from "./CollapsibleMessage";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
+import { appendQuoteToDraft, SelectionQuotePopover } from "./SelectionQuote";
 import { MessageReactions, QuickReactionButton, ReactionPickerButton, useQuickReactionEmoji, useReactionToggle } from "./Reactions";
 import type { ReactionEmoji } from "../emojis";
 import { ThreadReplySummary } from "./ThreadReplies";
@@ -377,6 +378,7 @@ function MessageComposer({
   onCancelReply,
   onSent,
   focusRef,
+  quoteRef,
 }: {
   spaceSlug: string;
   boot: BootstrapData;
@@ -387,6 +389,7 @@ function MessageComposer({
   onCancelReply: () => void;
   onSent: () => void;
   focusRef: React.MutableRefObject<(() => void) | null>;
+  quoteRef: React.MutableRefObject<((selectedText: string) => void) | null>;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -427,11 +430,22 @@ function MessageComposer({
 
   useEffect(() => {
     focusRef.current = () => textRef.current?.focus();
+    quoteRef.current = (selectedText: string) => {
+      const next = appendQuoteToDraft(composerRef.current, selectedText);
+      setComposer(next);
+      requestAnimationFrame(() => {
+        const el = textRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(next.length, next.length);
+      });
+    };
     textRef.current?.focus();
     return () => {
       focusRef.current = null;
+      quoteRef.current = null;
     };
-  }, [conv.id, focusRef]);
+  }, [conv.id, focusRef, quoteRef]);
 
   useEffect(() => {
     writeDraft(conv.id, { text: composer, replyTo: replyingTo });
@@ -847,7 +861,7 @@ const MessageRow = memo(function MessageRow({
                 </span>
               </div>
             )}
-            <div className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
+            <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
               <CollapsibleMessage messageID={m.id}>
                 <MessageBody
                   body={m.body_markdown}
@@ -1074,6 +1088,7 @@ export function ConversationView({
   const notify = useAction();
   const archiveAct = useAction();
   const composerFocusRef = useRef<(() => void) | null>(null);
+  const composerQuoteRef = useRef<((selectedText: string) => void) | null>(null);
   const isArchived = Boolean(conv.archived_at);
   const canGovern = boot.current_member.access_level !== "member";
   const isChannel = conv.kind === "public" || conv.kind === "private";
@@ -1499,6 +1514,11 @@ export function ConversationView({
 
       <div className="relative flex-1 min-h-0">
         <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto scroll-thin">
+          <SelectionQuotePopover
+            containerRef={scrollRef}
+            disabled={isArchived}
+            onQuote={(selectedText) => composerQuoteRef.current?.(selectedText)}
+          />
           {msgsQ.isLoading ? (
             <MessageListSkeleton />
           ) : msgsQ.isError && !messages ? (
@@ -1663,6 +1683,7 @@ export function ConversationView({
           onCancelReply={clearReply}
           onSent={jumpToEnd}
           focusRef={composerFocusRef}
+          quoteRef={composerQuoteRef}
         />
       </div>
       )}

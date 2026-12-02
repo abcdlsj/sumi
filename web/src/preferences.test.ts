@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { applySpellCheck, clearPreferencesForTests, readSpellCheck, writeSpellCheck } from "./preferences";
+import { applySpellCheck, clearPreferencesForTests, isComposerSendEvent, readSendKey, readSpellCheck, writeSpellCheck } from "./preferences";
 
 afterEach(() => {
   clearPreferencesForTests();
   applySpellCheck("on");
+});
+
+describe("send key preference", () => {
+  it("defaults to mod_enter and guards against IME composition", () => {
+    expect(readSendKey()).toBe("mod_enter");
+    expect(isComposerSendEvent({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false }, "mod_enter")).toBe(false);
+    expect(isComposerSendEvent({ key: "Enter", shiftKey: false, metaKey: true, ctrlKey: false }, "mod_enter")).toBe(true);
+    expect(isComposerSendEvent({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: true }, "mod_enter")).toBe(true);
+    expect(isComposerSendEvent({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false, keyCode: 229 }, "enter")).toBe(false);
+    expect(isComposerSendEvent({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false, nativeEvent: { isComposing: true } }, "enter")).toBe(false);
+  });
 });
 
 describe("spellcheck preference", () => {

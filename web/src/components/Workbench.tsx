@@ -1683,10 +1683,13 @@ export function Workbench({
         {reconnecting && (
           <div
             role="status"
-            className="pointer-events-none absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center gap-2 text-footnote font-medium animate-fade-in"
+            className="pointer-events-auto absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center justify-between gap-2 text-footnote font-medium animate-fade-in"
           >
-            <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
-            <span>Reconnecting…</span>
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
+              <span className="truncate">Reconnecting…</span>
+            </span>
+            {desktop && <DesktopServerTrigger variant="pill" />}
           </div>
         )}
         </div>

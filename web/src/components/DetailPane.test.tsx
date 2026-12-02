@@ -162,7 +162,7 @@ describe("TaskDetail", () => {
     expect(stream.scrollTop).toBe(500);
   });
 
-  it("sends on Enter and keeps a newline on Shift+Enter", async () => {
+  it("sends on Cmd/Ctrl+Enter by default and keeps a newline on Enter", async () => {
     vi.spyOn(api, "getTask").mockResolvedValue({ task });
     vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [reply(1)], read_seq: 0, following: true });
     renderPane({ kind: "task", taskID: task.id });
@@ -170,11 +170,11 @@ describe("TaskDetail", () => {
     act(() => box.focus());
 
     fireEvent.change(box, { target: { value: "first line" } });
-    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(box, { key: "Enter" });
     expect(api.sendMessage).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(box);
 
-    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("s", "conv-task", "first line", undefined, []));
     await waitFor(() => expect(box.value).toBe(""));
     expect(document.activeElement).toBe(box);

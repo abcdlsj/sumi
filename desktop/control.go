@@ -45,6 +45,7 @@ type controlServer struct {
 	httpSrv        *http.Server
 	rt             *runtime
 	onSwitch       func(ctx context.Context, rawURL string) (desktopServerState, error)
+	onReconnect    func(ctx context.Context) error
 	onPair         func(ctx context.Context) (desktopPairingTicket, error)
 	onOpenURL      func(rawURL string) error
 	onHideWindow   func() error
@@ -83,6 +84,8 @@ func startControlServer(
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/desktop/server", cs.handleServer)
+	mux.HandleFunc("/desktop/offline", cs.handleOfflinePage)
+	mux.HandleFunc("/desktop/reconnect", cs.handleReconnect)
 	mux.HandleFunc("/desktop/computer/pair", cs.handleComputerPair)
 	mux.HandleFunc("/desktop/open-url", cs.handleOpenURL)
 	mux.HandleFunc("/desktop/hide-window", cs.handleHideWindow)
@@ -132,6 +135,13 @@ func (c *controlServer) setPairHandler(fn func(ctx context.Context) (desktopPair
 	c.onPair = fn
 }
 
+func (c *controlServer) setReconnectHandler(fn func(ctx context.Context) error) {
+	if c == nil {
+		return
+	}
+	c.onReconnect = fn
+}
+
 func (c *controlServer) currentState() desktopServerState {
 	cur := c.rt.serverURL()
 	host, err := os.Hostname()
@@ -150,11 +160,11 @@ func (c *controlServer) currentState() desktopServerState {
 }
 
 func (c *controlServer) authorize(w http.ResponseWriter, r *http.Request) bool {
-	// Only the currently active Sumi origin may call the loopback control bridge.
+	// Only the currently active Sumi origin (or our own loopback offline page) may call the control bridge.
 	origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
 	allowedOrigin := c.rt.serverURL()
 	if origin != "" {
-		if origin != allowedOrigin {
+		if origin != allowedOrigin && origin != c.baseURL {
 			http.Error(w, "forbidden origin", http.StatusForbidden)
 			return false
 		}
@@ -231,6 +241,31 @@ func (c *controlServer) handleServer(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (c *controlServer) handleReconnect(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if c.onReconnect == nil {
+		writeControlJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Reconnect handler unavailable"})
+		return
+	}
+	if err := c.onReconnect(r.Context()); err != nil {
+		status := http.StatusBadGateway
+		code := "server_unreachable"
+		if !errors.Is(err, errServerUnreachable) {
+			status = http.StatusInternalServerError
+			code = "reconnect_failed"
+		}
+		writeControlJSON(w, status, map[string]string{"error": code, "message": err.Error()})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, c.currentState())
 }
 
 func (c *controlServer) handleComputerPair(w http.ResponseWriter, r *http.Request) {

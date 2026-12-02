@@ -146,7 +146,7 @@ export function isMacPlatform(): boolean {
 }
 
 export function readSendKey(): SendKeyPref {
-  return readLS(SEND_KEY) === "mod_enter" ? "mod_enter" : "enter";
+  return readLS(SEND_KEY) === "enter" ? "enter" : "mod_enter";
 }
 
 export function useSendKey(): [SendKeyPref, (next: SendKeyPref) => void] {
@@ -167,8 +167,11 @@ export function useSendKey(): [SendKeyPref, (next: SendKeyPref) => void] {
   return [pref, update];
 }
 
-export function isComposerSendEvent(e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; nativeEvent?: { isComposing?: boolean } }, pref: SendKeyPref): boolean {
-  if (e.key !== "Enter" || e.nativeEvent?.isComposing) return false;
+export function isComposerSendEvent(
+  e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; keyCode?: number; nativeEvent?: { isComposing?: boolean; keyCode?: number } },
+  pref: SendKeyPref,
+): boolean {
+  if (e.key !== "Enter" || e.nativeEvent?.isComposing || e.keyCode === 229 || e.nativeEvent?.keyCode === 229) return false;
   if (pref === "mod_enter") return e.metaKey || e.ctrlKey;
   return !e.shiftKey && !e.metaKey && !e.ctrlKey;
 }
