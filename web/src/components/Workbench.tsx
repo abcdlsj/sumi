@@ -285,7 +285,7 @@ export function Workbench({
   const panes = usePaneWidths();
   const draftConvIDs = useDraftConvIDs();
   const handoffAppliedRef = useRef(false);
-  const { status: updateStatus, triggerUpdate } = useAutoUpdate({
+  const { status: updateStatus, triggerUpdate, checkForUpdates } = useAutoUpdate({
     captureRootState: () => ({
       space_slug: spaceSlug,
       main_view: toSavedMainView(mainView),
@@ -1237,6 +1237,9 @@ export function Workbench({
                       theme={theme}
                       onTheme={setTheme}
                       onLogout={onLogout}
+                      updateStatus={updateStatus}
+                      onCheckForUpdates={checkForUpdates}
+                      onTriggerUpdate={() => void triggerUpdate()}
                     />
                   </ErrorBoundary>
                 )}
@@ -1788,6 +1791,9 @@ export function Workbench({
                 theme={theme}
                 onTheme={setTheme}
                 onLogout={onLogout}
+                updateStatus={updateStatus}
+                onCheckForUpdates={checkForUpdates}
+                onTriggerUpdate={() => void triggerUpdate()}
               />
             )}
           </ErrorBoundary>

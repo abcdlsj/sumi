@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   applyDesktopUpdate,
+  checkDesktopUpdate,
   commitDesktopUpdateRestart,
   fetchDesktopUpdateStatus,
   getDesktopBridge,
@@ -174,6 +175,30 @@ export function useAutoUpdate({
     }
   }, [bridge, commitRestart, flushing, handleStatus, registry, status]);
 
+  const checkForUpdates = useCallback(async () => {
+    if (!bridge) return null;
+    if (
+      flushing ||
+      status.state === "checking" ||
+      status.state === "downloading" ||
+      status.state === "verifying" ||
+      status.state === "installing"
+    ) {
+      return status;
+    }
+    setStatus((prev) => ({ ...prev, state: "checking", error: undefined }));
+    try {
+      const next = await checkDesktopUpdate(bridge);
+      handleStatus(next);
+      return next;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to check for updates";
+      setStatus((prev) => ({ ...prev, state: "error", error: message }));
+      onToastRef.current?.(`Update check failed: ${message}`);
+      return null;
+    }
+  }, [bridge, flushing, handleStatus, status]);
+
   const effectiveStatus: DesktopUpdateStatus = flushing
     ? { ...status, state: "flushing" }
     : status;
@@ -181,6 +206,7 @@ export function useAutoUpdate({
   return {
     status: effectiveStatus,
     triggerUpdate,
+    checkForUpdates,
   };
 }
 

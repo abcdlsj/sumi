@@ -12,8 +12,10 @@ import {
   ChevronRight,
   CircleDot,
   Copy,
+  ExternalLink,
   Hash,
   Inbox,
+  Info,
   Layers,
   Lock,
   LogOut,
@@ -21,6 +23,7 @@ import {
   Monitor,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -32,6 +35,7 @@ import { accentForeground, accentSwatch, SPACE_ACCENTS, type SpaceAccent } from 
 import { templateDriverSummary, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, type BootstrapData, type Conversation, type InboxItem, type Member, type RuntimeState, type Task, type TaskStatus } from "../api";
 import { isMacPlatform, useFontFamily, useFontSize, useLongMessagesPref, useSendKey, useSpellCheck, useSpellCheckAttr, type FontFamilyPref, type FontSizePref } from "../preferences";
+import { getDesktopBridge, openDesktopURL, type DesktopUpdateStatus } from "../shell";
 import type { ThemePref } from "../theme";
 import { AgentTemplateDialog } from "./AgentForm";
 import type { DetailTarget } from "./DetailPane";
@@ -1120,14 +1124,177 @@ function ArchivedChannelsSection({
   );
 }
 
-type SettingsSectionID = "general" | "space" | "archived" | "account";
+type SettingsSectionID = "general" | "space" | "archived" | "account" | "about";
+
+const GITHUB_REPO_URL = "https://github.com/abcdlsj/sumi";
+const GITHUB_RELEASES_URL = "https://github.com/abcdlsj/sumi/releases";
 
 const SETTINGS_NAV: { id: SettingsSectionID; label: string; icon: ReactNode }[] = [
   { id: "general", label: "General", icon: <SlidersHorizontal /> },
   { id: "space", label: "Space", icon: <Layers /> },
   { id: "archived", label: "Archived channels", icon: <Archive /> },
   { id: "account", label: "Account", icon: <User /> },
+  { id: "about", label: "About", icon: <Info /> },
 ];
+
+function formatVersionLabel(raw?: string): string {
+  const clean = (raw ?? "").trim();
+  if (!clean) return "";
+  return clean.startsWith("v") ? clean : `v${clean}`;
+}
+
+function AboutSettingsSection({
+  updateStatus,
+  onCheckForUpdates,
+  onTriggerUpdate,
+}: {
+  updateStatus?: DesktopUpdateStatus;
+  onCheckForUpdates?: () => Promise<DesktopUpdateStatus | null>;
+  onTriggerUpdate?: () => void;
+}) {
+  const toast = useToast();
+  const bridge = getDesktopBridge();
+  const [checkedUpToDate, setCheckedUpToDate] = useState(false);
+  const healthQ = useQuery({
+    queryKey: ["health"],
+    queryFn: () => api.health(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const desktopVersion = formatVersionLabel(updateStatus?.current);
+  const serverVersion = formatVersionLabel(healthQ.data?.app_version);
+  const displayVersion = desktopVersion || serverVersion || "dev";
+  const latestVersion = formatVersionLabel(updateStatus?.latest);
+
+  const openExternal = (url: string) => {
+    if (bridge) {
+      void openDesktopURL(bridge, url).catch(() => {
+        window.open(url, "_blank", "noopener,noreferrer");
+      });
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const state = updateStatus?.state ?? "idle";
+  const busy =
+    state === "checking" ||
+    state === "downloading" ||
+    state === "verifying" ||
+    state === "installing" ||
+    state === "flushing";
+
+  let statusLine = "Automatic updates are available in the macOS desktop app.";
+  if (bridge) {
+    if (state === "checking") {
+      statusLine = "Checking for updates…";
+    } else if (state === "downloading") {
+      statusLine = `Downloading ${latestVersion || "update"} (${Math.max(0, Math.min(100, Math.round(updateStatus?.progress ?? 0)))}%)…`;
+    } else if (state === "verifying" || state === "installing" || state === "flushing") {
+      statusLine = state === "flushing" ? "Saving workspace state…" : "Verifying update…";
+    } else if (state === "ready_to_restart") {
+      statusLine = `${latestVersion || "Update"} is verified and ready to install.`;
+    } else if (updateStatus?.available && latestVersion) {
+      statusLine = `${latestVersion} is available.`;
+    } else if (state === "error" && updateStatus?.error) {
+      statusLine = updateStatus.error;
+    } else if (checkedUpToDate) {
+      statusLine = `You're up to date (${displayVersion}).`;
+    } else {
+      statusLine = "Checks GitHub Releases automatically with Ed25519 verification.";
+    }
+  }
+
+  return (
+    <div>
+      <SettingsSectionHeading title="About" body="Version, updates, and source repository." />
+      <div className="rounded-container border border-line bg-card divide-y divide-line">
+        <div className="px-4 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-callout font-semibold text-fg">Sumi</span>
+              <Badge className="font-mono">{displayVersion}</Badge>
+              {desktopVersion && serverVersion && desktopVersion !== serverVersion && (
+                <span className="text-caption font-mono text-fg-4">server {serverVersion}</span>
+              )}
+            </div>
+            <div className={`text-footnote mt-0.5 ${state === "error" ? "text-danger" : "text-fg-3"}`}>
+              {statusLine}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {bridge && updateStatus?.available ? (
+              <Button
+                size="sm"
+                variant="primary"
+                loading={busy}
+                disabled={busy}
+                onClick={() => onTriggerUpdate?.()}
+              >
+                {state === "ready_to_restart"
+                  ? "Restart to update"
+                  : latestVersion
+                    ? `Update to ${latestVersion}`
+                    : "Update now"}
+              </Button>
+            ) : bridge && onCheckForUpdates ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<RefreshCw />}
+                loading={busy}
+                disabled={busy}
+                onClick={() => {
+                  setCheckedUpToDate(false);
+                  void onCheckForUpdates().then((next) => {
+                    if (next && !next.available && next.state !== "error") {
+                      setCheckedUpToDate(true);
+                      toast("Sumi is up to date", "success");
+                    }
+                  });
+                }}
+              >
+                Check for updates
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<ExternalLink />}
+                onClick={() => openExternal(GITHUB_RELEASES_URL)}
+              >
+                Releases
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+          <div className="text-footnote text-fg-3">Open source under the MIT License</div>
+          <div className="flex items-center gap-3 text-footnote">
+            <button
+              type="button"
+              onClick={() => openExternal(GITHUB_REPO_URL)}
+              className="inline-flex items-center gap-1.5 text-fg-2 hover:text-fg transition-colors"
+            >
+              <span>GitHub</span>
+              <ExternalLink className="size-3.5 text-fg-4" />
+            </button>
+            <span className="text-line-strong">·</span>
+            <button
+              type="button"
+              onClick={() => openExternal(GITHUB_RELEASES_URL)}
+              className="inline-flex items-center gap-1.5 text-fg-2 hover:text-fg transition-colors"
+            >
+              <span>Changelog &amp; Releases</span>
+              <ExternalLink className="size-3.5 text-fg-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const FONT_FAMILY_LABELS: Record<FontFamilyPref, string> = {
   grotesk: "Grotesk",
@@ -1158,6 +1325,9 @@ export function AdminPanel({
   theme,
   onTheme,
   onLogout,
+  updateStatus,
+  onCheckForUpdates,
+  onTriggerUpdate,
 }: {
   boot: BootstrapData;
   tab: AdminTab;
@@ -1175,6 +1345,9 @@ export function AdminPanel({
   theme: ThemePref;
   onTheme: (t: ThemePref) => void;
   onLogout: () => void;
+  updateStatus?: DesktopUpdateStatus;
+  onCheckForUpdates?: () => Promise<DesktopUpdateStatus | null>;
+  onTriggerUpdate?: () => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -1942,6 +2115,19 @@ export function AdminPanel({
                     Sign out
                   </Button>
                 </div>
+              </section>
+
+              <section
+                ref={(el) => {
+                  settingsRefs.current.about = el;
+                }}
+                className="scroll-mt-6"
+              >
+                <AboutSettingsSection
+                  updateStatus={updateStatus}
+                  onCheckForUpdates={onCheckForUpdates}
+                  onTriggerUpdate={onTriggerUpdate}
+                />
               </section>
             </div>
           </div>
