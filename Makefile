@@ -168,6 +168,12 @@ app: desktop start ## Build everything and launch the desktop shell
 .PHONY: run
 run: app ## Alias for `make app`
 
+.PHONY: ios-sim
+ios-sim: ## Build the iOS Remote client for the iOS Simulator (derived data in bin/ios-sim)
+	xcodebuild -project ios/Sumi.xcodeproj -scheme Sumi -sdk iphonesimulator -configuration Debug \
+		-derivedDataPath bin/ios-sim CODE_SIGNING_ALLOWED=NO build
+	@echo "built: bin/ios-sim/Build/Products/Debug-iphonesimulator/Sumi.app"
+
 # ---- Verify ----
 
 .PHONY: fmt

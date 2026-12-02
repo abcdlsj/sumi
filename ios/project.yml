@@ -1,0 +1,31 @@
+name: Sumi
+options:
+  bundleIdPrefix: dev.abcdlsj
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: 6.3.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: 5.0
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: false
+targets:
+  Sumi:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.abcdlsj.sumi.ios
+        PRODUCT_NAME: Sumi
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: false
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGNING_ALLOWED: YES
+        CODE_SIGN_STYLE: Automatic
