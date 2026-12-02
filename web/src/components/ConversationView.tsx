@@ -19,6 +19,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelRight,
+  Pencil,
   RefreshCw,
   SendHorizontal,
   Sparkles,
@@ -28,7 +29,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { activityLabel, api, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel } from "../api";
+import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { useIsMobile } from "../mobile";
@@ -47,7 +48,7 @@ import type { ReactionEmoji } from "../emojis";
 import { ThreadReplySummary } from "./ThreadReplies";
 import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, removeMessageFromCache, replaceMessageInCache, useOlderMessages, useStickToBottom, type MessagePage } from "./scroll";
 import { MessageListSkeleton } from "./Skeletons";
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
+import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const NOTIFY: { value: NotifyLevel; label: string; hint: string; icon: React.ReactNode }[] = [
@@ -1084,9 +1085,13 @@ export function ConversationView({
   const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameSlug, setRenameSlug] = useState("");
+  const [renameTopic, setRenameTopic] = useState("");
   const taskAction = useAction();
   const notify = useAction();
   const archiveAct = useAction();
+  const channelEditAct = useAction();
   const composerFocusRef = useRef<(() => void) | null>(null);
   const composerQuoteRef = useRef<((selectedText: string) => void) | null>(null);
   const isArchived = Boolean(conv.archived_at);
@@ -1468,6 +1473,37 @@ export function ConversationView({
                         {canGovern && <div className="my-1 border-t border-line" />}
                       </div>
                     )}
+                    {canGovern && conv.slug !== "general" && (
+                      <>
+                        <MenuItem
+                          icon={<Pencil />}
+                          onSelect={() => {
+                            close();
+                            setRenameSlug(conv.slug ?? "");
+                            setRenameTopic(conv.topic ?? "");
+                            setRenameOpen(true);
+                          }}
+                        >
+                          Rename channel
+                        </MenuItem>
+                        <MenuItem
+                          icon={conv.kind === "public" ? <Lock /> : <Hash />}
+                          hint={conv.kind === "public" ? "Only invited members can see this channel" : "Anyone in the space can browse and join"}
+                          onSelect={() => {
+                            close();
+                            const nextKind = conv.kind === "public" ? "private" : "public";
+                            void channelEditAct.run(async () => {
+                              await api.updateChannel(spaceSlug, conv.id, { kind: nextKind });
+                              toast(nextKind === "private" ? `Made #${conv.slug} private` : `Made #${conv.slug} public`, "success");
+                              await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                            });
+                          }}
+                        >
+                          {conv.kind === "public" ? "Make private" : "Make public"}
+                        </MenuItem>
+                        <div className="my-1 border-t border-line" />
+                      </>
+                    )}
                     {canGovern && (
                       <MenuItem
                         icon={<Archive className="text-danger" />}
@@ -1688,6 +1724,62 @@ export function ConversationView({
       </div>
       )}
 
+      <Modal
+        open={renameOpen}
+        onClose={() => setRenameOpen(false)}
+        label="Rename channel"
+        title={`Rename #${conv.slug}`}
+        description="Update this channel's name or topic. Existing messages, threads, and tasks stay intact."
+        width={440}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const cleanSlug = channelSlugify(renameSlug);
+            if (!cleanSlug) return;
+            void channelEditAct.run(async () => {
+              const res = await api.updateChannel(spaceSlug, conv.id, {
+                slug: cleanSlug,
+                topic: renameTopic.trim(),
+              });
+              setRenameOpen(false);
+              toast(`Updated #${res.conversation.slug}`, "success");
+              await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+            });
+          }}
+          className="px-6 pb-6 pt-4 space-y-4"
+        >
+          <Field
+            label="Name"
+            autoFocus
+            leading={conv.kind === "private" ? <Lock /> : <Hash />}
+            value={renameSlug}
+            onChange={(e) => setRenameSlug(channelSlugInput(e.target.value))}
+            placeholder="sumi_dev"
+            required
+          />
+          <Field
+            label="Topic"
+            optional
+            value={renameTopic}
+            onChange={(e) => setRenameTopic(e.target.value)}
+            placeholder="What is this channel about?"
+          />
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setRenameOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={channelEditAct.busy}
+              disabled={!channelSlugify(renameSlug)}
+            >
+              Save changes
+            </Button>
+          </div>
+        </form>
+      </Modal>
       <Modal
         open={confirmArchive}
         onClose={() => setConfirmArchive(false)}

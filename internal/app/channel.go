@@ -444,6 +444,107 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 	return convs, nil
 }
 
+type UpdateChannelInput struct {
+	Slug  *string
+	Kind  *domain.ConversationKind
+	Topic *string
+}
+
+// UpdateChannel updates a channel's slug, visibility (public/private), or topic.
+// #general cannot be renamed or made private; archived channels are read-only.
+func (s *Service) UpdateChannel(ctx context.Context, actor domain.Member, channelID string, in UpdateChannelInput) (domain.Conversation, error) {
+	if actor.Kind != domain.MemberKindHuman || (actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin) {
+		return domain.Conversation{}, domain.NewError(domain.CodePermissionDenied, "only owners and admins can update channels")
+	}
+	var conv domain.Conversation
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		c, err := loadConvMeta(ctx, tx, channelID)
+		if err != nil {
+			return err
+		}
+		if c.SpaceID != actor.SpaceID {
+			return domain.NewError(domain.CodePermissionDenied, "conversation belongs to another space")
+		}
+		if c.Kind != domain.ConversationPublic && c.Kind != domain.ConversationPrivate {
+			return domain.NewError(domain.CodeInvalidArgument, "only public or private channels can be updated")
+		}
+		if c.ArchivedAt != nil {
+			return domain.NewError(domain.CodeConflict, "archived channel cannot be updated")
+		}
+		var curTopic string
+		if err := tx.QueryRowContext(ctx, `SELECT topic FROM conversations WHERE id = ?`, c.ID).Scan(&curTopic); err != nil {
+			return domain.WrapError(domain.CodeInternal, "load channel topic", err)
+		}
+
+		nextSlug := c.Slug
+		if in.Slug != nil {
+			if c.Slug == "general" && *in.Slug != "general" {
+				return domain.NewError(domain.CodeInvalidArgument, "cannot rename #general")
+			}
+			if err := domain.ValidateChannelSlug(*in.Slug); err != nil {
+				return err
+			}
+			nextSlug = *in.Slug
+		}
+
+		nextKind := c.Kind
+		if in.Kind != nil {
+			if *in.Kind != domain.ConversationPublic && *in.Kind != domain.ConversationPrivate {
+				return domain.NewError(domain.CodeInvalidArgument, "channel kind must be public or private")
+			}
+			if c.Slug == "general" && *in.Kind == domain.ConversationPrivate {
+				return domain.NewError(domain.CodeInvalidArgument, "#general must remain public")
+			}
+			nextKind = *in.Kind
+		}
+
+		nextTopic := curTopic
+		if in.Topic != nil {
+			nextTopic = strings.TrimSpace(*in.Topic)
+		}
+
+		if nextSlug != c.Slug || nextKind != c.Kind || nextTopic != curTopic {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE conversations SET slug = ?, kind = ?, topic = ? WHERE id = ?`,
+				nextSlug, string(nextKind), nextTopic, c.ID,
+			); err != nil {
+				if store.IsUniqueViolation(err) {
+					return domain.NewError(domain.CodeConflict, "channel slug already exists")
+				}
+				return domain.WrapError(domain.CodeInternal, "update channel", err)
+			}
+			ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.updated", map[string]any{
+				"conversation_id": c.ID,
+				"slug":            nextSlug,
+				"kind":            nextKind,
+				"topic":           nextTopic,
+			})
+			if err != nil {
+				return err
+			}
+			events = append(events, ev)
+		}
+
+		conv = domain.Conversation{
+			ID:      c.ID,
+			SpaceID: c.SpaceID,
+			Kind:    nextKind,
+			Slug:    nextSlug,
+			Topic:   nextTopic,
+			NextSeq: c.NextSeq,
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Conversation{}, err
+	}
+	if len(events) > 0 {
+		s.dispatchPostCommit(events, nil)
+	}
+	return conv, nil
+}
+
 func (s *Service) ArchiveChannel(ctx context.Context, actor domain.Member, channelID string) (domain.Conversation, error) {
 	if actor.Kind != domain.MemberKindHuman || (actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin) {
 		return domain.Conversation{}, domain.NewError(domain.CodePermissionDenied, "only owners and admins can archive channels")

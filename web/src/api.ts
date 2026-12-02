@@ -386,6 +386,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  health: () => request<{ ok: boolean; version: string; app_version?: string }>("/api/v1/health"),
   me: () => request<{ user: User; spaces: Space[] }>("/api/v1/auth/me"),
   register: (email: string, password: string, display_name: string) =>
     request<{ user: User }>("/api/v1/auth/register", {
@@ -501,6 +502,15 @@ export const api = {
     }),
   listArchivedChannels: (spaceSlug: string) =>
     request<{ conversations: Conversation[] }>(`/api/v1/spaces/${spaceSlug}/channels/archived`),
+  updateChannel: (
+    spaceSlug: string,
+    convID: string,
+    patch: { slug?: string; kind?: "public" | "private"; topic?: string },
+  ) =>
+    request<{ conversation: Conversation }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
   archiveChannel: (spaceSlug: string, convID: string) =>
     request<{ conversation: Conversation }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/archive`, {
       method: "POST",

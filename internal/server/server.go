@@ -163,6 +163,7 @@ func (s *Server) registerRoutes() {
 		r.Patch("/channel-groups/{groupID}", s.asHuman(s.handleUpdateChannelGroup))
 		r.Delete("/channel-groups/{groupID}", s.asHuman(s.handleDeleteChannelGroup))
 		r.Put("/conversations/{convID}/group", s.asHuman(s.handleSetConversationGroup))
+		r.Patch("/conversations/{convID}", s.asHuman(s.handleUpdateChannel))
 		r.Post("/conversations/{convID}/archive", s.asHuman(s.handleArchiveChannel))
 		r.Post("/conversations/{convID}/unarchive", s.asHuman(s.handleUnarchiveChannel))
 		r.Delete("/conversations/{convID}", s.asHuman(s.handleDeleteChannel))

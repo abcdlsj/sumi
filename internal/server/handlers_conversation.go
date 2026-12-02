@@ -57,6 +57,32 @@ func (s *Server) handleListArchivedChannels(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"conversations": convs})
 }
 
+func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Slug  *string `json:"slug"`
+		Kind  *string `json:"kind"`
+		Topic *string `json:"topic"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	in := app.UpdateChannelInput{
+		Slug:  body.Slug,
+		Topic: body.Topic,
+	}
+	if body.Kind != nil {
+		k := domain.ConversationKind(*body.Kind)
+		in.Kind = &k
+	}
+	conv, err := s.svc.UpdateChannel(r.Context(), actor, chi.URLParam(r, "convID"), in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv})
+}
+
 func (s *Server) handleArchiveChannel(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	conv, err := s.svc.ArchiveChannel(r.Context(), actor, chi.URLParam(r, "convID"))
 	if err != nil {
