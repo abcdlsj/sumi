@@ -873,7 +873,9 @@ export function Workbench({
 
   const renderChannelRow = (c: Conversation) => {
     const muted = c.notify_level === "mute";
-    const hasDraft = draftConvIDs.has(c.id) && activeConvID !== c.id;
+    const active = activeConvID === c.id;
+    const hasUnread = c.unread_count > 0 && !muted && !active;
+    const hasDraft = draftConvIDs.has(c.id) && !active;
     return (
       <div
         key={c.id}
@@ -884,22 +886,30 @@ export function Workbench({
         className={dragChannelID === c.id ? "opacity-45" : ""}
       >
         <NavItem
-          active={activeConvID === c.id}
+          active={active}
           onClick={() => setMainView({ kind: "conversation", convID: c.id })}
           onPointerEnter={() => prefetchConv(c.id)}
           icon={c.kind === "private" ? <Lock /> : <Hash />}
           title={c.topic ? `#${c.slug} — ${c.topic}` : `#${c.slug}`}
           dim={muted}
-          bold={c.unread_count > 0 && !muted}
+          bold={hasUnread}
           trailing={
-            <span className="ml-auto flex items-center gap-1.5 shrink-0">
-              {hasDraft && (
-                <span title="Unsent draft" className="inline-flex">
-                  <Pencil className="size-3 text-nav-fg-3" aria-label="Has draft" />
-                </span>
-              )}
-              {c.mention_count > 0 ? <Count n={c.mention_count} /> : null}
-            </span>
+            hasDraft || c.mention_count > 0 || hasUnread ? (
+              <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                {hasDraft && (
+                  <span title="Unsent draft" className="inline-flex">
+                    <Pencil className="size-3 text-nav-fg-3" aria-label="Has draft" />
+                  </span>
+                )}
+                {c.mention_count > 0 ? (
+                  <Count n={c.mention_count} />
+                ) : hasUnread ? (
+                  <span className="w-5 flex items-center justify-center" aria-label="Unread">
+                    <span className="size-[5px] rounded-full bg-accent" />
+                  </span>
+                ) : null}
+              </span>
+            ) : null
           }
         >
           {c.slug}
@@ -1277,7 +1287,7 @@ export function Workbench({
                     <ChevronRight className={`size-3.5 shrink-0 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`} />
                     <span className="truncate">{g.name}</span>
                     {g.collapsed && groupMentions > 0 && <Count n={groupMentions} />}
-                    {g.collapsed && groupMentions === 0 && groupHasUnread && <span className="size-1.5 rounded-full bg-nav-fg-strong shrink-0 ml-1" />}
+                    {g.collapsed && groupMentions === 0 && groupHasUnread && <span className="size-[5px] rounded-full bg-accent shrink-0 ml-1" />}
                   </button>
                   <div className="flex items-center gap-0.5 opacity-0 group-hover/grp:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button
