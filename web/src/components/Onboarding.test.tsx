@@ -91,4 +91,29 @@ describe("Onboarding", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith("p-1", "K7QX4M", "studio"));
     expect(readPendingPairing()).toBeNull();
   });
+
+  it("renders dedicated remote sign-in view without 4-step onboarding when connected to a remote server", async () => {
+    sessionStorage.setItem("sumi.shell", "desktop");
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:55123");
+    sessionStorage.setItem("sumi.desktop.token", "tok123");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          server_url: "http://127.0.0.1:8088",
+          default_local_url: "http://127.0.0.1:8087",
+          is_local: false,
+          computer_status: "waiting for confirmation",
+        }),
+        { status: 200 },
+      ),
+    );
+
+    wrap(
+      <Onboarding step="account" user={null} spaceSlug="" onAuthenticated={noop} onSpaceCreated={noop} onComputerDone={noop} onFinish={noop} onLogout={noop} />,
+    );
+
+    expect(await screen.findByText("Sign in to remote server")).toBeTruthy();
+    expect(screen.getAllByText("127.0.0.1:8088").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Setup progress")).toBeNull();
+  });
 });

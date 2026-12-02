@@ -1,10 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { AtSign, Check, Eye, EyeOff, Laptop, Lock, Mail, User as UserIcon } from "lucide-react";
+import { AtSign, Check, Eye, EyeOff, Globe, Laptop, Lock, Mail, User as UserIcon } from "lucide-react";
 import { api, ApiError, sanitizeDisplayName, slugInput, slugify, type User } from "../api";
 import { readPendingPairing } from "../pairing";
 import { isDesktopShell } from "../shell";
 import { agentSprite, PixelAvatar } from "./Avatar";
-import { DesktopServerTrigger } from "./DesktopServer";
+import { DesktopServerTrigger, useDesktopServer } from "./DesktopServer";
 import { AgentStep, ComputerStep, StepHeading } from "./Setup";
 import { Button, Field, Segmented, SumiMark } from "./ui";
 
@@ -23,17 +23,42 @@ function Stepper({ current }: { current: OnboardingStep }) {
       {STEPS.map((s, i) => {
         const done = i < idx;
         const active = i === idx;
+        const isLast = i === STEPS.length - 1;
         return (
-          <li key={s.key} className="flex items-center gap-3 py-2" aria-current={active ? "step" : undefined}>
+          <li
+            key={s.key}
+            className={`relative flex items-center gap-3 px-3 -mx-3 py-2 rounded-container transition-colors ${
+              active ? "bg-nav-hover/70" : ""
+            }`}
+            aria-current={active ? "step" : undefined}
+          >
+            {!isLast && (
+              <span
+                aria-hidden
+                className={`absolute left-[25px] top-[38px] w-px h-[18px] ${
+                  done ? "bg-accent/60" : "bg-nav-line"
+                }`}
+              />
+            )}
             <span
-              className={`size-7 rounded-control text-footnote font-semibold flex items-center justify-center shrink-0 transition-colors duration-150 ${
-                done ? "bg-accent text-accent-fg" : active ? "bg-nav-fg-strong text-nav" : "bg-nav-fill text-nav-fg-3 border border-nav-line"
+              className={`relative z-10 size-7 rounded-control text-footnote font-semibold flex items-center justify-center shrink-0 transition-colors duration-150 ${
+                done
+                  ? "bg-accent text-accent-fg"
+                  : active
+                    ? "bg-nav-fg-strong text-nav shadow-sm"
+                    : "bg-nav-fill text-nav-fg-3 border border-nav-line"
               }`}
             >
               {done ? <Check className="size-3.5" /> : i + 1}
             </span>
             <span className="min-w-0">
-              <span className={`block text-callout leading-5 ${active ? "text-nav-fg-strong font-medium" : done ? "text-nav-fg" : "text-nav-fg-3"}`}>{s.label}</span>
+              <span
+                className={`block text-callout leading-5 ${
+                  active ? "text-nav-fg-strong font-medium" : done ? "text-nav-fg" : "text-nav-fg-3"
+                }`}
+              >
+                {s.label}
+              </span>
               <span className="block text-footnote text-nav-fg-3">{s.hint}</span>
             </span>
           </li>
@@ -60,31 +85,60 @@ function crewSeeds(): string[] {
 function BrandPanel({ step, desktop }: { step: OnboardingStep; desktop: boolean }) {
   const [seeds] = useState(crewSeeds);
   return (
-    <aside className={`hidden lg:flex w-[400px] shrink-0 bg-nav text-nav-fg border-r border-[var(--nav-edge)] flex-col justify-between px-10 pb-10 ${desktop ? "pt-[72px]" : "pt-10"} relative overflow-hidden`}>
+    <aside
+      className={`hidden lg:flex w-[416px] shrink-0 bg-nav text-nav-fg border-r border-[var(--nav-edge)] flex-col justify-between px-10 pb-9 ${
+        desktop ? "pt-[72px]" : "pt-10"
+      } relative overflow-hidden`}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 52%)",
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.06]"
+        style={{
+          backgroundImage: "radial-gradient(currentColor 1px, transparent 1px)",
+          backgroundSize: "20px 20px",
+        }}
+      />
       <div className="relative">
         <div className="flex items-center gap-3">
-          <SumiMark size={36} />
+          <SumiMark size={34} />
           <span className="text-title font-semibold tracking-tight text-nav-fg-strong">Sumi</span>
         </div>
-        <p className="mt-6 font-display text-display leading-[1.25] font-semibold text-nav-fg-strong">
+        <p className="mt-7 font-display text-display leading-[1.22] font-semibold tracking-tight text-nav-fg-strong">
           One workspace for people
           <br />
           and persistent agents.
         </p>
         <p className="mt-3 text-callout text-nav-fg-2 leading-relaxed">
-          Agents keep their memory, pick up Tasks, and reply in channels and DMs like any teammate.
+          Agents keep their memory, pick up tasks, and reply in channels and DMs like any teammate.
         </p>
-        <div className="mt-8 flex gap-2.5" aria-hidden>
-          {seeds.map((s, i) => (
-            <span key={s} className="animate-rise-in" style={{ animationDelay: `${i * 60}ms` }}>
-              <PixelAvatar seed={s} size="lg" />
-            </span>
-          ))}
+        <div className="mt-7 rounded-container border border-nav-line bg-nav-fill/60 p-3.5" aria-hidden>
+          <div className="flex items-center justify-between gap-2">
+            {seeds.map((s, i) => (
+              <span key={s} className="animate-rise-in" style={{ animationDelay: `${i * 55}ms` }}>
+                <PixelAvatar seed={s} size="md" />
+              </span>
+            ))}
+          </div>
+          <p className="mt-2.5 text-caption text-nav-fg-3 font-mono tracking-tight truncate">
+            Persistent teammates · memory, tasks &amp; chat
+          </p>
         </div>
       </div>
-      <div className="relative space-y-4">
+      <div className="relative space-y-5">
         <Stepper current={step} />
-        <DesktopServerTrigger variant="pill" />
+        {desktop && (
+          <div className="pt-4 border-t border-nav-line flex items-center justify-between gap-2">
+            <DesktopServerTrigger variant="pill" surface="nav" />
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -93,11 +147,20 @@ function BrandPanel({ step, desktop }: { step: OnboardingStep; desktop: boolean 
 function MobileSteps({ step }: { step: OnboardingStep }) {
   const idx = STEPS.findIndex((s) => s.key === step);
   return (
-    <div className="lg:hidden mb-6 flex items-center gap-3">
-      <SumiMark size={30} />
-      <div className="flex-1 flex gap-1.5">
+    <div className="lg:hidden mb-6 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <SumiMark size={28} />
+          <span className="text-callout font-semibold text-fg tracking-tight">Sumi</span>
+        </div>
+        <DesktopServerTrigger variant="pill" surface="page" />
+      </div>
+      <div className="flex gap-1.5">
         {STEPS.map((s, i) => (
-          <span key={s.key} className={`h-1 flex-1 rounded-full transition-colors ${i <= idx ? "bg-accent" : "bg-line-strong"}`} />
+          <span
+            key={s.key}
+            className={`h-1 flex-1 rounded-full transition-colors ${i <= idx ? "bg-accent" : "bg-line-strong"}`}
+          />
         ))}
       </div>
     </div>
@@ -119,7 +182,13 @@ function FormError({ text }: { text: string }) {
   return <div className="px-3.5 py-2.5 rounded-container bg-danger-soft text-danger text-callout animate-fade-in">{text}</div>;
 }
 
-function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
+function AccountStep({
+  onAuthenticated,
+  remoteLabel,
+}: {
+  onAuthenticated: () => void;
+  remoteLabel?: string;
+}) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -129,6 +198,7 @@ function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [error, setError] = useState<ReturnType<typeof fieldError> | null>(null);
   const [busy, setBusy] = useState(false);
   const pairing = readPendingPairing();
+  const isRemote = Boolean(remoteLabel);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -149,15 +219,29 @@ function AccountStep({ onAuthenticated }: { onAuthenticated: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-5">
       {pairing && (
-        <div className="px-4 py-3 rounded-container bg-accent-soft text-accent-text text-callout flex items-center gap-2.5">
+        <div className="px-3.5 py-2.5 rounded-container bg-accent-soft text-accent-text text-callout flex items-center gap-2.5">
           <Laptop className="size-4 shrink-0" />
           This computer is ready to connect. Sign in, then confirm it.
         </div>
       )}
       <div>
-        <h1 className="text-display font-semibold text-fg tracking-tight">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
+        <h1 className="text-display font-semibold text-fg tracking-tight">
+          {isRemote
+            ? mode === "login"
+              ? "Sign in to remote server"
+              : "Create remote account"
+            : mode === "login"
+              ? "Welcome back"
+              : "Create your account"}
+        </h1>
         <p className="mt-1.5 text-subhead text-fg-3">
-          {mode === "login" ? "Sign in to continue to your spaces." : "Takes a minute. No email verification needed."}
+          {isRemote
+            ? mode === "login"
+              ? `Access your spaces and agents on ${remoteLabel}.`
+              : `Register a new account on ${remoteLabel}.`
+            : mode === "login"
+              ? "Sign in to continue to your spaces."
+              : "Takes a minute. No email verification needed."}
         </p>
       </div>
       <Segmented
@@ -301,6 +385,63 @@ function SpaceStep({ user, onCreated }: { user: User; onCreated: (slug: string) 
   );
 }
 
+function RemoteSignInView({
+  desktop,
+  label,
+  serverUrl,
+  onAuthenticated,
+}: {
+  desktop: boolean;
+  label: string;
+  serverUrl: string;
+  onAuthenticated: () => void;
+}) {
+  return (
+    <div className="relative h-full flex flex-col bg-bg overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 68% 42% at 50% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 68%)",
+        }}
+      />
+      <header
+        className={`relative z-20 h-[52px] shrink-0 flex items-center justify-between px-5 border-b border-line/70 bg-bg/80 backdrop-blur-sm ${
+          desktop ? "pl-[84px] titlebar-drag" : ""
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <SumiMark size={24} />
+          <span className="text-callout font-semibold tracking-tight text-fg">Sumi</span>
+        </div>
+        <div className="titlebar-no-drag">
+          <DesktopServerTrigger variant="pill" surface="page" />
+        </div>
+      </header>
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col items-center justify-center px-6 py-10">
+        <div className="w-full max-w-[432px] animate-rise-in">
+          <div className="rounded-xl border border-line-strong bg-card p-7 sm:p-8 shadow-sm">
+            <div className="mb-6 flex items-center justify-between gap-2 px-3 py-2 rounded-container bg-subtle border border-line">
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Globe className="size-3.5 text-accent shrink-0" />
+                <span className="text-caption font-medium text-fg-2 shrink-0">Remote server</span>
+              </span>
+              <span className="text-caption font-mono text-fg-3 truncate" title={serverUrl}>
+                {label}
+              </span>
+            </div>
+            <AccountStep onAuthenticated={onAuthenticated} remoteLabel={label} />
+          </div>
+          <p className="mt-5 text-center text-footnote text-fg-3">
+            Connected to <span className="font-mono text-fg-2">{label}</span>. Switch back to Local anytime from the top right.
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 export function Onboarding({
   step,
   user,
@@ -321,6 +462,22 @@ export function Onboarding({
   onLogout: () => void;
 }) {
   const desktop = isDesktopShell();
+  const { bridge, isLocal, label, currentUrl } = useDesktopServer();
+  const isRemoteAccount = step === "account" && Boolean(bridge && !isLocal);
+
+  if (isRemoteAccount) {
+    return (
+      <RemoteSignInView
+        desktop={desktop}
+        label={label}
+        serverUrl={currentUrl}
+        onAuthenticated={onAuthenticated}
+      />
+    );
+  }
+
+  const stepIndex = STEPS.findIndex((s) => s.key === step);
+  const currentMeta = STEPS[stepIndex] ?? STEPS[0];
   let body: ReactNode = null;
   if (step === "account") body = <AccountStep onAuthenticated={onAuthenticated} />;
   if (step === "space" && user) body = <SpaceStep user={user} onCreated={onSpaceCreated} />;
@@ -331,12 +488,21 @@ export function Onboarding({
     <div className="relative h-full flex bg-bg">
       {desktop && <div aria-hidden className="fixed inset-x-0 top-0 h-[52px] z-20 titlebar-drag" />}
       <BrandPanel step={step} desktop={desktop} />
-      <main className="flex-1 min-w-0 overflow-y-auto scroll-thin">
+      <main className="relative flex-1 min-w-0 overflow-y-auto scroll-thin">
         <div className={`min-h-full flex flex-col px-6 pb-10 ${desktop ? "pt-[68px]" : "pt-10"}`}>
           <div className="flex-1 flex items-center justify-center">
-            <div className="w-full max-w-[460px]">
+            <div className="w-full max-w-[480px]">
               <MobileSteps step={step} />
-              <div key={step} className="animate-rise-in">
+              <div
+                key={step}
+                className="animate-rise-in rounded-xl border border-line bg-card p-7 sm:p-8 shadow-sm"
+              >
+                <div className="mb-5 flex items-center justify-between text-caption font-mono text-fg-3 uppercase tracking-wider">
+                  <span>
+                    Step {stepIndex + 1} of {STEPS.length}
+                  </span>
+                  <span>{currentMeta.label}</span>
+                </div>
                 {body}
               </div>
             </div>

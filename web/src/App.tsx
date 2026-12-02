@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
+import { DesktopServerTrigger } from "./components/DesktopServer";
 import { Onboarding } from "./components/Onboarding";
 import { WorkbenchSkeleton } from "./components/Skeletons";
 import { ErrorBoundary, ErrorState } from "./components/ui";
@@ -54,13 +55,14 @@ export function App() {
   const isUnauth = meQ.error instanceof ApiError && meQ.error.status === 401;
   if (meQ.isError && !isUnauth) {
     return (
-      <div className="relative h-full bg-bg flex items-center justify-center">
+      <div className="relative h-full bg-bg flex flex-col items-center justify-center gap-4 px-6">
         {isDesktopShell() && <div aria-hidden className="fixed inset-x-0 top-0 h-[52px] z-20 titlebar-drag" />}
         <ErrorState
           title="Couldn't reach Sumi server"
           message={meQ.error instanceof Error ? meQ.error.message : "Check that the server is running and try again."}
           onRetry={() => void meQ.refetch()}
         />
+        <DesktopServerTrigger variant="pill" />
       </div>
     );
   }

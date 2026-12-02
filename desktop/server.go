@@ -92,8 +92,9 @@ func (r *runtime) ensureServerFor(ctx context.Context, serverURL string) error {
 	if err != nil {
 		return fmt.Errorf("parse server_url: %w", err)
 	}
-	isLocal := parsed.Scheme == "http" && isLoopbackHost(parsed.Hostname()) && parsed.Port() != ""
-	if !isLocal {
+	// Only the managed default local server (http://127.0.0.1:8087) may be auto-spawned;
+	// any other loopback address (e.g. an SSH port-forwarded remote server on :8088) is remote.
+	if serverURL != defaultServerURL {
 		if r.healthCheck(ctx, serverURL) {
 			return nil
 		}

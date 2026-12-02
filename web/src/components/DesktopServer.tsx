@@ -9,10 +9,11 @@ import {
 } from "../shell";
 import { Button, Field, Modal, Segmented } from "./ui";
 
-export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) {
+export const DEFAULT_LOCAL_SERVER_URL = "http://127.0.0.1:8087";
+
+export function useDesktopServer() {
   const bridge = getDesktopBridge();
   const [state, setState] = useState<DesktopServerState | null>(null);
-  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!bridge) return;
@@ -29,11 +30,25 @@ export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) 
     };
   }, [bridge?.controlUrl, bridge?.token]);
 
+  const defaultLocalUrl = state?.default_local_url ?? DEFAULT_LOCAL_SERVER_URL;
+  const currentUrl = state?.server_url ?? window.location.origin;
+  // Only the managed default local URL is local; other loopback ports (e.g. SSH-forwarded :8088) are remote.
+  const isLocal = state ? state.is_local : window.location.origin === defaultLocalUrl;
+  const label = formatServerLabel(currentUrl, isLocal);
+
+  return { bridge, state, setState, defaultLocalUrl, currentUrl, isLocal, label };
+}
+
+export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "rail" | "pill"; surface?: "page" | "nav" }) {
+  const { bridge, setState, defaultLocalUrl, currentUrl, isLocal, label } = useDesktopServer();
+  const [open, setOpen] = useState(false);
+
   if (!bridge) return null;
 
-  const isLocal = state ? state.is_local : window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-  const currentUrl = state?.server_url ?? window.location.origin;
-  const label = formatServerLabel(currentUrl, isLocal);
+  const pillClasses =
+    surface === "nav"
+      ? "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-nav-fg-2 hover:text-nav-fg-strong hover:bg-nav-hover border border-nav-line transition-colors"
+      : "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-fg-2 hover:text-fg hover:bg-hover bg-card border border-line transition-colors";
 
   return (
     <>
@@ -53,9 +68,13 @@ export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) 
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Server: ${label}`}
-          className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-nav-fg-3 hover:text-nav-fg-strong hover:bg-nav-hover transition-colors"
+          className={pillClasses}
         >
-          {isLocal ? <Server className="size-3.5" /> : <Globe className="size-3.5 text-accent" />}
+          {isLocal ? (
+            <Server className={`size-3.5 ${surface === "nav" ? "text-nav-fg-3" : "text-fg-3"}`} />
+          ) : (
+            <Globe className="size-3.5 text-accent" />
+          )}
           <span className="font-mono truncate max-w-[220px]">{label}</span>
         </button>
       )}
@@ -63,7 +82,7 @@ export function DesktopServerTrigger({ variant }: { variant: "rail" | "pill" }) 
         open={open}
         onClose={() => setOpen(false)}
         currentUrl={currentUrl}
-        defaultLocalUrl={state?.default_local_url ?? "http://127.0.0.1:8087"}
+        defaultLocalUrl={defaultLocalUrl}
         isLocal={isLocal}
         onSwitch={async (target) => {
           const next = await switchDesktopServer(bridge, target);

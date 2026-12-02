@@ -138,6 +138,27 @@ func TestSwitchServerPreservesTokensAndGuardsUnreachable(t *testing.T) {
 	}
 }
 
+func TestEnsureServerForDoesNotSpawnLocalServerForForwardedLoopbackPort(t *testing.T) {
+	staged := false
+	rt := newRuntime(Config{
+		ServerURL: "http://127.0.0.1:8088",
+		DataDir:   t.TempDir(),
+	}, slog.New(slog.DiscardHandler))
+	rt.healthCheck = func(context.Context, string) bool { return false }
+	rt.stageSelfFn = func(context.Context, string) (string, lifecycle.BuildInfo, error) {
+		staged = true
+		return "", lifecycle.BuildInfo{}, errors.New("must not stage for remote loopback")
+	}
+
+	err := rt.ensureServer(context.Background())
+	if !errors.Is(err, errServerUnreachable) {
+		t.Fatalf("expected errServerUnreachable for forwarded loopback port, got %v", err)
+	}
+	if staged {
+		t.Fatal("ensureServer must not stage or spawn a local server for non-default loopback URLs")
+	}
+}
+
 func TestIsLoopbackHost(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "localhost", "LOCALHOST", "::1", "[::1]"} {
 		if !isLoopbackHost(host) {
