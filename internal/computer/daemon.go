@@ -57,6 +57,7 @@ type hostedAgent struct {
 	failCode       string
 	failDetail     string
 	busy           bool
+	loopDone       chan struct{}
 	dirty          bool
 	focusConvID    string
 	focusLatestSeq int64
@@ -75,10 +76,11 @@ type hostedAgent struct {
 	// Failure breaker: after failurePauseThreshold consecutive failed turns the Agent stops
 	// taking wakes until a probe timer, Restart, Reset session or a new spec. Unread triggers stay
 	// on the Server, so nothing is lost while paused.
-	failStreak int
-	paused     bool
-	probeDelay time.Duration
-	probeTimer *time.Timer
+	failStreak     int
+	lastFailDetail string
+	paused         bool
+	probeDelay     time.Duration
+	probeTimer     *time.Timer
 	// retryTimer re-runs the loop after a failed turn; wakes during the backoff only set dirty.
 	retryTimer *time.Timer
 
@@ -220,9 +222,28 @@ func (ag *hostedAgent) resetWakeGuardLocked() {
 	}
 }
 
+// startBusyLocked marks the agent busy and opens a completion channel for control actions
+// that need to wait for an in-flight turn to unwind. Caller holds ag.mu.
+func (ag *hostedAgent) startBusyLocked() {
+	ag.busy = true
+	if ag.loopDone == nil {
+		ag.loopDone = make(chan struct{})
+	}
+}
+
+// finishBusyLocked clears busy and unblocks any control action waiting for the turn to stop.
+// Caller holds ag.mu.
+func (ag *hostedAgent) finishBusyLocked() {
+	ag.busy = false
+	if ag.loopDone != nil {
+		close(ag.loopDone)
+		ag.loopDone = nil
+	}
+}
+
 // resetBreakerLocked clears the failure breaker; caller holds ag.mu.
 func (ag *hostedAgent) resetBreakerLocked() {
-	ag.failStreak, ag.paused, ag.probeDelay = 0, false, 0
+	ag.failStreak, ag.lastFailDetail, ag.paused, ag.probeDelay = 0, "", false, 0
 	if ag.probeTimer != nil {
 		ag.probeTimer.Stop()
 		ag.probeTimer = nil

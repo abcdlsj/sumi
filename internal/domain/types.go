@@ -186,14 +186,17 @@ type AgentInfo struct {
 	Activity *AgentActivity `json:"activity,omitempty"`
 }
 
-// AgentActivity names the tool kind an Agent is running and, when it has produced no runtime
-// event for a while, how long it has been silent. It never carries tool arguments or output.
+// AgentActivity names the tool kind an Agent is running, retry context when retrying after a
+// failed turn, and stall duration when silent. It never carries tool arguments or output.
 type AgentActivity struct {
 	Tool           string `json:"tool,omitempty"`
 	StalledSeconds int64  `json:"stalled_seconds,omitempty"`
+	RetryAttempt   int    `json:"retry_attempt,omitempty"`
+	RetryMax       int    `json:"retry_max,omitempty"`
+	RetryReason    string `json:"retry_reason,omitempty"`
 }
 
-// SanitizeActivity bounds an activity reported by a Computer to a short tool identifier.
+// SanitizeActivity bounds an activity reported by a Computer to safe, short display fields.
 func SanitizeActivity(a *AgentActivity) *AgentActivity {
 	if a == nil {
 		return nil
@@ -207,8 +210,21 @@ func SanitizeActivity(a *AgentActivity) *AgentActivity {
 			tool = append(tool, r)
 		}
 	}
-	out := &AgentActivity{Tool: string(tool), StalledSeconds: max(a.StalledSeconds, 0)}
-	if out.Tool == "" && out.StalledSeconds == 0 {
+	retryAttempt := max(a.RetryAttempt, 0)
+	retryMax := 0
+	retryReason := ""
+	if retryAttempt > 0 {
+		retryMax = max(a.RetryMax, 0)
+		retryReason = BoundErrorDetail(a.RetryReason)
+	}
+	out := &AgentActivity{
+		Tool:           string(tool),
+		StalledSeconds: max(a.StalledSeconds, 0),
+		RetryAttempt:   retryAttempt,
+		RetryMax:       retryMax,
+		RetryReason:    retryReason,
+	}
+	if out.Tool == "" && out.StalledSeconds == 0 && out.RetryAttempt == 0 {
 		return nil
 	}
 	return out

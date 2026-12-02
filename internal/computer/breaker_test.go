@@ -165,6 +165,7 @@ func TestSilentTurnIsCancelledOnlyWhenWorkIsWaiting(t *testing.T) {
 	d.breaker = breakerPolicy{threshold: 3, firstProbe: time.Hour, maxProbe: time.Hour, firstRetry: 10 * time.Millisecond, maxRetry: time.Second}
 	ch := make(chan protocol.Envelope, 64)
 	d.wsSendCh = ch
+	d.serverCaps = []string{protocol.CapAgentActivity}
 	defer d.Stop()
 	ag := d.provisionAgent(builtinSpec("m1"))
 	ctx := context.Background()
@@ -227,6 +228,7 @@ func TestStopTurnCancelsInFlightTurnWithoutTrippingBreakerOrResettingSession(t *
 	}, nil)
 	ch := make(chan protocol.Envelope, 64)
 	d.wsSendCh = ch
+	d.serverCaps = []string{protocol.CapAgentActivity}
 	defer d.Stop()
 	ag := d.provisionAgent(builtinSpec("m1"))
 	ctx := context.Background()
@@ -276,4 +278,77 @@ func TestStopTurnCancelsInFlightTurnWithoutTrippingBreakerOrResettingSession(t *
 	// A subsequent wake runs normally on the preserved session.
 	d.scheduleWake(ctx, "agent-1", "c1", "mention")
 	waitFor(t, func() bool { return drv.turns.Load() == 2 })
+}
+
+func TestBusyRestartAndResetSessionCancelInFlightTurn(t *testing.T) {
+	for _, action := range []string{"restart", "reset_session"} {
+		t.Run(action, func(t *testing.T) {
+			drv := &stoppableDriver{started: make(chan struct{})}
+			srv := pendingInbox(t, drv.turns.Load, 3)
+			d := NewDaemon(Config{
+				ServerURL: srv.URL,
+				DataDir:   t.TempDir(),
+				DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) {
+					return drv, nil
+				},
+			}, nil)
+			ch := make(chan protocol.Envelope, 64)
+			d.wsSendCh = ch
+			defer d.Stop()
+			d.provisionAgent(builtinSpec("m1"))
+			ctx := context.Background()
+
+			d.scheduleWake(ctx, "agent-1", "c1", "mention")
+			<-drv.started
+
+			d.handleControl(ctx, protocol.AgentControlFrame{AgentMemberID: "agent-1", Action: action})
+
+			// The in-flight turn must be cancelled AND a fresh turn must start after unwinding.
+			waitFor(t, func() bool { return drv.cancelled.Load() == 1 && drv.turns.Load() >= 2 })
+			if action == "reset_session" && drv.resetCnt.Load() != 1 {
+				t.Fatalf("reset_session resetCnt = %d, want 1", drv.resetCnt.Load())
+			}
+		})
+	}
+}
+
+func TestRetryTurnReportsRetryActivity(t *testing.T) {
+	drv := &flakyDriver{}
+	srv := pendingInbox(t, drv.turns.Load, 2)
+	d := NewDaemon(Config{
+		ServerURL: srv.URL,
+		DataDir:   t.TempDir(),
+		DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) {
+			return drv, nil
+		},
+	}, nil)
+	d.breaker = breakerPolicy{
+		threshold:  3,
+		firstProbe: 100 * time.Millisecond,
+		maxProbe:   time.Second,
+		firstRetry: 10 * time.Millisecond,
+		maxRetry:   50 * time.Millisecond,
+	}
+	ch := make(chan protocol.Envelope, 64)
+	d.wsSendCh = ch
+	d.serverCaps = []string{protocol.CapAgentActivity}
+	defer d.Stop()
+	d.provisionAgent(builtinSpec("m1"))
+
+	d.scheduleWake(context.Background(), "agent-1", "c1", "mention")
+	waitFor(t, func() bool { return drv.turns.Load() >= 2 })
+
+	var foundRetry *domain.AgentActivity
+	for len(ch) > 0 {
+		env := <-ch
+		if env.AgentState != nil && env.AgentState.RuntimeState == domain.RuntimeWorking && env.AgentState.Activity != nil && env.AgentState.Activity.RetryAttempt > 0 {
+			foundRetry = env.AgentState.Activity
+		}
+	}
+	if foundRetry == nil {
+		t.Fatal("expected retry turn to report working activity with RetryAttempt > 0")
+	}
+	if foundRetry.RetryAttempt != 2 || foundRetry.RetryMax != 3 || foundRetry.RetryReason == "" {
+		t.Fatalf("unexpected retry activity: %+v", foundRetry)
+	}
 }

@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { channelSlugify, channelSlugInput } from "./api";
+import { activityLabel, channelSlugify, channelSlugInput } from "./api";
+
+describe("activityLabel", () => {
+  it("formats retry attempts with reason or running tool", () => {
+    expect(activityLabel({ retry_attempt: 2, retry_max: 3, retry_reason: "API Error: 500" })).toBe(
+      "Retrying (2/3): API Error: 500",
+    );
+    expect(activityLabel({ retry_attempt: 2, retry_max: 3, tool: "execute" })).toBe(
+      "Retrying (2/3) · Running execute",
+    );
+    expect(activityLabel({ tool: "read_file" })).toBe("Running read_file");
+    expect(activityLabel(undefined)).toBeNull();
+  });
+});
 
 describe("channel slug helpers", () => {
   it("preserves single underscores and hyphens while typing", () => {

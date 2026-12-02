@@ -139,7 +139,10 @@ export function WorkingAgentsPopover({
                   <div className="text-caption text-fg-3 truncate">in {focus.label}</div>
                 )}
                 {act && (
-                  <div className={`mt-0.5 font-mono text-caption truncate ${a.agent?.activity?.stalled_seconds ? "text-warm" : "text-busy"}`}>
+                  <div
+                    title={act}
+                    className={`mt-0.5 font-mono text-caption truncate ${a.agent?.activity?.stalled_seconds || a.agent?.activity?.retry_attempt ? "text-warm" : "text-busy"}`}
+                  >
                     {act}
                   </div>
                 )}

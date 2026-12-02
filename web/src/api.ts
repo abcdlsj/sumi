@@ -80,14 +80,31 @@ export interface AgentInfo {
 export interface AgentActivity {
   tool?: string;
   stalled_seconds?: number;
+  retry_attempt?: number;
+  retry_max?: number;
+  retry_reason?: string;
 }
 
-/** Describes in-turn activity, e.g. "Running execute" or "execute: no output for 12 min". */
+/** Describes in-turn activity, e.g. "Running execute", "execute: no output for 12 min", or "Retrying (2/3): API Error: 500". */
 export function activityLabel(a?: AgentActivity): string | null {
-  if (!a?.tool && !a?.stalled_seconds) return null;
-  const tool = a.tool || "tool";
-  if (a.stalled_seconds) return `${tool}: no output for ${Math.max(1, Math.round(a.stalled_seconds / 60))} min`;
-  return `Running ${tool}`;
+  if (!a?.tool && !a?.stalled_seconds && !a?.retry_attempt) return null;
+  const retryPrefix = a.retry_attempt
+    ? a.retry_max
+      ? `Retrying (${a.retry_attempt}/${a.retry_max})`
+      : `Retrying #${a.retry_attempt}`
+    : "";
+  if (a.stalled_seconds) {
+    const base = `${a.tool || "tool"}: no output for ${Math.max(1, Math.round(a.stalled_seconds / 60))} min`;
+    return retryPrefix ? `${retryPrefix} · ${base}` : base;
+  }
+  if (a.tool) {
+    const base = `Running ${a.tool}`;
+    return retryPrefix ? `${retryPrefix} · ${base}` : base;
+  }
+  if (a.retry_reason) {
+    return `${retryPrefix}: ${a.retry_reason}`;
+  }
+  return retryPrefix || null;
 }
 
 export interface Member {

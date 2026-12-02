@@ -33,7 +33,7 @@ func (d *Daemon) provisionAndWake(ctx context.Context, spec protocol.AssignedAge
 	attachedTurnID := ag.attachedTurnID
 	if attachedTurnID != "" {
 		ag.attachedTurnID = ""
-		ag.busy = true
+		ag.startBusyLocked()
 		ag.dirty = true
 		busy = true
 	} else if ok && busy {
@@ -356,29 +356,10 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 			return
 		}
 		ag.mu.Lock()
-		drv := ag.drv
-		ag.pendingRetry = nil
-		ag.resetBreakerLocked()
-		ag.resetWakeGuardLocked()
-		ag.hygiene.reset()
-		ag.mu.Unlock()
-		if drv != nil {
-			_ = drv.ResetSession()
-			d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
-			d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_session")
-		}
-	case "reset_memory":
-		d.mu.RLock()
-		ag := d.agents[ctrl.AgentMemberID]
-		d.mu.RUnlock()
-		if ag == nil {
-			return
-		}
-		ag.mu.Lock()
+		wasBusy := ag.busy
 		cancelTurn := ag.cancelTurn
-		drv := ag.drv
-		memDir := ag.memoryDir
-		if ag.busy {
+		loopDone := ag.loopDone
+		if wasBusy {
 			ag.dirty = false
 			ag.stopRequested = true
 		}
@@ -390,16 +371,55 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 		if cancelTurn != nil {
 			cancelTurn(errTurnStopped)
 		}
-		if drv != nil {
-			_ = drv.ResetSession()
+		d.runAfterTurnStops(ctx, ctrl.AgentMemberID, ag, wasBusy, loopDone, func() {
+			ag.mu.Lock()
+			drv := ag.drv
+			ag.mu.Unlock()
+			if drv != nil {
+				_ = drv.ResetSession()
+				d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
+				d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_session")
+			}
+		})
+	case "reset_memory":
+		d.mu.RLock()
+		ag := d.agents[ctrl.AgentMemberID]
+		d.mu.RUnlock()
+		if ag == nil {
+			return
 		}
-		if err := resetAgentMemory(memDir); err != nil {
-			d.logger.Warn("Reset memory failed", "agent_id", ctrl.AgentMemberID, "error", err.Error())
+		ag.mu.Lock()
+		wasBusy := ag.busy
+		cancelTurn := ag.cancelTurn
+		loopDone := ag.loopDone
+		memDir := ag.memoryDir
+		if wasBusy {
+			ag.dirty = false
+			ag.stopRequested = true
 		}
-		if drv != nil {
-			d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
-			d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_memory")
+		ag.pendingRetry = nil
+		ag.resetBreakerLocked()
+		ag.resetWakeGuardLocked()
+		ag.hygiene.reset()
+		ag.mu.Unlock()
+		if cancelTurn != nil {
+			cancelTurn(errTurnStopped)
 		}
+		d.runAfterTurnStops(ctx, ctrl.AgentMemberID, ag, wasBusy, loopDone, func() {
+			ag.mu.Lock()
+			drv := ag.drv
+			ag.mu.Unlock()
+			if drv != nil {
+				_ = drv.ResetSession()
+			}
+			if err := resetAgentMemory(memDir); err != nil {
+				d.logger.Warn("Reset memory failed", "agent_id", ctrl.AgentMemberID, "error", err.Error())
+			}
+			if drv != nil {
+				d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
+				d.scheduleWake(ctx, ctrl.AgentMemberID, "", "reset_memory")
+			}
+		})
 	case "retire":
 		d.retireAgent(ctrl.AgentMemberID)
 	case "restart":
@@ -408,28 +428,43 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 		d.mu.RUnlock()
 		if ag != nil {
 			ag.mu.Lock()
-			if !ag.busy && ag.spec.MemberID != "" && (ag.drv == nil || !driverHealthy(ag.drv)) {
-				old := ag.drv
-				drv, code, detail := d.buildAgentDriver(ag, ag.spec)
-				ag.drv, ag.failCode, ag.failDetail = drv, code, detail
-				if old != nil {
-					if oldHC, ok := old.(*agenthost.Client); ok && drv != nil {
-						oldHC.Detach()
-					} else {
-						go func() { _ = old.Close() }()
-					}
-				}
+			wasBusy := ag.busy
+			cancelTurn := ag.cancelTurn
+			loopDone := ag.loopDone
+			if wasBusy {
+				ag.dirty = false
+				ag.stopRequested = true
 			}
-			ok, failCode, failDetail := ag.drv != nil, ag.failCode, ag.failDetail
+			ag.pendingRetry = nil
 			ag.resetBreakerLocked()
 			ag.resetWakeGuardLocked()
 			ag.mu.Unlock()
-			if !ok {
-				d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeError, "", failCode, failDetail)
-				return
+			if cancelTurn != nil {
+				cancelTurn(errTurnStopped)
 			}
-			d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
-			d.scheduleWake(ctx, ctrl.AgentMemberID, "", "restarted")
+			d.runAfterTurnStops(ctx, ctrl.AgentMemberID, ag, wasBusy, loopDone, func() {
+				ag.mu.Lock()
+				if !ag.busy && ag.spec.MemberID != "" && (ag.drv == nil || !driverHealthy(ag.drv)) {
+					old := ag.drv
+					drv, code, detail := d.buildAgentDriver(ag, ag.spec)
+					ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+					if old != nil {
+						if oldHC, ok := old.(*agenthost.Client); ok && drv != nil {
+							oldHC.Detach()
+						} else {
+							go func() { _ = old.Close() }()
+						}
+					}
+				}
+				ok, failCode, failDetail := ag.drv != nil, ag.failCode, ag.failDetail
+				ag.mu.Unlock()
+				if !ok {
+					d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeError, "", failCode, failDetail)
+					return
+				}
+				d.reportAgentState(ctrl.AgentMemberID, domain.RuntimeIdle, "", "", "")
+				d.scheduleWake(ctx, ctrl.AgentMemberID, "", "restarted")
+			})
 		}
 	case "stop_turn":
 		d.mu.RLock()
@@ -495,7 +530,7 @@ func (d *Daemon) scheduleWake(ctx context.Context, agentID, convID, reason strin
 		ag.mu.Unlock()
 		return
 	}
-	ag.busy = true
+	ag.startBusyLocked()
 	ag.dirty = false
 	ag.stopRequested = false
 	ag.mu.Unlock()
@@ -689,7 +724,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 	defer func() {
 		if !released {
 			ag.mu.Lock()
-			ag.busy = false
+			ag.finishBusyLocked()
 			ag.focusConvID = ""
 			ag.focusLatestSeq = 0
 			ag.activeTurnID = ""
@@ -724,7 +759,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		if d.isDraining() {
 			ag.mu.Lock()
 			ag.dirty = true
-			ag.busy = false
+			ag.finishBusyLocked()
 			ag.focusConvID = ""
 			released = true
 			ag.mu.Unlock()
@@ -817,7 +852,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 					if earliestBackoff > 0 {
 						d.armWakeBackoffLocked(ctx, ag, earliestBackoff)
 					}
-					ag.busy = false
+					ag.finishBusyLocked()
 					ag.focusConvID = ""
 					released = true
 					ag.mu.Unlock()
@@ -844,15 +879,25 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		ag.activeTurnID = turnID
 		ag.activeTelemetry = tel
 		ag.stopSteerTimerLocked()
+		retryAttempt, retryMax, retryReason := 0, 0, ""
+		if ag.failStreak > 0 {
+			retryAttempt = ag.failStreak + 1
+			retryMax = d.breaker.threshold
+			retryReason = ag.lastFailDetail
+		}
 		ag.mu.Unlock()
 		turnStart := time.Now()
 		d.logger.Info("Agent turn started", "agent_id", spec.MemberID, "conversation_id", focus.ConversationID, "inbox_items", inboxCount, "reason", focus.Reason, "nudge", isNudge, "recovery", isRecovery)
-		d.reportAgentState(spec.MemberID, domain.RuntimeWorking, focus.ConversationID, "", "")
+		initialAct := withRetryActivity(nil, retryAttempt, retryMax, retryReason)
+		if initialAct != nil && !d.serverHas(protocol.CapAgentActivity) {
+			initialAct = nil
+		}
+		d.reportAgentStateWith(spec.MemberID, domain.RuntimeWorking, focus.ConversationID, "", "", initialAct)
 
 		turnCtx, cancel := context.WithCancelCause(ctx)
 		stopDetachWatch := d.watchDetach(cancel)
 		tracker := newWatchedTurnActivity(d.activity, func(a *domain.AgentActivity) {
-			d.reportAgentStateWith(spec.MemberID, domain.RuntimeWorking, focus.ConversationID, "", "", a)
+			d.reportAgentStateWith(spec.MemberID, domain.RuntimeWorking, focus.ConversationID, "", "", withRetryActivity(a, retryAttempt, retryMax, retryReason))
 		}, func() bool {
 			ag.mu.Lock()
 			dirty := ag.dirty
@@ -890,7 +935,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		ag.mu.Lock()
 		if ag.stopRequested {
 			ag.stopRequested = false
-			ag.busy = false
+			ag.finishBusyLocked()
 			ag.focusConvID = ""
 			ag.activeTelemetry = nil
 			ag.dirty = false
@@ -953,7 +998,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		}
 		if stopped {
 			ag.mu.Lock()
-			ag.busy = false
+			ag.finishBusyLocked()
 			ag.focusConvID = ""
 			ag.dirty = false
 			ag.pendingRetry = nil
@@ -1002,6 +1047,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			}
 			ag.mu.Lock()
 			ag.stalledStreak = 0
+			ag.lastFailDetail = detail
 			ag.mu.Unlock()
 			d.logger.Warn("Agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
 			if delay, paused := d.recordFailure(ctx, ag); paused {
@@ -1028,7 +1074,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 
 		if paused || d.isDraining() {
 			ag.mu.Lock()
-			ag.busy = false
+			ag.finishBusyLocked()
 			ag.focusConvID = ""
 			released = true
 			ag.mu.Unlock()
@@ -1078,7 +1124,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	hc, ok := drv.(*agenthost.Client)
 	if !ok {
 		ag.mu.Lock()
-		ag.busy = false
+		ag.finishBusyLocked()
 		ag.focusConvID = ""
 		ag.mu.Unlock()
 		d.notifyDrainCheck()
@@ -1100,7 +1146,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	ag.mu.Lock()
 	if ag.stopRequested {
 		ag.stopRequested = false
-		ag.busy = false
+		ag.finishBusyLocked()
 		ag.focusConvID = ""
 		ag.dirty = false
 		ag.mu.Unlock()
@@ -1141,7 +1187,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 
 	if stopped {
 		ag.mu.Lock()
-		ag.busy = false
+		ag.finishBusyLocked()
 		ag.focusConvID = ""
 		ag.dirty = false
 		ag.mu.Unlock()
@@ -1153,6 +1199,9 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 
 	if runErr != nil {
 		code, detail := failureOf(runErr, spec)
+		ag.mu.Lock()
+		ag.lastFailDetail = detail
+		ag.mu.Unlock()
 		d.logger.Warn("Re-attached agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
 		if delay, paused := d.recordFailure(ctx, ag); paused {
 			detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
@@ -1161,7 +1210,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 			detail = domain.BoundErrorDetail(fmt.Sprintf("retrying in %s: %s", delay.Round(time.Second), detail))
 		}
 		ag.mu.Lock()
-		ag.busy = false
+		ag.finishBusyLocked()
 		ag.focusConvID = ""
 		ag.mu.Unlock()
 		d.notifyDrainCheck()
@@ -1175,7 +1224,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	ag.focusConvID = ""
 	shouldContinue := !ag.paused && !d.isDraining()
 	if !shouldContinue {
-		ag.busy = false
+		ag.finishBusyLocked()
 	} else {
 		ag.dirty = false
 	}
@@ -1344,4 +1393,43 @@ func (d *Daemon) fetchAgentInbox(ctx context.Context, agentID string) ([]domain.
 		return nil, err
 	}
 	return out.Items, nil
+}
+
+// runAfterTurnStops runs fn immediately when the agent is idle, or asynchronously right after
+// the cancelled in-flight turn finishes unwinding (provided the agent is still hosted).
+func (d *Daemon) runAfterTurnStops(ctx context.Context, agentID string, ag *hostedAgent, wasBusy bool, loopDone <-chan struct{}, fn func()) {
+	if !wasBusy || loopDone == nil {
+		fn()
+		return
+	}
+	go func() {
+		select {
+		case <-loopDone:
+		case <-ctx.Done():
+			return
+		case <-d.stopCh:
+			return
+		}
+		d.mu.RLock()
+		stillHosted := d.agents[agentID] == ag
+		d.mu.RUnlock()
+		if !stillHosted {
+			return
+		}
+		fn()
+	}()
+}
+
+func withRetryActivity(a *domain.AgentActivity, attempt, maxAttempts int, reason string) *domain.AgentActivity {
+	if attempt <= 0 {
+		return a
+	}
+	out := &domain.AgentActivity{}
+	if a != nil {
+		*out = *a
+	}
+	out.RetryAttempt = attempt
+	out.RetryMax = maxAttempts
+	out.RetryReason = reason
+	return out
 }
