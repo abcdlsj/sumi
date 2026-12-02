@@ -13,15 +13,27 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
 
 type desktopServerState struct {
-	ServerURL       string `json:"server_url"`
-	DefaultLocalURL string `json:"default_local_url"`
-	IsLocal         bool   `json:"is_local"`
-	ComputerStatus  string `json:"computer_status"`
+	ServerURL        string `json:"server_url"`
+	DefaultLocalURL  string `json:"default_local_url"`
+	IsLocal          bool   `json:"is_local"`
+	ComputerStatus   string `json:"computer_status"`
+	HasComputerToken bool   `json:"has_computer_token"`
+	Hostname         string `json:"hostname"`
+	OS               string `json:"os"`
+}
+
+type desktopPairingTicket struct {
+	ID        string    `json:"id"`
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Hostname  string    `json:"hostname"`
+	OS        string    `json:"os"`
 }
 
 // controlServer exposes a loopback-only endpoint so the Web UI inside the desktop
@@ -33,6 +45,7 @@ type controlServer struct {
 	httpSrv        *http.Server
 	rt             *runtime
 	onSwitch       func(ctx context.Context, rawURL string) (desktopServerState, error)
+	onPair         func(ctx context.Context) (desktopPairingTicket, error)
 	onOpenURL      func(rawURL string) error
 	onHideWindow   func() error
 	onRevealWindow func() error
@@ -70,6 +83,7 @@ func startControlServer(
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/desktop/server", cs.handleServer)
+	mux.HandleFunc("/desktop/computer/pair", cs.handleComputerPair)
 	mux.HandleFunc("/desktop/open-url", cs.handleOpenURL)
 	mux.HandleFunc("/desktop/hide-window", cs.handleHideWindow)
 	mux.HandleFunc("/desktop/reveal-window", cs.handleRevealWindow)
@@ -111,13 +125,27 @@ func (c *controlServer) attachBridge(rawURL string) string {
 	return rawURL + "#" + frag.Encode()
 }
 
+func (c *controlServer) setPairHandler(fn func(ctx context.Context) (desktopPairingTicket, error)) {
+	if c == nil {
+		return
+	}
+	c.onPair = fn
+}
+
 func (c *controlServer) currentState() desktopServerState {
 	cur := c.rt.serverURL()
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "sumi-desktop"
+	}
 	return desktopServerState{
-		ServerURL:       cur,
-		DefaultLocalURL: defaultServerURL,
-		IsLocal:         cur == defaultServerURL,
-		ComputerStatus:  c.rt.status(),
+		ServerURL:        cur,
+		DefaultLocalURL:  defaultServerURL,
+		IsLocal:          cur == defaultServerURL,
+		ComputerStatus:   c.rt.status(),
+		HasComputerToken: c.rt.hasComputerToken(),
+		Hostname:         host,
+		OS:               detectOS(),
 	}
 }
 
@@ -203,6 +231,27 @@ func (c *controlServer) handleServer(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (c *controlServer) handleComputerPair(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if c.onPair == nil {
+		writeControlJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Computer pairing unavailable"})
+		return
+	}
+	ticket, err := c.onPair(r.Context())
+	if err != nil {
+		c.logger.Warn("Cannot start computer pairing", "error", err.Error())
+		writeControlJSON(w, http.StatusBadGateway, map[string]string{"error": "pairing_failed", "message": err.Error()})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, ticket)
 }
 
 func (c *controlServer) handleOpenURL(w http.ResponseWriter, r *http.Request) {

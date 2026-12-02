@@ -36,6 +36,7 @@ import type { ThemePref } from "../theme";
 import { AgentTemplateDialog } from "./AgentForm";
 import type { DetailTarget } from "./DetailPane";
 import { agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
+import { ThisComputerBanner } from "./Setup";
 import { InboxSkeleton, RowListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Modal, Segmented, Select, TaskStatusIcon, taskStatusLabel, TextArea, useAction, useToast, type SelectOption } from "./ui";
 
@@ -1368,6 +1369,7 @@ export function AdminPanel({
               </span>
             )}
           </div>
+          <ThisComputerBanner spaceSlug={boot.space.slug} />
           {boot.computers.length === 0 ? (
             <EmptyState
               icon={<Monitor />}

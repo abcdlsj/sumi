@@ -48,6 +48,17 @@ export interface DesktopServerState {
   default_local_url: string;
   is_local: boolean;
   computer_status: string;
+  has_computer_token?: boolean;
+  hostname?: string;
+  os?: string;
+}
+
+export interface DesktopPairingTicket {
+  id: string;
+  code: string;
+  expires_at?: string;
+  hostname?: string;
+  os?: string;
 }
 
 export type DesktopUpdateState =
@@ -158,6 +169,20 @@ export async function switchDesktopServer(bridge: DesktopBridge, serverUrl: stri
     throw new Error(body.message || "Unable to switch server");
   }
   return body as DesktopServerState;
+}
+
+export async function requestDesktopPairing(bridge: DesktopBridge): Promise<DesktopPairingTicket> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/computer/pair`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bridge.token}`,
+    },
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string } & Partial<DesktopPairingTicket>;
+  if (!res.ok || !body.id || !body.code) {
+    throw new Error(body.message || "Unable to start computer pairing");
+  }
+  return body as DesktopPairingTicket;
 }
 
 export async function openDesktopURL(bridge: DesktopBridge, targetUrl: string): Promise<void> {

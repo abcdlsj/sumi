@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Apple, Bot, Laptop, Monitor, Terminal } from "lucide-react";
 import { api, ApiError, ownComputers, type Computer, type Member } from "../api";
 import { clearPendingPairing, readPendingPairing, type PendingPairing } from "../pairing";
+import { fetchDesktopServer, getDesktopBridge, requestDesktopPairing } from "../shell";
 import { AgentForm } from "./AgentForm";
 import { Button, CopyButton, Field, Segmented, Skeleton, useAction } from "./ui";
 
@@ -113,6 +114,7 @@ export function PairingCard({
           await api.confirmPairing(pairing.id, pairing.code, name.trim() || info.hostname);
           clearPendingPairing();
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          void qc.invalidateQueries({ queryKey: ["desktop-server"] });
           onConfirmed();
         });
       }}
@@ -154,18 +156,101 @@ export function PairingCard({
   );
 }
 
+/**
+ * Non-intrusive inline card shown in the Computers management page when running
+ * inside the Sumi desktop app and this machine has not yet been connected to the
+ * active server. Pairing is strictly on-demand.
+ */
+export function ThisComputerBanner({ spaceSlug }: { spaceSlug: string }) {
+  const bridge = getDesktopBridge();
+  const [pairing, setPairing] = useState<PendingPairing | null>(null);
+  const { busy, run } = useAction();
+  const stateQ = useQuery({
+    queryKey: ["desktop-server"],
+    queryFn: () => fetchDesktopServer(bridge!),
+    enabled: Boolean(bridge),
+    staleTime: 10_000,
+    retry: false,
+  });
+
+  if (!bridge) return null;
+  if (!pairing && (!stateQ.data || stateQ.data.has_computer_token)) return null;
+
+  const host = stateQ.data?.hostname?.replace(/\.local$/, "") || "This computer";
+  const osLabel = stateQ.data?.os === "macos" ? "macOS" : stateQ.data?.os === "linux" ? "Linux" : "Desktop";
+
+  if (pairing) {
+    return (
+      <div className="px-6 py-4 border-b border-line bg-subtle/40">
+        <PairingCard
+          spaceSlug={spaceSlug}
+          pairing={pairing}
+          onConfirmed={() => setPairing(null)}
+          onDismiss={() => setPairing(null)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-6 py-3.5 border-b border-line bg-subtle/40 flex items-center justify-between gap-4 flex-wrap">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="size-9 rounded-control bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+          <Laptop className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-callout font-semibold text-fg truncate">{host}</span>
+            <span className="h-5 px-1.5 rounded-chip bg-card border border-line text-caption font-medium text-fg-2 inline-flex items-center shrink-0">
+              This computer · {osLabel}
+            </span>
+          </div>
+          <p className="text-footnote text-fg-3 truncate">
+            Not connected to this server yet. Connect it if you want to run agents on this machine.
+          </p>
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={busy}
+        onClick={() => {
+          void run(async () => {
+            const ticket = await requestDesktopPairing(bridge);
+            setPairing({ id: ticket.id, code: ticket.code });
+          });
+        }}
+      >
+        Connect this computer
+      </Button>
+    </div>
+  );
+}
+
 export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { spaceSlug: string; onNext: () => void; nextLabel?: string }) {
   const qc = useQueryClient();
+  const bridge = getDesktopBridge();
   const [pairing, setPairing] = useState<PendingPairing | null>(() => readPendingPairing());
   const [compName, setCompName] = useState("my-computer");
   const [osName, setOsName] = useState<"macos" | "linux">("macos");
+  const [serverURL, setServerURL] = useState(() => window.location.origin);
   const [issued, setIssued] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const { busy, run } = useAction();
+  const pairAction = useAction();
   const bootQ = useSpaceBoot(spaceSlug, true);
+  const desktopQ = useQuery({
+    queryKey: ["desktop-server"],
+    queryFn: () => fetchDesktopServer(bridge!),
+    enabled: Boolean(bridge),
+    staleTime: 10_000,
+    retry: false,
+  });
   const computers = bootQ.data ? ownComputers(bootQ.data) : [];
   const anyOnline = computers.some((c) => c.connection_status === "online");
-  const command = issued ? `sumi computer --server ${window.location.origin} --token ${issued}` : "";
+  const canPairThisComputer = Boolean(bridge && desktopQ.data && !desktopQ.data.has_computer_token);
+  const effectiveServerURL = serverURL.trim().replace(/\/+$/, "") || window.location.origin;
+  const command = issued ? `sumi computer --server ${effectiveServerURL} --token ${issued}` : "";
 
   return (
     <div className="space-y-6">
@@ -178,7 +263,14 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
       {pairing ? (
         <PairingCard spaceSlug={spaceSlug} pairing={pairing} onConfirmed={() => setPairing(null)} onDismiss={() => setPairing(null)} />
       ) : issued ? (
-        <div className="space-y-2.5 animate-rise-in">
+        <div className="space-y-3 animate-rise-in">
+          <Field
+            label="Server URL reachable from this computer"
+            value={serverURL}
+            onChange={(e) => setServerURL(e.target.value)}
+            placeholder="http://100.x.y.z:8087"
+            hint="Edit if this machine reaches your server via Tailscale, LAN IP, or a public URL."
+          />
           <div className="text-callout font-medium text-fg">Run this on {compName}</div>
           <div className="rounded-container border border-line bg-subtle p-3.5 flex items-start gap-3">
             <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
@@ -189,12 +281,33 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
         </div>
       ) : computers.length > 0 && !manual ? null : (
         <div className="space-y-4">
-          <div className="rounded-container border border-line bg-subtle px-4 py-3.5 flex items-start gap-3">
-            <Laptop className="size-5 text-fg-2 shrink-0 mt-0.5" />
-            <div className="text-callout text-fg-2 leading-relaxed">
-              <span className="font-medium text-fg">Using the Sumi desktop app?</span> Open it on your Mac — it asks to join and you confirm it here with one click.
+          {canPairThisComputer && (
+            <div className="rounded-container border border-line bg-subtle px-4 py-3.5 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-start gap-3 min-w-0">
+                <Laptop className="size-5 text-accent-text shrink-0 mt-0.5" />
+                <div className="text-callout text-fg-2 leading-relaxed">
+                  <span className="font-medium text-fg">
+                    {desktopQ.data?.hostname?.replace(/\.local$/, "") || "This computer"}
+                  </span>{" "}
+                  is not connected to this server yet.
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={pairAction.busy}
+                onClick={() => {
+                  void pairAction.run(async () => {
+                    const ticket = await requestDesktopPairing(bridge!);
+                    setPairing({ id: ticket.id, code: ticket.code });
+                  });
+                }}
+              >
+                Connect this computer
+              </Button>
             </div>
-          </div>
+          )}
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
@@ -206,10 +319,10 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
             }}
             className="space-y-3"
           >
-            <div className="text-footnote font-medium text-fg-2">Or connect any machine with a command</div>
+            <div className="text-footnote font-medium text-fg-2">Connect any machine with a command</div>
             <div className="flex items-end gap-2">
               <div className="flex-1">
-                <Field aria-label="Computer name" value={compName} onChange={(e) => setCompName(e.target.value)} required />
+                <Field label="Computer name" value={compName} onChange={(e) => setCompName(e.target.value)} required />
               </div>
               <Segmented
                 value={osName}
@@ -220,6 +333,13 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
                 ]}
               />
             </div>
+            <Field
+              label="Server URL"
+              value={serverURL}
+              onChange={(e) => setServerURL(e.target.value)}
+              placeholder="http://100.x.y.z:8087"
+              hint="Address the computer can reach (e.g. Tailscale or LAN IP). Computers connect outbound via WebSocket."
+            />
             <Button type="submit" variant="secondary" loading={busy} icon={<Terminal />} className="w-full">
               Generate connect command
             </Button>

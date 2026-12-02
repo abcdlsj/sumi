@@ -141,7 +141,9 @@ func (p *pairer) run(ctx context.Context, initial *pairingTicket) (string, error
 				p.logger.Warn("Cannot create pairing", "error", err.Error())
 			} else {
 				current = &t
-				p.onURL(pairURL(p.client.baseURL, t))
+				if p.onURL != nil {
+					p.onURL(pairURL(p.client.baseURL, t))
+				}
 			}
 		}
 		select {
@@ -165,6 +167,33 @@ func (p *pairer) run(ctx context.Context, initial *pairingTicket) (string, error
 			return current.Secret, nil
 		case res.Status == "expired":
 			current = nil
+		}
+	}
+}
+
+// waitForTicket polls a single pairing ticket until confirmed, expired, gone, or canceled.
+func (p *pairer) waitForTicket(ctx context.Context, ticket pairingTicket) (string, error) {
+	ticker := time.NewTicker(p.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+		}
+		res, err := p.client.poll(ctx, ticket)
+		switch {
+		case ctx.Err() != nil:
+			return "", ctx.Err()
+		case errors.Is(err, errPairingGone):
+			return "", errPairingGone
+		case err != nil:
+			p.logger.Warn("Cannot poll pairing", "pairing_id", ticket.ID, "error", err.Error())
+		case res.Status == "confirmed":
+			p.logger.Info("Computer pairing confirmed", "pairing_id", ticket.ID, "computer_id", res.ComputerID)
+			return ticket.Secret, nil
+		case res.Status == "expired":
+			return "", errors.New("pairing expired")
 		}
 	}
 }

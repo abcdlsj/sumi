@@ -46,7 +46,6 @@ import {
 import { activityLabel, api, ownComputers, type AgentCreateProposal, type BootstrapData, type ChannelGroup, type Conversation, type Member, type NotifyLevel, type SearchHit, type Space } from "../api";
 import { accentForeground, accentSwatch, applyAccent } from "../accent";
 import { readAllDrafts, useDraftConvIDs } from "../drafts";
-import { readPendingPairing } from "../pairing";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
 import { useIsMobile } from "../mobile";
 import { isDesktopShell } from "../shell";
@@ -57,7 +56,7 @@ import { agentStatusText, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, type DetailTarget } from "./DetailPane";
-import { ComputerStep, PairingCard } from "./Setup";
+import { ComputerStep } from "./Setup";
 import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
 import { WorkbenchSkeleton } from "./Skeletons";
 import { Button, ErrorBoundary, ErrorState, Menu, MenuItem, Modal, useAction, useToast } from "./ui";
@@ -70,7 +69,7 @@ type MainView =
   | { kind: "inbox" }
   | { kind: "tasks" }
   | { kind: "admin"; tab: AdminTab };
-type Dialog = null | "channel" | "group" | "space" | "jump" | "shortcuts" | "computer" | "agent" | "pairing";
+type Dialog = null | "channel" | "group" | "space" | "jump" | "shortcuts" | "computer" | "agent";
 
 function readRecentConvs(spaceSlug: string): string[] {
   try {
@@ -266,7 +265,7 @@ export function Workbench({
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>("needs_me");
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("active");
-  const [dialog, setDialog] = useState<Dialog>(() => (readPendingPairing() ? "pairing" : null));
+  const [dialog, setDialog] = useState<Dialog>(null);
   const [copyAgent, setCopyAgent] = useState<Member | null>(null);
   const [agentProposal, setAgentProposal] = useState<AgentCreateProposal | null>(null);
   const [editingGroup, setEditingGroup] = useState<ChannelGroup | null>(null);
@@ -792,7 +791,6 @@ export function Workbench({
   const myComputers = ownComputers(boot);
   const needsSetup = canGovern && (myComputers.length === 0 || agents.length === 0);
   const needsMe = boot.inbox.filter((i) => i.needs_attention).length;
-  const pairing = readPendingPairing();
   const desktop = isDesktopShell();
   const themeMeta: Record<ThemePref, { label: string; nextLabel: string }> = {
     system: { label: "System", nextLabel: "Light" },
@@ -1930,18 +1928,6 @@ export function Workbench({
               </div>
             )}
           />
-        </div>
-      </Modal>
-      <Modal
-        open={dialog === "pairing" && Boolean(pairing)}
-        onClose={() => setDialog(null)}
-        label="Connect this computer"
-        title="Connect this computer to your account?"
-        description="The Sumi desktop app on this machine asked to join. You can run agents from any of your spaces on it."
-        width={500}
-      >
-        <div className="px-6 pb-6 pt-4">
-          {pairing && <PairingCard spaceSlug={spaceSlug} pairing={pairing} onConfirmed={() => setDialog(null)} onDismiss={() => setDialog(null)} />}
         </div>
       </Modal>
       <JumpDialog

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type BootstrapData } from "../api";
 import { capturePairingFromURL, readPendingPairing } from "../pairing";
 import { Onboarding } from "./Onboarding";
+import { ComputerStep, ThisComputerBanner } from "./Setup";
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -115,5 +116,72 @@ describe("Onboarding", () => {
     expect(await screen.findByText("Sign in to remote server")).toBeTruthy();
     expect(screen.getAllByText("127.0.0.1:8088").length).toBeGreaterThan(0);
     expect(screen.queryByLabelText("Setup progress")).toBeNull();
+  });
+
+  it("lets users customize the Server URL when generating a manual connect command", async () => {
+    vi.spyOn(api, "bootstrap").mockResolvedValue(emptyBoot);
+    vi.spyOn(api, "pairComputer").mockResolvedValue({
+      computer: { id: "c1", owner_member_id: "m", name: "tailscale-box", hostname: "tailscale-box", os: "linux", connection_status: "offline", created_at: "" },
+      token: "tok-xyz",
+    });
+
+    wrap(<ComputerStep spaceSlug="li-si-studio" onNext={noop} />);
+
+    fireEvent.change(screen.getByLabelText("Computer name"), { target: { value: "tailscale-box" } });
+    fireEvent.change(screen.getByLabelText("Server URL"), { target: { value: "http://100.64.0.10:8087/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate connect command" }));
+
+    expect(await screen.findByText("sumi computer --server http://100.64.0.10:8087 --token tok-xyz")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Server URL reachable from this computer"), {
+      target: { value: "https://sumi.tailnet.ts.net" },
+    });
+    expect(screen.getByText("sumi computer --server https://sumi.tailnet.ts.net --token tok-xyz")).toBeTruthy();
+  });
+
+  it("shows on-demand ThisComputerBanner only when desktop is unpaired and starts pairing on click", async () => {
+    sessionStorage.setItem("sumi.shell", "desktop");
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:55123");
+    sessionStorage.setItem("sumi.desktop.token", "tok123");
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/desktop/server")) {
+        return new Response(
+          JSON.stringify({
+            server_url: "https://remote.sumi.team",
+            default_local_url: "http://127.0.0.1:8087",
+            is_local: false,
+            computer_status: "not paired",
+            has_computer_token: false,
+            hostname: "macbook.local",
+            os: "macos",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/desktop/computer/pair")) {
+        return new Response(
+          JSON.stringify({ id: "p-99", code: "Z9Y8X7", hostname: "macbook.local", os: "macos" }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.spyOn(api, "getPairing").mockResolvedValue({
+      pairing: { id: "p-99", hostname: "macbook.local", os: "macos", status: "pending", expires_at: "" },
+    });
+
+    wrap(<ThisComputerBanner spaceSlug="li-si-studio" />);
+
+    const btn = await screen.findByRole("button", { name: "Connect this computer" });
+    expect(screen.getByText("macbook")).toBeTruthy();
+    fireEvent.click(btn);
+
+    expect(await screen.findByText("Z9Y8X7")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:55123/desktop/computer/pair",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

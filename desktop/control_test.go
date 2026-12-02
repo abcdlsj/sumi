@@ -451,3 +451,82 @@ func TestControlServerUpdateEndpoints(t *testing.T) {
 		t.Fatalf("expected nil on second handoff consume, got %+v", second.Handoff)
 	}
 }
+
+func TestControlServerComputerPairEndpoint(t *testing.T) {
+	rt := newRuntime(Config{
+		ServerURL: "https://remote.sumi.team",
+		DataDir:   t.TempDir(),
+	}, slog.New(slog.DiscardHandler))
+	defer rt.detach()
+
+	cs, err := startControlServer(
+		rt,
+		func(context.Context, string) (desktopServerState, error) { return desktopServerState{}, nil },
+		func(string) error { return nil },
+		func() error { return nil },
+		func() error { return nil },
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	if err != nil {
+		t.Fatalf("start control server: %v", err)
+	}
+	defer cs.shutdown()
+
+	// GET /desktop/server reports has_computer_token=false and host metadata.
+	req, _ := http.NewRequest(http.MethodGet, cs.baseURL+"/desktop/server", nil)
+	req.Header.Set("Origin", "https://remote.sumi.team")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /desktop/server: %v", err)
+	}
+	var state desktopServerState
+	if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode state: %v", err)
+	}
+	_ = resp.Body.Close()
+	if state.IsLocal || state.HasComputerToken || state.Hostname == "" || state.OS == "" {
+		t.Fatalf("unexpected remote server state: %+v", state)
+	}
+
+	// Without pair handler, POST /desktop/computer/pair returns 503.
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/computer/pair", nil)
+	req.Header.Set("Origin", "https://remote.sumi.team")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/computer/pair without handler: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", resp.StatusCode)
+	}
+
+	// With pair handler, POST /desktop/computer/pair returns the ticket.
+	cs.setPairHandler(func(context.Context) (desktopPairingTicket, error) {
+		return desktopPairingTicket{
+			ID:       "pair-123",
+			Code:     "ABCDEF",
+			Hostname: "studio.local",
+			OS:       "macos",
+		}, nil
+	})
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/computer/pair", nil)
+	req.Header.Set("Origin", "https://remote.sumi.team")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/computer/pair: %v", err)
+	}
+	var ticket desktopPairingTicket
+	if err := json.NewDecoder(resp.Body).Decode(&ticket); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode ticket: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || ticket.ID != "pair-123" || ticket.Code != "ABCDEF" {
+		t.Fatalf("unexpected ticket response: status=%d ticket=%+v", resp.StatusCode, ticket)
+	}
+}

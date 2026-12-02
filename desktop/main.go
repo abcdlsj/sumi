@@ -104,21 +104,15 @@ func main() {
 		return pr, ticket
 	}
 
-	startPairingLoop := func(serverURL string, pr *pairer, initial *pairingTicket) {
+	startPairingWait := func(serverURL string, pr *pairer, ticket pairingTicket) {
 		stopPairing()
 		ctx, cancel := context.WithCancel(bootCtx)
 		pairMu.Lock()
 		pairCancel = cancel
 		pairMu.Unlock()
 
-		pr.onURL = func(u string) {
-			if window != nil {
-				target := ctrl.attachBridge(u)
-				application.InvokeAsync(func() { window.SetURL(target) })
-			}
-		}
 		go func() {
-			secret, err := pr.run(ctx, initial)
+			secret, err := pr.waitForTicket(ctx, ticket)
 			if err != nil {
 				return
 			}
@@ -134,6 +128,27 @@ func main() {
 		}()
 	}
 
+	onPair := func(ctx context.Context) (desktopPairingTicket, error) {
+		serverURL := rt.serverURL()
+		pr := newPairer(serverURL, logger)
+		createCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ticket, err := pr.client.create(createCtx, pr.hostname, pr.osName)
+		cancel()
+		if err != nil {
+			return desktopPairingTicket{}, err
+		}
+		rt.setStatus("waiting for confirmation")
+		refreshStatus()
+		startPairingWait(serverURL, pr, ticket)
+		return desktopPairingTicket{
+			ID:        ticket.ID,
+			Code:      ticket.Code,
+			ExpiresAt: ticket.ExpiresAt,
+			Hostname:  pr.hostname,
+			OS:        pr.osName,
+		}, nil
+	}
+
 	onSwitch := func(ctx context.Context, rawURL string) (desktopServerState, error) {
 		nextCfg, err := rt.switchServer(ctx, rawURL)
 		if err != nil {
@@ -147,10 +162,15 @@ func main() {
 		if rt.hasComputerToken() {
 			rt.startDaemon(bootCtx)
 			nextURL = buildStartURL(nextCfg.ServerURL, nil)
-		} else {
+		} else if nextCfg.ServerURL == defaultServerURL {
 			pr, ticket := preparePairing(nextCfg.ServerURL)
 			nextURL = buildStartURL(nextCfg.ServerURL, ticket)
-			startPairingLoop(nextCfg.ServerURL, pr, ticket)
+			if ticket != nil {
+				startPairingWait(nextCfg.ServerURL, pr, *ticket)
+			}
+		} else {
+			rt.setStatus("not paired")
+			nextURL = buildStartURL(nextCfg.ServerURL, nil)
 		}
 		refreshStatus()
 		state := ctrl.currentState()
@@ -215,11 +235,13 @@ func main() {
 	ctrl, err = startControlServer(rt, onSwitch, onOpenURL, onHideWindow, onRevealWindow, upd, logger)
 	if err != nil {
 		logger.Warn("Desktop control server unavailable", "error", err.Error())
+	} else {
+		ctrl.setPairHandler(onPair)
 	}
 
 	var initPairer *pairer
 	var initTicket *pairingTicket
-	if !rt.hasComputerToken() {
+	if cfg.ServerURL == defaultServerURL && !rt.hasComputerToken() {
 		initPairer, initTicket = preparePairing(cfg.ServerURL)
 	}
 	startURL := buildStartURL(cfg.ServerURL, initTicket)
@@ -358,9 +380,9 @@ func main() {
 	})
 	tray.SetMenu(menu)
 
-	if initPairer != nil {
+	if initPairer != nil && initTicket != nil {
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-			startPairingLoop(cfg.ServerURL, initPairer, initTicket)
+			startPairingWait(cfg.ServerURL, initPairer, *initTicket)
 		})
 	}
 
