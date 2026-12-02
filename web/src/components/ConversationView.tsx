@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   AtSign,
   Bell,
   BellOff,
@@ -30,6 +31,7 @@ import {
 import { activityLabel, api, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
+import { useIsMobile } from "../mobile";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
@@ -544,8 +546,10 @@ function MessageComposer({
     });
   }
 
+  const mobile = useIsMobile();
+
   return (
-    <form onSubmit={(e) => void handleSend(e)} className="px-5 pt-1 pb-3.5">
+    <form onSubmit={(e) => void handleSend(e)} className={mobile ? "px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]" : "px-5 pt-1 pb-3.5"}>
       <div
         {...draft.dropProps}
         className={`relative bg-card border-[1.5px] rounded-[10px] focus-within:border-ink transition-[border-color,background-color] ${
@@ -614,7 +618,7 @@ function MessageComposer({
           onBlur={mentions.close}
           onKeyDown={(e) => {
             if (mentions.handleKeyDown(e)) return;
-            if (isComposerSendEvent(e, sendKey)) {
+            if (!mobile && isComposerSendEvent(e, sendKey)) {
               e.preventDefault();
               void handleSend();
             }
@@ -622,7 +626,7 @@ function MessageComposer({
           }}
           placeholder={replyingTo ? "Reply in thread…" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
           aria-label={replyingTo ? "Reply in thread" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
-          className="block w-full px-3.5 pt-3 pb-1.5 min-h-[44px] text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
+          className={`block w-full px-3.5 pt-3 pb-1.5 min-h-[44px] ${mobile ? "text-[16px] leading-6" : "text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)]"} bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin`}
         />
         <AttachmentDraftRow draft={draft} />
         <div className="px-1.5 pt-0.5 pb-1.5 flex items-center justify-between gap-2">
@@ -744,7 +748,7 @@ const MessageRow = memo(function MessageRow({
       {showDay && <DayDivider iso={m.created_at} />}
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
-        <article className="msg-row px-6 pt-3 pb-1 flex items-start gap-3">
+        <article className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-start gap-2.5 md:gap-3">
           <div className="w-[35px] shrink-0">
             <button
               type="button"
@@ -784,7 +788,7 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
+        <div className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
           <span className="flex-1 min-w-3 h-px bg-line" />
           <span className="min-w-0 truncate">
             {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
@@ -796,7 +800,7 @@ const MessageRow = memo(function MessageRow({
         </div>
       ) : (
         <article
-          className={`msg-row relative px-6 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-3 group transition-colors duration-150 ${
+          className={`msg-row relative px-3.5 md:px-6 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-2.5 md:gap-3 group transition-colors duration-150 ${
             highlighted ? "bg-accent-soft" : toolbarPinned ? "bg-hover/60" : "hover:bg-hover/60"
           }`}
         >
@@ -1039,6 +1043,7 @@ export function ConversationView({
   onArchived,
   onUnarchived,
   onDeleted,
+  onMobileBack,
 }: {
   spaceSlug: string;
   boot: BootstrapData;
@@ -1052,6 +1057,7 @@ export function ConversationView({
   onArchived?: (conv: Conversation) => void;
   onUnarchived?: (conv: Conversation) => void;
   onDeleted?: () => void;
+  onMobileBack?: () => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -1246,8 +1252,13 @@ export function ConversationView({
 
   return (
     <section className="flex flex-col h-full min-h-0 bg-panel">
-      <header className="h-[52px] px-5 border-b border-line flex items-center justify-between gap-4 shrink-0 titlebar-drag">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className={`h-[52px] ${onMobileBack ? "px-3 gap-2" : "px-5 gap-4"} border-b border-line flex items-center justify-between shrink-0 titlebar-drag`}>
+        <div className="flex items-center gap-2 min-w-0">
+          {onMobileBack && (
+            <IconButton label="Back" onClick={onMobileBack}>
+              <ArrowLeft />
+            </IconButton>
+          )}
           {conv.kind === "dm" ? (
             peer ? (
               <button
@@ -1279,7 +1290,7 @@ export function ConversationView({
             <Hash className="size-4 text-fg-3 shrink-0" />
           )}
           <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className="text-headline font-semibold text-fg shrink-0 tracking-[-0.01em]">
+            <h1 className={`text-headline font-semibold text-fg tracking-[-0.01em] ${onMobileBack ? "truncate min-w-0" : "shrink-0"}`}>
               {conv.kind === "dm" && peer ? (
                 <button
                   type="button"
@@ -1299,7 +1310,7 @@ export function ConversationView({
                 Archived
               </Badge>
             )}
-            {(conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
+            {!onMobileBack && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
               const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
               return (
                 <span className="min-w-0 text-caption text-fg-4 truncate" title={sub}>{sub}</span>

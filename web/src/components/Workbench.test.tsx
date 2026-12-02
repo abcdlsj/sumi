@@ -526,4 +526,55 @@ describe("Workbench", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(within(sidebar).getByRole("button", { name: "Theme: System (switch to Light)" })).toBeTruthy();
   });
+
+  it("renders mobile 4-tab shell, pushes full-screen conversation and detail pane, and navigates back", async () => {
+    vi.spyOn(api, "bootstrap").mockResolvedValue(sampleBoot);
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [], read_seq: 0, following: false, has_more: false });
+    vi.spyOn(api, "listConversationMembers").mockResolvedValue({ members: sampleBoot.members });
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <Workbench spaceSlug="studio" onLogout={() => {}} />
+        </QueryClientProvider>,
+      );
+
+      // L1: Bottom 4-tab bar is visible on Home, desktop sidebar is absent.
+      const mobileNav = await screen.findByRole("navigation", { name: "Mobile navigation" });
+      expect(within(mobileNav).getByRole("button", { name: "Home" })).toBeTruthy();
+      expect(within(mobileNav).getByRole("button", { name: /Inbox/ })).toBeTruthy();
+      expect(within(mobileNav).getByRole("button", { name: "Tasks" })).toBeTruthy();
+      expect(within(mobileNav).getByRole("button", { name: "Manage" })).toBeTruthy();
+      expect(screen.queryByRole("complementary", { name: "Sidebar" })).toBeNull();
+
+      // L2: Tapping a channel opens full-screen conversation and hides bottom nav.
+      fireEvent.click(screen.getByRole("button", { name: "engineering" }));
+      expect(await screen.findByRole("heading", { name: "engineering" })).toBeTruthy();
+      expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
+
+      // L3: Opening channel members overlays DetailPane with a Back button.
+      fireEvent.click(screen.getByRole("button", { name: "Members" }));
+      const backButtons = await screen.findAllByRole("button", { name: "Back" });
+      expect(backButtons.length).toBeGreaterThanOrEqual(2);
+
+      // Close L3 DetailPane, then pop L2 back to L1 Home.
+      fireEvent.click(backButtons[backButtons.length - 1]);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("navigation", { name: "Mobile navigation" })).toBeTruthy();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
 });

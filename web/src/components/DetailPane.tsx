@@ -1,9 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
+import { useIsMobile } from "../mobile";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
@@ -39,14 +40,24 @@ const PERMISSIONS: { code: Permission; label: string; hint: string }[] = [
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "in_review", "done", "closed"];
 
 function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClose: () => void; actions?: ReactNode }) {
+  const mobile = useIsMobile();
   return (
-    <header className="h-[52px] px-4 border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag">
-      <div className="flex items-center gap-2 min-w-0 text-callout">{children}</div>
+    <header className={`h-[52px] ${mobile ? "px-3" : "px-4"} border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag`}>
+      <div className="flex items-center gap-2 min-w-0 text-callout">
+        {mobile && (
+          <IconButton label="Back" onClick={onClose}>
+            <ArrowLeft />
+          </IconButton>
+        )}
+        {children}
+      </div>
       <div className="flex items-center gap-1 shrink-0">
         {actions}
-        <IconButton label="Close panel" onClick={onClose}>
-          <X />
-        </IconButton>
+        {!mobile && (
+          <IconButton label="Close panel" onClick={onClose}>
+            <X />
+          </IconButton>
+        )}
       </div>
     </header>
   );

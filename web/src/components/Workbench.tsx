@@ -18,6 +18,7 @@ import {
   FolderOpen,
   FolderPlus,
   Hash,
+  Home,
   Inbox,
   Keyboard,
   Lock,
@@ -33,6 +34,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Sun,
@@ -46,6 +48,7 @@ import { accentForeground, accentSwatch, applyAccent } from "../accent";
 import { readAllDrafts, useDraftConvIDs } from "../drafts";
 import { readPendingPairing } from "../pairing";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
+import { useIsMobile } from "../mobile";
 import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
@@ -251,6 +254,10 @@ export function Workbench({
   const toast = useToast();
   const bootQ = useQuery({ queryKey: ["bootstrap", spaceSlug], queryFn: () => api.bootstrap(spaceSlug) });
   const [theme, setTheme] = useTheme();
+  const isMobileViewport = useIsMobile();
+  const [mobileTab, setMobileTab] = useState<"home" | "inbox" | "tasks" | "manage">("home");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [mobileAdminTab, setMobileAdminTab] = useState<AdminTab>("agents");
   const initialViewRef = useRef<MainView | null>(null);
   if (!initialViewRef.current) {
     initialViewRef.current = (!initialPeerID ? readLastSpaceView(spaceSlug) : null) ?? { kind: "inbox" };
@@ -316,6 +323,17 @@ export function Workbench({
       }
       if (next.kind === "conversation") {
         setRecentConvIDs(recordRecentConv(spaceSlug, next.convID));
+        if (!opts?.replace) setMobileChatOpen(true);
+      } else if (next.kind === "inbox") {
+        setMobileChatOpen(false);
+        setMobileTab("inbox");
+      } else if (next.kind === "tasks") {
+        setMobileChatOpen(false);
+        setMobileTab("tasks");
+      } else if (next.kind === "admin") {
+        setMobileChatOpen(false);
+        setMobileTab("manage");
+        setMobileAdminTab(next.tab);
       }
       const h = historyRef.current;
       if (opts?.replace) {
@@ -1010,13 +1028,279 @@ export function Workbench({
     );
   };
 
+  const mobile = isMobileViewport && !desktop;
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
 
   return (
     <div
-      className="h-full grid bg-bg"
-      style={{ gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detail ? panes.detail : 0}px` }}
+      className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe" : "h-full grid bg-bg"}
+      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detail ? panes.detail : 0}px` }}
     >
+      {mobile ? (
+        <>
+          {mobileChatOpen && mainView.kind === "conversation" && activeConv ? (
+            <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
+              <ErrorBoundary resetKey={`c:${mainView.convID}`} label="main view">
+                <ConversationView
+                  key={activeConv.id}
+                  spaceSlug={spaceSlug}
+                  boot={boot}
+                  conv={activeConv}
+                  focusMessageID={mainView.focusMessageID}
+                  activeDetail={detail}
+                  onOpenDetail={setDetail}
+                  onOpenConversation={handleOpenConversation}
+                  onOpenDM={handleOpenDM}
+                  onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+                  onArchived={handleArchived}
+                  onUnarchived={handleUnarchived}
+                  onDeleted={handleDeleted}
+                  onMobileBack={() => setMobileChatOpen(false)}
+                />
+              </ErrorBoundary>
+            </main>
+          ) : (
+            <>
+              <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
+                {mobileTab === "home" && (
+                  <div className="h-full flex flex-col bg-nav min-h-0">
+                    <header className="h-[52px] px-3 border-b border-nav-line flex items-center justify-between gap-2 shrink-0">
+                      <Menu
+                        width={220}
+                        trigger={(open, toggle) => (
+                          <button
+                            type="button"
+                            onClick={toggle}
+                            aria-expanded={open}
+                            aria-label="Switch space"
+                            className="min-w-0 flex items-center gap-2 h-9 px-1.5 -ml-1 rounded-control hover:bg-nav-hover text-nav-fg-strong"
+                          >
+                            <span
+                              className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center shrink-0"
+                              style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
+                            >
+                              {(boot.space.name[0] ?? "S").toUpperCase()}
+                            </span>
+                            <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
+                            <ChevronDown className="size-4 text-nav-fg-3 shrink-0" />
+                          </button>
+                        )}
+                      >
+                        {(close) => (
+                          <>
+                            {spaces.map((sp) => (
+                              <MenuItem
+                                key={sp.id}
+                                active={sp.slug === spaceSlug}
+                                onSelect={() => {
+                                  close();
+                                  if (sp.slug !== spaceSlug) onSwitchSpace?.(sp.slug);
+                                }}
+                              >
+                                {sp.name}
+                              </MenuItem>
+                            ))}
+                            <MenuItem
+                              icon={<Plus />}
+                              onSelect={() => {
+                                close();
+                                setDialog("space");
+                              }}
+                            >
+                              New space
+                            </MenuItem>
+                          </>
+                        )}
+                      </Menu>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDialog("jump")}
+                          aria-label="Jump to…"
+                          className="size-9 rounded-control text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+                        >
+                          <Search className="size-[18px]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme(nextThemePref(theme))}
+                          aria-label={`Theme: ${currentThemeMeta.label} (switch to ${currentThemeMeta.nextLabel})`}
+                          title={`Theme: ${currentThemeMeta.label} · Click for ${currentThemeMeta.nextLabel}`}
+                          className="size-9 rounded-control text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+                        >
+                          {theme === "system" ? <SunMoon className="size-[18px]" /> : theme === "light" ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
+                        </button>
+                      </div>
+                    </header>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 scroll-nav">
+                      <SectionLabel
+                        action={canGovern ? <SectionAdd label="New channel" onClick={() => setDialog("channel")} /> : undefined}
+                      >
+                        Channels
+                      </SectionLabel>
+                      <div className="side-list">{ungroupedChannels.map(renderChannelRow)}</div>
+
+                      {channelGroups.map((g) => {
+                        const items = sortChannelsList(
+                          g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
+                          channelSort,
+                        );
+                        return (
+                          <div key={g.id} className="mt-1">
+                            <SectionLabel>{g.name}</SectionLabel>
+                            <div className="side-list">{items.map(renderChannelRow)}</div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="mt-1">
+                        <SectionLabel action={canGovern ? <SectionAdd label="New agent" onClick={() => openNewAgentDialog()} /> : undefined}>
+                          Agents
+                        </SectionLabel>
+                        <div className="side-list">{agents.map(memberRow)}</div>
+                      </div>
+
+                      {people.length > 0 && (
+                        <div className="mt-1">
+                          <SectionLabel>People</SectionLabel>
+                          <div className="side-list">{people.map(memberRow)}</div>
+                        </div>
+                      )}
+                    </div>
+
+                    {reconnecting && (
+                      <div
+                        role="status"
+                        className="mx-3 mb-2 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center gap-2 text-footnote font-medium"
+                      >
+                        <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
+                        <span>Reconnecting…</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {mobileTab === "inbox" && (
+                  <ErrorBoundary resetKey="m:inbox" label="inbox view">
+                    <InboxView
+                      spaceSlug={spaceSlug}
+                      filter={inboxFilter}
+                      onFilter={setInboxFilter}
+                      onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
+                      onOpenDetail={setDetail}
+                    />
+                  </ErrorBoundary>
+                )}
+
+                {mobileTab === "tasks" && (
+                  <ErrorBoundary resetKey="m:tasks" label="tasks view">
+                    <TasksView spaceSlug={spaceSlug} boot={boot} filter={taskFilter} onFilter={setTaskFilter} onOpenDetail={setDetail} />
+                  </ErrorBoundary>
+                )}
+
+                {mobileTab === "manage" && (
+                  <ErrorBoundary resetKey={`m:admin:${mobileAdminTab}`} label="manage view">
+                    <AdminPanel
+                      boot={boot}
+                      tab={mobileAdminTab}
+                      onTab={setMobileAdminTab}
+                      onInspectAgent={(id) => setDetail({ kind: "agent", memberID: id })}
+                      selectedAgentID={detail?.kind === "agent" ? detail.memberID : undefined}
+                      onInspectHuman={(id) => setDetail({ kind: "human", memberID: id })}
+                      selectedHumanID={detail?.kind === "human" ? detail.memberID : undefined}
+                      onOpenDM={(memberID) => void openOrCreateDM(memberID)}
+                      onNewAgent={() => openNewAgentDialog()}
+                      onCopyAgent={canGovern ? (agent) => openNewAgentDialog(agent) : undefined}
+                      onConnectComputer={() => {
+                        setCopyAgent(null);
+                        setDialog("computer");
+                      }}
+                      onOpenArchivedChannel={(conv) => setMainView({ kind: "conversation", convID: conv.id, archivedConv: conv })}
+                      onSpaceDeleted={onSpaceDeleted}
+                      theme={theme}
+                      onTheme={setTheme}
+                      onLogout={onLogout}
+                    />
+                  </ErrorBoundary>
+                )}
+              </main>
+
+              <nav
+                aria-label="Mobile navigation"
+                className="shrink-0 bg-nav border-t border-nav-line pb-safe grid grid-cols-4"
+              >
+                {(
+                  [
+                    { id: "home", label: "Home", icon: <Home className="size-5" /> },
+                    { id: "inbox", label: "Inbox", icon: <Inbox className="size-5" />, badge: needsMe, dot: needsMe === 0 && boot.inbox.length > 0 },
+                    { id: "tasks", label: "Tasks", icon: <CheckCircle2 className="size-5" /> },
+                    { id: "manage", label: "Manage", icon: <SlidersHorizontal className="size-5" />, dangerDot: errorAgents.length > 0 },
+                  ] as const
+                ).map((item) => {
+                  const active = mobileTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setMobileTab(item.id);
+                        setMobileChatOpen(false);
+                      }}
+                      aria-current={active ? "page" : undefined}
+                      className={`relative h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                        active ? "text-nav-fg-strong" : "text-nav-fg-3"
+                      }`}
+                    >
+                      <span className="relative flex items-center justify-center">
+                        {item.icon}
+                        {"badge" in item && item.badge > 0 && (
+                          <span className="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-chip bg-accent text-accent-fg text-[10px] font-bold tabular inline-flex items-center justify-center">
+                            {item.badge > 9 ? "9+" : item.badge}
+                          </span>
+                        )}
+                        {"dot" in item && item.dot && (
+                          <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-nav-fg-2" />
+                        )}
+                        {"dangerDot" in item && item.dangerDot && (
+                          <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-nav-danger" />
+                        )}
+                      </span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </>
+          )}
+
+          {detail && (
+            <div className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-safe animate-slide-in">
+              <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
+                <DetailPane
+                  key={detailKey(detail)}
+                  spaceSlug={spaceSlug}
+                  boot={boot}
+                  target={detail}
+                  onClose={() => setDetail(null)}
+                  onSelectTarget={setDetail}
+                  onOpenConversation={(id) => {
+                    setDetail(null);
+                    handleOpenConversation(id);
+                  }}
+                  onOpenDM={(memberID) => {
+                    setDetail(null);
+                    handleOpenDM(memberID);
+                  }}
+                  onCopyAgent={canGovern ? openNewAgentDialog : undefined}
+                  onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+                />
+              </ErrorBoundary>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
       {/* Navigation shell: in desktop mode a unified 52px header spans rail + sidebar so macOS traffic lights sit on one continuous surface. */}
       <div className={`relative flex flex-col min-w-0 min-h-0 ${desktop && sidebarCollapsed ? "" : "border-r border-[var(--nav-edge)]"} bg-nav select-none`}>
         {!sidebarCollapsed && (
@@ -1515,6 +1799,8 @@ export function Workbench({
           </div>
         )}
       </div>
+        </>
+      )}
 
       <NewChannelDialog
         open={dialog === "channel"}

@@ -55,14 +55,14 @@ const REASON: Record<string, { label: string; icon: ReactNode }> = {
 
 export function ViewHeader({ title, icon, children, actions }: { title: string; icon?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="h-[52px] px-6 border-b border-line flex items-center gap-4 shrink-0 bg-panel titlebar-drag">
-      <h1 className="flex items-center gap-2 text-subhead font-semibold text-fg [&>svg]:size-4 [&>svg]:text-fg-3">
+    <header className="h-[52px] px-3.5 md:px-6 border-b border-line flex items-center gap-2.5 md:gap-4 shrink-0 bg-panel titlebar-drag overflow-x-auto no-scrollbar">
+      <h1 className="flex items-center gap-2 text-subhead font-semibold text-fg shrink-0 [&>svg]:size-4 [&>svg]:text-fg-3">
         {icon}
         {title}
       </h1>
       {children}
       <span className="flex-1" />
-      {actions}
+      <div className="flex items-center gap-2 shrink-0">{actions}</div>
     </header>
   );
 }
