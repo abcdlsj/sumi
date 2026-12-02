@@ -38,10 +38,11 @@ const (
 
 	autoCompactWindowRatio = 0.75
 
-	// Per-model hard recycle ceilings (2x the auto-compact target, clamped to 85% effectiveWindow).
-	DefaultHardRecycleLight    = 240_000
-	DefaultHardRecycleBalanced = 320_000
-	DefaultHardRecycleFlagship = 400_000
+	// Per-model hard recycle ceilings (clamped to 85% effectiveWindow). Kept tight around
+	// the working sweet spot while agy acp does not yet honor AGY_CLI_AUTO_COMPACT_OVERRIDE.
+	DefaultHardRecycleLight    = 160_000
+	DefaultHardRecycleBalanced = 200_000
+	DefaultHardRecycleFlagship = 240_000
 	hardRecycleWindowRatio     = 0.85
 
 	DefaultColdRecycleIdle      = 60 * time.Minute

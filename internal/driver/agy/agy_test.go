@@ -408,12 +408,12 @@ func TestPerModelAutoCompactAndHardRecycleDefaults(t *testing.T) {
 		wantCompact int
 		wantHard    int
 	}{
-		{"gemini-4-hydrogen", 120_000, 240_000},
-		{"gemini-4-hydrogen-low", 120_000, 240_000},
-		{"gemini-4-carbon", 160_000, 320_000},
-		{"", 160_000, 320_000},
-		{"gemini-4-neon", 200_000, 400_000},
-		{"gemini-pro-orchestrator-neon", 200_000, 400_000},
+		{"gemini-4-hydrogen", 120_000, 160_000},
+		{"gemini-4-hydrogen-low", 120_000, 160_000},
+		{"gemini-4-carbon", 160_000, 200_000},
+		{"", 160_000, 200_000},
+		{"gemini-4-neon", 200_000, 240_000},
+		{"gemini-pro-orchestrator-neon", 200_000, 240_000},
 	}
 	for _, tc := range cases {
 		if got := ModelAutoCompactDefault(tc.model); got != tc.wantCompact {
@@ -617,24 +617,34 @@ func TestHardRecyclePerModelAndColdRecycleWithoutManualCompact(t *testing.T) {
 		t.Fatalf("expected 2 session/new calls after cold recycle, got %d:\n%s", count, readLog(t, logPath))
 	}
 
-	// Light model auto-detected from session/new (gemini-4-hydrogen-low) recycles above 240K.
+	// Light model auto-detected from session/new (gemini-4-hydrogen-low) recycles above 160K.
 	dLight, inLight, _ := newFakeDriver(t, "ok", Config{},
-		"SUMI_FAKE_AGY_TOKENS=250000", "SUMI_FAKE_AGY_MODEL=gemini-4-hydrogen-low")
+		"SUMI_FAKE_AGY_TOKENS=170000", "SUMI_FAKE_AGY_MODEL=gemini-4-hydrogen-low")
 	if _, err := dLight.RunTurn(context.Background(), inLight); err != nil {
 		t.Fatalf("light hard ceiling turn: %v", err)
 	}
 	if _, err := os.Stat(dLight.cfg.SessionFile); !os.IsNotExist(err) {
-		t.Fatalf("expected light model session recycled above 240K")
+		t.Fatalf("expected light model session recycled above 160K")
 	}
 
-	// Flagship model (gemini-4-neon-high) does NOT recycle at 250K (ceiling is 400K).
+	// Flagship model (gemini-4-neon-high) does NOT recycle at 200K (ceiling is 240K).
 	dFlagship, inFlagship, _ := newFakeDriver(t, "ok", Config{},
-		"SUMI_FAKE_AGY_TOKENS=250000", "SUMI_FAKE_AGY_MODEL=gemini-4-neon-high")
+		"SUMI_FAKE_AGY_TOKENS=200000", "SUMI_FAKE_AGY_MODEL=gemini-4-neon-high")
 	if _, err := dFlagship.RunTurn(context.Background(), inFlagship); err != nil {
 		t.Fatalf("flagship turn: %v", err)
 	}
 	if _, err := os.Stat(dFlagship.cfg.SessionFile); err != nil {
-		t.Fatalf("flagship session should stay alive at 250K (ceiling 400K), stat err=%v", err)
+		t.Fatalf("flagship session should stay alive at 200K (ceiling 240K), stat err=%v", err)
+	}
+
+	// Flagship model recycles once context crosses 240K.
+	dFlagshipOver, inFlagshipOver, _ := newFakeDriver(t, "ok", Config{},
+		"SUMI_FAKE_AGY_TOKENS=250000", "SUMI_FAKE_AGY_MODEL=gemini-4-neon-high")
+	if _, err := dFlagshipOver.RunTurn(context.Background(), inFlagshipOver); err != nil {
+		t.Fatalf("flagship hard ceiling turn: %v", err)
+	}
+	if _, err := os.Stat(dFlagshipOver.cfg.SessionFile); !os.IsNotExist(err) {
+		t.Fatalf("expected flagship model session recycled above 240K")
 	}
 }
 
