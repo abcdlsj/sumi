@@ -1278,34 +1278,34 @@ export function ConversationView({
           ) : (
             <Hash className="size-4 text-fg-3 shrink-0" />
           )}
-          <h1 className="text-headline font-semibold text-fg shrink-0 tracking-[-0.01em]">
-            {conv.kind === "dm" && peer ? (
-              <button
-                type="button"
-                onClick={() => onOpenDetail(memberDetailTarget(peer))}
-                title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
-                className="hover:underline underline-offset-2"
-              >
-                {title}
-              </button>
-            ) : (
-              title
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="text-headline font-semibold text-fg shrink-0 tracking-[-0.01em]">
+              {conv.kind === "dm" && peer ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(memberDetailTarget(peer))}
+                  title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
+                  className="hover:underline underline-offset-2"
+                >
+                  {title}
+                </button>
+              ) : (
+                title
+              )}
+            </h1>
+            {isArchived && (
+              <Badge tone="neutral" className="self-center">
+                <Archive className="size-3" />
+                Archived
+              </Badge>
             )}
-          </h1>
-          {isArchived && (
-            <Badge tone="neutral">
-              <Archive className="size-3" />
-              Archived
-            </Badge>
-          )}
-          {(conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
-            const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
-            return (
-              <>
-                <span className="min-w-0 text-caption text-fg-4 truncate self-baseline pt-[3px]" title={sub}>{sub}</span>
-              </>
-            );
-          })()}
+            {(conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
+              const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
+              return (
+                <span className="min-w-0 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
+              );
+            })()}
+          </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {conv.kind !== "dm" && !isArchived && (
