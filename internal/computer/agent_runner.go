@@ -121,6 +121,7 @@ func (d *Daemon) provisionAgent(spec protocol.AssignedAgentSpec) *hostedAgent {
 	if specChanged {
 		ag.pendingRetry = nil
 		ag.resetWakeGuardLocked()
+		ag.hygiene.reset()
 	}
 	ag.resetBreakerLocked()
 	if old != nil {
@@ -359,6 +360,7 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 		ag.pendingRetry = nil
 		ag.resetBreakerLocked()
 		ag.resetWakeGuardLocked()
+		ag.hygiene.reset()
 		ag.mu.Unlock()
 		if drv != nil {
 			_ = drv.ResetSession()
@@ -383,6 +385,7 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 		ag.pendingRetry = nil
 		ag.resetBreakerLocked()
 		ag.resetWakeGuardLocked()
+		ag.hygiene.reset()
 		ag.mu.Unlock()
 		if cancelTurn != nil {
 			cancelTurn(errTurnStopped)
@@ -865,6 +868,15 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			d.logger.Warn("Restore agent home failed", "agent_id", spec.MemberID, "error", err.Error())
 		} else if rebuilt {
 			d.logger.Warn("Agent home was missing and has been rebuilt", "agent_id", spec.MemberID)
+		}
+		if !isNudge {
+			snap := collectTurnHygieneSnapshot(spec, ag.homeDir, ag.memoryDir, time.Now())
+			ag.mu.Lock()
+			notices := ag.hygiene.applySnapshot(snap)
+			ag.mu.Unlock()
+			if len(notices) > 0 {
+				userPrompt = userPrompt + "\n\n" + strings.Join(notices, "\n")
+			}
 		}
 		turnInput := driver.TurnInput{
 			SystemPrompt:   buildSystemPrompt(spec, ag.workDir, ag.memoryDir),

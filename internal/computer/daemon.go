@@ -88,7 +88,9 @@ type hostedAgent struct {
 	// advanced read_seq on the Server before any reply was sent.
 	pendingRetry *retryContext
 	// wakeGuard persists zero-progress wake backoff/park state across turns for this Agent.
-	wakeGuard        *wakeLoopGuard
+	wakeGuard *wakeLoopGuard
+	// hygiene throttles UserPrompt notices for memory size and approaching session recycles.
+	hygiene          turnHygieneTracker
 	wakeBackoffTimer *time.Timer
 	// stalledStreak bounds consecutive stalledWithWork auto-replacements before surfacing turn_stalled.
 	stalledStreak int

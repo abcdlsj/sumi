@@ -11,8 +11,16 @@ import (
 	"github.com/abcdlsj/sumi/internal/protocol"
 )
 
-// startupMemoryLimit bounds the MEMORY.md excerpt injected into a fresh Runtime Session (~4k tokens).
-const startupMemoryLimit = 16 << 10
+// startupMemoryLimit bounds the MEMORY.md excerpt injected into a fresh Runtime Session (~3k tokens).
+const startupMemoryLimit = 12 << 10
+
+// Soft hygiene targets for MEMORY.md and memory/notes/; crossing them triggers a gentle
+// runtime notice in UserPrompt before MEMORY.md reaches the startup truncation cap.
+const (
+	memorySoftLimit      = 8 << 10
+	memoryNotesSoftLimit = 64 << 10
+	memoryNotesSoftFiles = 16
+)
 
 const memoryTemplate = `# Memory
 
@@ -20,10 +28,10 @@ const memoryTemplate = `# Memory
 <!-- What you own in this Space and who you work with. -->
 
 ## Key Knowledge
-<!-- Durable facts, decisions and conventions; link details in notes/. -->
+<!-- Durable facts, decisions and conventions; link longer details in notes/. -->
 
 ## Active Context
-<!-- What you are in the middle of, so a fresh session can resume it. -->
+<!-- Live snapshot of in-flight work only — overwrite as work moves and delete once finished. -->
 `
 
 // memoryPaths returns how the Agent should address MEMORY.md and the notes directory: builtin
@@ -69,7 +77,7 @@ You wake on DMs, @mentions, followed threads/tasks, or assigned tasks — one fo
 2. Before diving into a long or multi-step task, note it under "Active Context" in memory, and send one short early ownership signal, plan, or blocker question if teammates need it.
 3. Do the work in your workspace. Keep context small: read only needed file ranges, and redirect long command output to a file to inspect just its tail or matches.
 4. Reply with substance: outcome first, then only needed caveats or next owner/action. No empty "got it"/"on it"/"done"/idle filler; summarize logs instead of pasting. Short requests take one reply; long work gets brief 1-2 sentence updates via `+"`sumi send`"+` at meaningful milestones (skip routine tool-by-tool narration since Sumi shows your live state). Reply on the same target you read (`+"`thread:<id>`"+` stays in that thread; `+"`--reply-to`"+` only opens a side thread under a channel message, never in a DM).
-5. Before stopping, check whether you still owe a handoff, review, decision, or blocker reply, and update "Active Context" if work continues. Do not poll.
+5. Before stopping, check whether you still owe a handoff, review, decision, or blocker reply, and update "Active Context" (remove finished items; keep only in-flight work). Do not poll.
 
 ## Commands
 Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+`, or bare conversation id (use `+"`target`"+` from `+"`sumi inbox`"+` verbatim). Run `+"`sumi <cmd> --help`"+` for full flags on less common commands.
@@ -96,8 +104,8 @@ Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on fai
 - Never put secrets, tokens, or credentials into messages or memory.
 
 ## Memory
-%s is your durable index across resets (three short sections: Role, Key Knowledge, Active Context). Put longer details in %s and link them. Update when something durable changes, not every turn.
-`, spec.DisplayName, spec.DisplayName, spec.DisplayName, spec.MemberID, roleLine, workDir, memFile, memFile, notesDir)
+%s is a concise index across resets (keep under ~8 KiB; new sessions truncate above 12 KiB). Three sections: Role, Key Knowledge (durable facts + links to %s), and Active Context (live in-flight snapshot only — overwrite in place and delete completed items, never use it as an append-only log). Keep %s curated too (under ~64 KiB / ~16 files): update topic notes in place and remove obsolete ones. Update memory when something durable changes, not every turn.
+`, spec.DisplayName, spec.DisplayName, spec.DisplayName, spec.MemberID, roleLine, workDir, memFile, memFile, notesDir, notesDir)
 	return b.String()
 }
 
@@ -112,20 +120,51 @@ func buildStartupContext(spec protocol.AssignedAgentSpec, memoryDir string) stri
 	if body == "" || body == strings.TrimSpace(memoryTemplate) {
 		return fmt.Sprintf("This is a new session. Your memory index %s is still empty; fill it in as you learn your role.", memFile)
 	}
-	truncated := false
-	if len(body) > startupMemoryLimit {
-		cut := startupMemoryLimit
-		for cut > 0 && !utf8.RuneStart(body[cut]) {
-			cut--
-		}
-		body, truncated = body[:cut], true
-	}
+	body, truncated := truncateMemoryHeadTail(body, startupMemoryLimit)
 	var b strings.Builder
 	fmt.Fprintf(&b, "This is a new session. Your memory index %s:\n\n<memory>\n%s\n</memory>\n", memFile, body)
 	if truncated {
-		fmt.Fprintf(&b, "\nThe index was cut at %d KiB; read the rest from the file and move details into notes/.\n", startupMemoryLimit>>10)
+		fmt.Fprintf(&b, "\nThe index exceeded %d KiB so the middle was omitted; read the full file, prune completed items from Active Context, and move bulky details into notes/.\n", startupMemoryLimit>>10)
 	}
 	return b.String()
+}
+
+// truncateMemoryHeadTail keeps the first 40% (Role + start of Key Knowledge) and the last 60%
+// (latest Active Context) when MEMORY.md exceeds limit, preserving UTF-8 rune boundaries.
+func truncateMemoryHeadTail(body string, limit int) (string, bool) {
+	if len(body) <= limit || limit <= 0 {
+		return body, false
+	}
+	headBudget := limit * 40 / 100
+	tailBudget := limit - headBudget
+
+	headEnd := headBudget
+	for headEnd > 0 && !utf8.RuneStart(body[headEnd]) {
+		headEnd--
+	}
+	if headEnd > 128 {
+		if nl := strings.LastIndexByte(body[headEnd-128:headEnd], '\n'); nl >= 0 {
+			headEnd = headEnd - 128 + nl
+		}
+	}
+
+	tailStart := len(body) - tailBudget
+	for tailStart < len(body) && !utf8.RuneStart(body[tailStart]) {
+		tailStart++
+	}
+	if len(body)-tailStart > 128 {
+		if nl := strings.IndexByte(body[tailStart:tailStart+128], '\n'); nl >= 0 {
+			tailStart = tailStart + nl + 1
+		}
+	}
+
+	if headEnd >= tailStart {
+		return body, false
+	}
+	omitted := tailStart - headEnd
+	head := strings.TrimRight(body[:headEnd], "\n")
+	tail := strings.TrimLeft(body[tailStart:], "\n")
+	return fmt.Sprintf("%s\n\n[... %d bytes omitted from middle ...]\n\n%s", head, omitted, tail), true
 }
 
 // buildWakePrompt focuses the Agent on one conversation (items[0]) while listing any other

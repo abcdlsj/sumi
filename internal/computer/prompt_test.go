@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/protocol"
@@ -21,13 +22,24 @@ func TestStartupContextBoundsMemory(t *testing.T) {
 	if got := buildStartupContext(spec, dir); strings.Contains(got, "<memory>") {
 		t.Fatalf("untouched template must not be injected: %q", got)
 	}
-	_ = os.WriteFile(mem, []byte("# Memory\n"+strings.Repeat("é", startupMemoryLimit)), 0o600)
+	// Head+tail truncation preserves both the Role header and the latest Active Context tail,
+	// while remaining bounded and UTF-8 rune-safe.
+	head := "# Memory\n\n## Role\nBackend owner\n\n## Key Knowledge\n"
+	middle := strings.Repeat("é", startupMemoryLimit)
+	tail := "\n\n## Active Context\n- latest task in flight\n"
+	_ = os.WriteFile(mem, []byte(head+middle+tail), 0o600)
 	got := buildStartupContext(spec, dir)
-	if !strings.Contains(got, "<memory>") || !strings.Contains(got, "was cut at 16 KiB") {
-		t.Fatalf("large memory must be injected and marked truncated")
+	if !strings.Contains(got, "<memory>") || !strings.Contains(got, "exceeded 12 KiB so the middle was omitted") {
+		t.Fatalf("large memory must be injected and marked truncated: %q", got)
 	}
-	if len(got) > startupMemoryLimit+1024 || !strings.Contains(got, "é\n</memory>") {
-		t.Fatalf("truncation must be bounded and rune-safe")
+	if !strings.Contains(got, "Backend owner") || !strings.Contains(got, "latest task in flight") {
+		t.Fatalf("head+tail truncation must preserve both Role head and Active Context tail")
+	}
+	if !strings.Contains(got, "bytes omitted from middle") {
+		t.Fatalf("expected middle omission marker")
+	}
+	if len(got) > startupMemoryLimit+1024 || !utf8.ValidString(got) {
+		t.Fatalf("truncation must be bounded and rune-safe (len=%d, valid=%v)", len(got), utf8.ValidString(got))
 	}
 }
 
@@ -159,6 +171,9 @@ func TestSystemPromptGuidesParallelBatchAndSingleSpeaker(t *testing.T) {
 		"`sumi channel invite|remove <target> <member_id>...`",
 		"data.results",
 		"prefer independent subtasks so others can work in parallel",
+		"keep under ~8 KiB; new sessions truncate above 12 KiB",
+		"never use it as an append-only log",
+		"under ~64 KiB / ~16 files",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("system prompt missing %q", want)
