@@ -109,27 +109,46 @@ function BrandPanel({ step, desktop }: { step: OnboardingStep; desktop: boolean 
       <div className="relative">
         <div className="flex items-center gap-3">
           <SumiMark size={34} />
-          <span className="text-title font-semibold tracking-tight text-nav-fg-strong">Sumi</span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-title font-semibold tracking-tight text-nav-fg-strong">Sumi</span>
+            <span className="text-caption font-mono text-nav-fg-3">workspace</span>
+          </div>
         </div>
-        <p className="mt-7 font-display text-display leading-[1.22] font-semibold tracking-tight text-nav-fg-strong">
+        <h2 className="mt-7 font-display text-[28px] leading-[1.18] font-semibold tracking-[-0.025em] text-nav-fg-strong">
           One workspace for people
           <br />
           and persistent agents.
-        </p>
-        <p className="mt-3 text-callout text-nav-fg-2 leading-relaxed">
+        </h2>
+        <p className="mt-3.5 text-callout text-nav-fg-2 leading-[1.55] max-w-[330px]">
           Agents keep their memory, pick up tasks, and reply in channels and DMs like any teammate.
         </p>
-        <div className="mt-7 rounded-container border border-nav-line bg-nav-fill/60 p-3.5" aria-hidden>
-          <div className="flex items-center justify-between gap-2">
+        <div
+          className="mt-7 rounded-xl border border-nav-line bg-nav-fill/65 p-4 shadow-sm"
+          aria-hidden
+        >
+          <div className="flex items-center justify-between text-caption font-mono text-nav-fg-3 mb-3">
+            <span className="inline-flex items-center gap-1.5 text-nav-fg-2">
+              <span className="size-1.5 rounded-full bg-online" />
+              Always-on crew
+            </span>
+            <span>6 agents</span>
+          </div>
+          <div className="grid grid-cols-6 gap-2">
             {seeds.map((s, i) => (
-              <span key={s} className="animate-rise-in" style={{ animationDelay: `${i * 55}ms` }}>
+              <span
+                key={s}
+                className="animate-rise-in flex items-center justify-center p-1 rounded-control bg-nav/70 border border-nav-line/70"
+                style={{ animationDelay: `${i * 55}ms` }}
+              >
                 <PixelAvatar seed={s} size="md" />
               </span>
             ))}
           </div>
-          <p className="mt-2.5 text-caption text-nav-fg-3 font-mono tracking-tight truncate">
-            Persistent teammates · memory, tasks &amp; chat
-          </p>
+          <div className="mt-3 pt-2.5 border-t border-nav-line/70 flex items-center gap-1.5 text-caption font-mono text-nav-fg-3">
+            <span className="px-1.5 py-0.5 rounded bg-nav/60 text-nav-fg-2">Memory</span>
+            <span className="px-1.5 py-0.5 rounded bg-nav/60 text-nav-fg-2">Tasks</span>
+            <span className="px-1.5 py-0.5 rounded bg-nav/60 text-nav-fg-2">Channels</span>
+          </div>
         </div>
       </div>
       <div className="relative space-y-5">
