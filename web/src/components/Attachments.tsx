@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
@@ -232,6 +232,10 @@ function ImageLightbox({
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const imageBoxRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const attachment = images[index] ?? images[0];
   const hasMultiple = images.length > 1;
 
@@ -245,14 +249,16 @@ function ImageLightbox({
   }, [index]);
 
   useEffect(() => {
-    const token = pushLayer(onClose);
+    const token = pushLayer(() => onCloseRef.current());
     return () => releaseLayer(token);
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
       } else if (e.key === "ArrowLeft" && scale <= 1 && index > 0) {
         e.preventDefault();
         setIndex((i) => Math.max(0, i - 1));
@@ -273,17 +279,24 @@ function ImageLightbox({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, index, images.length, scale]);
+  }, [index, images.length, scale]);
 
-  function onWheel(e: ReactWheelEvent) {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.25 : -0.25;
-    setScale((s) => {
-      const next = Math.max(1, Math.min(4, Number((s + delta).toFixed(2))));
-      if (next <= 1) setPan({ x: 0, y: 0 });
-      return next;
-    });
-  }
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (!imageBoxRef.current?.contains(e.target as Node | null)) return;
+      const delta = e.deltaY < 0 ? 0.25 : -0.25;
+      setScale((s) => {
+        const next = Math.max(1, Math.min(4, Number((s + delta).toFixed(2))));
+        if (next <= 1) setPan({ x: 0, y: 0 });
+        return next;
+      });
+    };
+    overlay.addEventListener("wheel", handleWheel, { passive: false });
+    return () => overlay.removeEventListener("wheel", handleWheel);
+  }, []);
 
   function onPointerDown(e: ReactPointerEvent<HTMLImageElement>) {
     if (scale <= 1) return;
@@ -309,6 +322,7 @@ function ImageLightbox({
 
   return createPortal(
     <div
+      ref={overlayRef}
       role="dialog"
       aria-modal="true"
       aria-label={attachment.name}
@@ -348,7 +362,7 @@ function ImageLightbox({
         className="max-w-[90vw] max-h-[88vh] flex flex-col items-center gap-3"
       >
         <div
-          onWheel={onWheel}
+          ref={imageBoxRef}
           className="relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-dialog shadow-lg checkerboard-bg flex items-center justify-center"
         >
           <img
@@ -480,17 +494,24 @@ function DocumentPreviewModal({
   const showingHtmlPreview = content !== null && html && viewMode === "preview";
   const lang = languageFromPath(attachment.name);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    const token = pushLayer(onClose);
+    const token = pushLayer(() => onCloseRef.current());
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       releaseLayer(token);
     };
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     if (initialContent !== undefined && initialContent !== null) {
@@ -828,6 +849,19 @@ function InlineDocumentCard({
   );
 }
 
+function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
+  let cur = el?.parentElement ?? null;
+  while (cur) {
+    if (cur.classList.contains("scroll-thin")) return cur;
+    const overflowY = window.getComputedStyle(cur).overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && cur.scrollHeight > cur.clientHeight) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
 /** Renders already-sent attachments: inline images & previewable documents with modal viewers, plus binary downloads. */
 export function MessageAttachments({
   spaceSlug,
@@ -838,17 +872,96 @@ export function MessageAttachments({
 }) {
   const [imagePreviewIdx, setImagePreviewIdx] = useState<number | null>(null);
   const [docPreview, setDocPreview] = useState<{ attachment: Attachment; content: string | null; mode: "preview" | "code" } | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const savedScrollRef = useRef<{ el: HTMLElement; top: number; atEnd: boolean } | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const captureScroll = useCallback(() => {
+    const scroller = findScrollContainer(rootRef.current);
+    if (!scroller) {
+      savedScrollRef.current = null;
+      return;
+    }
+    const dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    savedScrollRef.current = {
+      el: scroller,
+      top: scroller.scrollTop,
+      atEnd: dist < 80,
+    };
+  }, []);
+
+  const blurDialogFocus = useCallback(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active.closest('[role="dialog"]') && typeof active.blur === "function") {
+      active.blur();
+    }
+  }, []);
+
+  const closeImagePreview = useCallback(() => {
+    blurDialogFocus();
+    setImagePreviewIdx(null);
+  }, [blurDialogFocus]);
+
+  const closeDocPreview = useCallback(() => {
+    blurDialogFocus();
+    setDocPreview(null);
+  }, [blurDialogFocus]);
+
+  const previewOpen = imagePreviewIdx !== null || docPreview !== null;
+  useLayoutEffect(() => {
+    if (previewOpen) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const saved = savedScrollRef.current;
+    savedScrollRef.current = null;
+    if (!saved || !saved.el.isConnected) return;
+
+    // WebKit/WKWebView can reset overflow-y scroll containers to top (0) when a fixed portal unmounts.
+    const restore = () => {
+      if (!saved.el.isConnected) return;
+      const el = saved.el;
+      if (saved.atEnd) {
+        if (el.scrollHeight - el.scrollTop - el.clientHeight >= 80) {
+          el.scrollTop = el.scrollHeight;
+        }
+      } else if (Math.abs(el.scrollTop - saved.top) > 2) {
+        el.scrollTop = saved.top;
+      }
+    };
+    restore();
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      restore();
+      raf2 = window.requestAnimationFrame(restore);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [previewOpen]);
+
   if (!attachments || attachments.length === 0) return null;
   const images = attachments.filter((a) => isImage(a.media_type, a.name));
   const previewableDocs = attachments.filter((a) => !isImage(a.media_type, a.name) && isPreviewableDocument(a));
   const otherFiles = attachments.filter((a) => !isImage(a.media_type, a.name) && !isPreviewableDocument(a));
 
   return (
-    <div className="mt-2 space-y-2">
+    <div ref={rootRef} className="mt-2 space-y-2">
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {images.map((a, idx) => (
-            <InlineImage key={a.id} spaceSlug={spaceSlug} attachment={a} onPreview={() => setImagePreviewIdx(idx)} />
+            <InlineImage
+              key={a.id}
+              spaceSlug={spaceSlug}
+              attachment={a}
+              onPreview={() => {
+                captureScroll();
+                setImagePreviewIdx(idx);
+              }}
+            />
           ))}
         </div>
       )}
@@ -859,7 +972,10 @@ export function MessageAttachments({
               key={a.id}
               spaceSlug={spaceSlug}
               attachment={a}
-              onPreview={(content, mode = "preview") => setDocPreview({ attachment: a, content, mode })}
+              onPreview={(content, mode = "preview") => {
+                captureScroll();
+                setDocPreview({ attachment: a, content, mode });
+              }}
             />
           ))}
         </div>
@@ -894,7 +1010,7 @@ export function MessageAttachments({
           spaceSlug={spaceSlug}
           images={images}
           initialIndex={imagePreviewIdx}
-          onClose={() => setImagePreviewIdx(null)}
+          onClose={closeImagePreview}
         />
       )}
       {docPreview && (
@@ -903,7 +1019,7 @@ export function MessageAttachments({
           attachment={docPreview.attachment}
           initialContent={docPreview.content}
           initialMode={docPreview.mode}
-          onClose={() => setDocPreview(null)}
+          onClose={closeDocPreview}
         />
       )}
     </div>

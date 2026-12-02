@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
@@ -256,11 +256,19 @@ function ReplyBox({
   const draft = useAttachmentDraft(spaceSlug);
   const { busy, run } = useAction();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+  const composingRef = useRef(false);
   const replyRef = useRef(reply);
   replyRef.current = reply;
   const uploadingRef = useRef(draft.uploading);
   uploadingRef.current = draft.uploading;
-  const mentions = useMentionPicker({ members, selfID, value: reply, onChange: setReply, inputRef: textRef });
+  const setReplyValue = useCallback((next: string) => {
+    replyRef.current = next;
+    if (textRef.current && textRef.current.value !== next) {
+      textRef.current.value = next;
+    }
+    setReply(next);
+  }, []);
+  const mentions = useMentionPicker({ members, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
 
   useEffect(() => {
     if (!draftKey) return;
@@ -273,6 +281,7 @@ function ReplyBox({
   }, [draftKey]);
 
   useLayoutEffect(() => {
+    if (composingRef.current) return;
     const el = textRef.current;
     if (!el) return;
     el.style.height = "auto";
@@ -281,10 +290,11 @@ function ReplyBox({
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
-    if ((!reply.trim() && draft.ids.length === 0) || draft.uploading || busy) return;
-    const ok = await run(() => onSend(reply.trim() || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
+    const rawBody = textRef.current?.value ?? reply;
+    if ((!rawBody.trim() && draft.ids.length === 0) || draft.uploading || busy) return;
+    const ok = await run(() => onSend(rawBody.trim() || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
     if (ok) {
-      setReply("");
+      setReplyValue("");
       draft.clear();
       mentions.close();
       textRef.current?.focus();
@@ -306,16 +316,30 @@ function ReplyBox({
           <textarea
             ref={textRef}
             rows={1}
-            value={reply}
+            defaultValue={reply}
             spellCheck={spellCheck}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composingRef.current = false;
+              const next = e.currentTarget.value;
+              replyRef.current = next;
+              setReply(next);
+              mentions.detect();
+            }}
             onChange={(e) => {
-              setReply(e.target.value);
+              if (composingRef.current || (e.nativeEvent as InputEvent | undefined)?.isComposing) return;
+              const next = e.target.value;
+              replyRef.current = next;
+              setReply(next);
               mentions.detect();
             }}
             onClick={mentions.detect}
             onPaste={draft.handlePaste}
             onBlur={mentions.close}
             onKeyDown={(e) => {
+              if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
               if (mentions.handleKeyDown(e)) return;
               if (isComposerSendEvent(e, sendKey)) {
                 e.preventDefault();

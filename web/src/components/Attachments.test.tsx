@@ -157,4 +157,25 @@ describe("closing overlays with the window shortcut", () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     cleanup();
   });
+
+  it("restores the message stream scroll position if the browser resets scrollTop to 0 on lightbox close", async () => {
+    const { container } = render(
+      <div className="scroll-thin" data-testid="scroller">
+        <MessageAttachments spaceSlug="studio" attachments={[img1]} />
+      </div>,
+    );
+    const scroller = container.querySelector<HTMLDivElement>('[data-testid="scroller"]')!;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1200 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 400 });
+    scroller.scrollTop = 420;
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    expect(screen.getByRole("dialog", { name: "diagram.png" })).toBeTruthy();
+
+    // Simulate WebKit/WKWebView resetting the underlying scroll container to the top when closing a fixed portal.
+    scroller.scrollTop = 0;
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(scroller.scrollTop).toBe(420);
+  });
 });

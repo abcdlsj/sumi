@@ -128,6 +128,7 @@ export function useMentionPicker({ members, extraMembers = [], selfID, value, on
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<MentionInput>) => {
       if (!trigger || candidates.length === 0) return false;
+      if (e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return false;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setIndex((i) => (i + 1) % candidates.length);
@@ -138,7 +139,7 @@ export function useMentionPicker({ members, extraMembers = [], selfID, value, on
         setIndex((i) => (i - 1 + candidates.length) % candidates.length);
         return true;
       }
-      if ((e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === "Tab") {
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
         e.preventDefault();
         accept(candidates[index]);
         return true;

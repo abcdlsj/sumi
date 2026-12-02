@@ -301,6 +301,25 @@ describe("@mention autocomplete", () => {
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "Mention candidates" })).toBeNull());
     fireEvent.keyDown(box, { key: "Escape" });
   });
+
+  it("defers composer state sync during IME composition and commits only the final composed text", async () => {
+    renderView();
+    await screen.findByText("message 2");
+    const box = screen.getByRole("textbox", { name: "Message #engineering" }) as HTMLTextAreaElement;
+
+    fireEvent.compositionStart(box);
+    box.value = "you'shi'hou";
+    fireEvent.change(box, { target: { value: "you'shi'hou" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(api.sendMessage).not.toHaveBeenCalled();
+
+    box.value = "有时候";
+    fireEvent.compositionEnd(box);
+    expect(box.value).toBe("有时候");
+
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("studio", conv.id, "有时候", undefined, []));
+  });
 });
 
 describe("channel header", () => {

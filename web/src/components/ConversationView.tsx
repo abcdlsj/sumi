@@ -401,12 +401,21 @@ function MessageComposer({
   const send = useAction();
   const inviteAct = useAction();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+  const composingRef = useRef(false);
   const composerRef = useRef(composer);
   composerRef.current = composer;
   const replyingToRef = useRef(replyingTo);
   replyingToRef.current = replyingTo;
   const uploadingRef = useRef(draft.uploading);
   uploadingRef.current = draft.uploading;
+
+  const setComposerValue = useCallback((next: string) => {
+    composerRef.current = next;
+    if (textRef.current && textRef.current.value !== next) {
+      textRef.current.value = next;
+    }
+    setComposer(next);
+  }, []);
 
   useEffect(() => {
     return updateFlushRegistry.register({
@@ -421,19 +430,19 @@ function MessageComposer({
   // Hydrate an update-handoff draft if it arrives asynchronously after mount while composer is empty.
   useEffect(() => {
     const sync = () => {
-      if (composerRef.current) return;
+      if (composerRef.current || composingRef.current) return;
       const saved = readDraft(conv.id);
-      if (saved?.text) setComposer(saved.text);
+      if (saved?.text) setComposerValue(saved.text);
     };
     window.addEventListener("sumi:drafts", sync);
     return () => window.removeEventListener("sumi:drafts", sync);
-  }, [conv.id]);
+  }, [conv.id, setComposerValue]);
 
   useEffect(() => {
     focusRef.current = () => textRef.current?.focus();
     quoteRef.current = (selectedText: string) => {
       const next = appendQuoteToDraft(composerRef.current, selectedText);
-      setComposer(next);
+      setComposerValue(next);
       requestAnimationFrame(() => {
         const el = textRef.current;
         if (!el) return;
@@ -446,13 +455,14 @@ function MessageComposer({
       focusRef.current = null;
       quoteRef.current = null;
     };
-  }, [conv.id, focusRef, quoteRef]);
+  }, [conv.id, focusRef, quoteRef, setComposerValue]);
 
   useEffect(() => {
     writeDraft(conv.id, { text: composer, replyTo: replyingTo });
   }, [conv.id, composer, replyingTo]);
 
   useLayoutEffect(() => {
+    if (composingRef.current) return;
     const el = textRef.current;
     if (!el) return;
     const prevScroll = el.scrollTop;
@@ -477,13 +487,14 @@ function MessageComposer({
     extraMembers: isChannel ? boot.members : [],
     selfID: boot.current_member.id,
     value: composer,
-    onChange: setComposer,
+    onChange: setComposerValue,
     inputRef: textRef,
   });
 
   async function handleSend(e?: FormEvent) {
     e?.preventDefault();
-    const body = composer.trim();
+    const rawBody = textRef.current?.value ?? composer;
+    const body = rawBody.trim();
     if ((!body && draft.ids.length === 0) || draft.uploading || send.busy) return;
     const replyID = replyingTo ?? undefined;
     const attachmentIDs = draft.ids;
@@ -507,7 +518,7 @@ function MessageComposer({
         body_markdown: payloadBody,
         created_at: new Date().toISOString(),
       });
-      setComposer("");
+      setComposerValue("");
       mentions.close();
       onSent();
       textRef.current?.focus();
@@ -521,12 +532,12 @@ function MessageComposer({
     if (!ok) {
       if (tempID) {
         removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
-        if (!composerRef.current) setComposer(body);
+        if (!composerRef.current) setComposerValue(body);
       }
       return;
     }
     if (!canOptimistic) {
-      setComposer("");
+      setComposerValue("");
       onCancelReply();
       draft.clear();
       mentions.close();
@@ -544,14 +555,15 @@ function MessageComposer({
 
   function insertMentionTrigger() {
     const el = textRef.current;
-    const start = el?.selectionStart ?? composer.length;
-    const end = el?.selectionEnd ?? composer.length;
-    const before = composer.slice(0, start);
+    const current = el?.value ?? composer;
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    const before = current.slice(0, start);
     const needsSpace = before.length > 0 && !/[\s(]$/.test(before);
     const insert = needsSpace ? " @" : "@";
-    const next = before + insert + composer.slice(end);
+    const next = before + insert + current.slice(end);
     const caret = before.length + insert.length;
-    setComposer(next);
+    setComposerValue(next);
     window.requestAnimationFrame(() => {
       const box = textRef.current;
       if (!box) return;
@@ -622,16 +634,30 @@ function MessageComposer({
         <textarea
           ref={textRef}
           rows={1}
-          value={composer}
+          defaultValue={composer}
           spellCheck={spellCheck}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={(e) => {
+            composingRef.current = false;
+            const next = e.currentTarget.value;
+            composerRef.current = next;
+            setComposer(next);
+            mentions.detect();
+          }}
           onChange={(e) => {
-            setComposer(e.target.value);
+            if (composingRef.current || (e.nativeEvent as InputEvent | undefined)?.isComposing) return;
+            const next = e.target.value;
+            composerRef.current = next;
+            setComposer(next);
             mentions.detect();
           }}
           onClick={mentions.detect}
           onPaste={draft.handlePaste}
           onBlur={mentions.close}
           onKeyDown={(e) => {
+            if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
             if (mentions.handleKeyDown(e)) return;
             if (!mobile && isComposerSendEvent(e, sendKey)) {
               e.preventDefault();
