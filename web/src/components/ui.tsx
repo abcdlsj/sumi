@@ -1007,12 +1007,14 @@ export function MenuItem({
   icon,
   children,
   hint,
+  title,
 }: {
   onSelect: () => void;
   active?: boolean;
   icon?: ReactNode;
   children: ReactNode;
   hint?: ReactNode;
+  title?: string;
 }) {
   const selectable = active !== undefined;
   return (
@@ -1020,12 +1022,13 @@ export function MenuItem({
       type="button"
       role={selectable ? "menuitemradio" : "menuitem"}
       aria-checked={selectable ? active : undefined}
+      title={title}
       onClick={onSelect}
       className="w-full px-2.5 py-1.5 rounded-chip text-left hover:bg-hover flex items-start gap-2.5 transition-colors"
     >
       {icon != null && <span className="size-5 shrink-0 flex items-center justify-center text-fg-3 [&>svg]:size-4">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block text-callout text-fg leading-5">{children}</span>
+        <span className="block truncate text-callout text-fg leading-5">{children}</span>
         {hint && <span className="block text-caption text-fg-3 leading-snug mt-0.5">{hint}</span>}
       </span>
       {selectable && <span className="size-5 shrink-0 flex items-center justify-center text-accent">{active && <Check className="size-4" />}</span>}

@@ -367,17 +367,20 @@ describe("thread reply summary", () => {
     expect(within(summary).getByText("canary first")).toBeTruthy();
     expect(within(summary).getByText("then the rest")).toBeTruthy();
     expect(within(summary).getByText("Lin")).toBeTruthy();
-    expect(within(summary).getByText(`Last ${formatClock(new Date(Date.UTC(2026, 10, 19, 10, 9)).toISOString())}`)).toBeTruthy();
+    expect(within(summary).getByText(formatClock(new Date(Date.UTC(2026, 10, 19, 10, 9)).toISOString()))).toBeTruthy();
+    expect(within(summary).queryByText(/^Last /)).toBeNull();
 
     fireEvent.click(within(summary).getByText("then the rest"));
     expect(onOpenDetail).toHaveBeenCalledWith({ kind: "thread", threadConvID: "th-1", rootMessageID: "msg-1", parentSlug: "engineering" });
   });
 
-  it("keeps the count when a thread has no text replies to preview", async () => {
-    messages = [{ ...msg(1, lisi, "see thread"), reply_count: 2, thread_conversation_id: "th-2" }];
+  it("keeps the count and fallback time when a thread has no text replies to preview", async () => {
+    const lastAt = new Date(Date.UTC(2026, 10, 19, 10, 9)).toISOString();
+    messages = [{ ...msg(1, lisi, "see thread"), reply_count: 2, last_reply_at: lastAt, thread_conversation_id: "th-2" }];
     renderView();
     const summary = await screen.findByRole("button", { name: /2 replies/ });
     expect(within(summary).queryAllByRole("img")).toHaveLength(0);
+    expect(within(summary).getByText(`Last ${formatClock(lastAt)}`)).toBeTruthy();
   });
 });
 

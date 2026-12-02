@@ -1878,13 +1878,14 @@ export function Workbench({
             <div className="my-1 border-t border-line" />
             <MenuItem
               icon={<Copy />}
+              title={`Copy #${ctxMenu.conv.slug}`}
               onSelect={() => {
                 const slug = ctxMenu.conv.slug ?? "";
                 setCtxMenu(null);
                 void navigator.clipboard?.writeText(`#${slug}`).then(() => toast(`Copied #${slug}`, "success"));
               }}
             >
-              Copy #{ctxMenu.conv.slug}
+              Copy channel name
             </MenuItem>
           </div>,
           document.body,
