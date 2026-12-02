@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -90,6 +90,22 @@ export function InboxView({
     queryFn: () => api.listInbox(spaceSlug, filter).then((r) => r.items),
     placeholderData: keepPreviousData,
   });
+
+  // Keep the sidebar Inbox badge in sync with fresh server needs_me results.
+  useEffect(() => {
+    if (filter !== "needs_me" || !inboxQ.isSuccess || inboxQ.isPlaceholderData) return;
+    const fresh = inboxQ.data;
+    qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
+      if (!prev) return prev;
+      if (
+        prev.inbox.length === fresh.length &&
+        prev.inbox.every((it, idx) => it.conversation_id === fresh[idx]?.conversation_id && it.unread_count === fresh[idx]?.unread_count)
+      ) {
+        return prev;
+      }
+      return { ...prev, inbox: fresh };
+    });
+  }, [filter, inboxQ.isSuccess, inboxQ.isPlaceholderData, inboxQ.data, qc, spaceSlug]);
 
   function dismiss(it: InboxItem, fn: () => Promise<unknown>) {
     setLeaving((s) => new Set(s).add(it.conversation_id));

@@ -776,6 +776,15 @@ function TaskDetail({
   });
   const reactions = useReactionToggle(spaceSlug, task?.conversation_id, undefined, boot.current_member.id);
   const taskMsgs = msgsQ.data?.messages;
+  const taskConvID = task?.conversation_id;
+  const taskInInbox = Boolean(taskConvID && boot.inbox.some((i) => i.conversation_id === taskConvID));
+  useEffect(() => {
+    if (!taskConvID || !taskInInbox || !msgsQ.isSuccess) return;
+    qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) =>
+      prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== taskConvID) } : prev,
+    );
+    void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+  }, [taskConvID, taskInInbox, msgsQ.isSuccess, qc, spaceSlug]);
   const lastTaskMsg = taskMsgs && taskMsgs.length > 0 ? taskMsgs[taskMsgs.length - 1] : undefined;
   const stream = useStickToBottom({
     streamKey: task?.conversation_id ?? taskID,
@@ -1159,6 +1168,14 @@ function ThreadDetail({
   const reactions = useReactionToggle(spaceSlug, threadConvID, undefined, boot.current_member.id);
   const following = msgsQ.data?.following;
   const threadMsgs = msgsQ.data?.messages;
+  const threadInInbox = boot.inbox.some((i) => i.conversation_id === threadConvID);
+  useEffect(() => {
+    if (!threadInInbox || !msgsQ.isSuccess) return;
+    qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) =>
+      prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== threadConvID) } : prev,
+    );
+    void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+  }, [threadConvID, threadInInbox, msgsQ.isSuccess, qc, spaceSlug]);
   const agentReadMap = useMemo(
     () => buildAgentReadMap(threadMsgs, msgsQ.data?.agent_reads, boot.members),
     [threadMsgs, msgsQ.data?.agent_reads, boot.members],

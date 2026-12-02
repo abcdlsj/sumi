@@ -1151,9 +1151,10 @@ export function ConversationView({
     if (settled && unreadBase === null && msgsQ.data) setUnreadBase(msgsQ.data.read_seq);
   }, [settled, msgsQ.data, unreadBase]);
 
-  // Clear sidebar unread badge immediately on open and advance server read_seq if served from hover-prefetch.
+  // Clear sidebar unread badge & inbox entry immediately on open and advance server read_seq if served from hover-prefetch.
+  const inBootInbox = boot.inbox.some((i) => i.conversation_id === conv.id);
   useEffect(() => {
-    if (conv.unread_count <= 0 && conv.mention_count <= 0) return;
+    if (conv.unread_count <= 0 && conv.mention_count <= 0 && !inBootInbox) return;
     qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
       if (!prev) return prev;
       return {
@@ -1161,12 +1162,18 @@ export function ConversationView({
         conversations: prev.conversations.map((c) =>
           c.id === conv.id ? { ...c, unread_count: 0, mention_count: 0 } : c,
         ),
+        inbox: prev.inbox.filter((i) => i.conversation_id !== conv.id),
       };
     });
     if (msgsQ.data && !msgsQ.isFetching) {
-      void api.markRead(spaceSlug, conv.id).catch(() => {});
+      void api
+        .markRead(spaceSlug, conv.id)
+        .then(() => qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] }))
+        .catch(() => {});
+    } else {
+      void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
     }
-  }, [conv.id, conv.unread_count, conv.mention_count, msgsQ.data, msgsQ.isFetching, qc, spaceSlug]);
+  }, [conv.id, conv.unread_count, conv.mention_count, inBootInbox, msgsQ.data, msgsQ.isFetching, qc, spaceSlug]);
 
   const membersQ = useQuery({
     queryKey: ["conv-members", spaceSlug, conv.id],
