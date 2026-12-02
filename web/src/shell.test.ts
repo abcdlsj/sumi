@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   installContextMenuGuard,
+  installDesktopBrowserGuards,
   installExternalLinkHandler,
   installWindowCloseHandler,
   isEditableTextTarget,
@@ -284,5 +285,35 @@ describe("window close shortcut", () => {
       headers: { Authorization: "Bearer tok-123" },
     });
     rafSpy.mockRestore();
+  });
+
+  it("blocks reload/print/save, routes Cmd+F to search, and prevents unhandled file drops in desktop shell", () => {
+    enterDesktopShell();
+    const cleanup = installDesktopBrowserGuards(window);
+    const onSearch = vi.fn();
+    window.addEventListener("sumi:open-search", onSearch);
+
+    for (const init of [
+      { key: "r", metaKey: true },
+      { key: "R", metaKey: true, shiftKey: true },
+      { key: "p", metaKey: true },
+      { key: "s", metaKey: true },
+    ]) {
+      const ev = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      window.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+    }
+
+    const findEv = new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(findEv);
+    expect(findEv.defaultPrevented).toBe(true);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+
+    const dropEv = new Event("drop", { bubbles: true, cancelable: true });
+    window.dispatchEvent(dropEv);
+    expect(dropEv.defaultPrevented).toBe(true);
+
+    window.removeEventListener("sumi:open-search", onSearch);
+    cleanup();
   });
 });

@@ -644,8 +644,13 @@ export function Workbench({
         setDetail(null);
       }
     };
+    const onOpenSearch = () => setDialog("jump");
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("sumi:open-search", onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("sumi:open-search", onOpenSearch);
+    };
   }, [dialog, detail, setSidebarCollapsed, stepHistory, spaces, spaceSlug, onSwitchSpace, unreadConvIDs, mainView, setMainView]);
 
   const activeConvID = mainView.kind === "conversation" ? mainView.convID : "";

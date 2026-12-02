@@ -320,6 +320,19 @@ func (r *runtime) setComputerToken(serverURL, token string) Config {
 	return r.cfg.clone()
 }
 
+func (r *runtime) setWindowBounds(b WindowBounds) (Config, bool) {
+	if !b.valid() {
+		return Config{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cfg.WindowBounds != nil && *r.cfg.WindowBounds == b {
+		return Config{}, false
+	}
+	r.cfg = r.cfg.withWindowBounds(b)
+	return r.cfg.clone(), true
+}
+
 func (r *runtime) setStatus(status string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

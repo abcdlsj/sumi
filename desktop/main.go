@@ -234,11 +234,25 @@ func main() {
 		},
 	})
 
+	winWidth, winHeight := 1360, 900
+	winX, winY := 0, 0
+	initPos := application.WindowCentered
+	if cfg.WindowBounds != nil && cfg.WindowBounds.valid() {
+		winWidth = cfg.WindowBounds.Width
+		winHeight = cfg.WindowBounds.Height
+		winX = cfg.WindowBounds.X
+		winY = cfg.WindowBounds.Y
+		initPos = application.WindowXY
+	}
+
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "main",
 		Title:                      "Sumi",
-		Width:                      1360,
-		Height:                     900,
+		Width:                      winWidth,
+		Height:                     winHeight,
+		X:                          winX,
+		Y:                          winY,
+		InitialPosition:            initPos,
 		MinWidth:                   900,
 		MinHeight:                  600,
 		Hidden:                     true,
@@ -253,7 +267,38 @@ func main() {
 			TitleBar: application.MacTitleBarHidden,
 		},
 	})
+	var boundsMu sync.Mutex
+	var boundsTimer *time.Timer
+	saveWindowBounds := func() {
+		if window == nil || window.IsFullscreen() {
+			return
+		}
+		x, y := window.Position()
+		w, h := window.Size()
+		if next, changed := rt.setWindowBounds(WindowBounds{X: x, Y: y, Width: w, Height: h}); changed {
+			if err := writeConfigAtomic(configPath(), next); err != nil {
+				logger.Warn("Cannot persist window bounds", "error", err.Error())
+			}
+		}
+	}
+	scheduleSaveWindowBounds := func() {
+		boundsMu.Lock()
+		if boundsTimer != nil {
+			boundsTimer.Stop()
+		}
+		boundsTimer = time.AfterFunc(400*time.Millisecond, func() {
+			application.InvokeAsync(saveWindowBounds)
+		})
+		boundsMu.Unlock()
+	}
+	window.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) {
+		scheduleSaveWindowBounds()
+	})
+	window.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) {
+		scheduleSaveWindowBounds()
+	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		saveWindowBounds()
 		window.Hide()
 		e.Cancel()
 	})

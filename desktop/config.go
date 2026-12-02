@@ -19,12 +19,25 @@ type ServerProfile struct {
 	ComputerToken string `json:"computer_token,omitempty"`
 }
 
+// WindowBounds records the last non-fullscreen desktop window frame.
+type WindowBounds struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+func (b WindowBounds) valid() bool {
+	return b.Width >= 900 && b.Height >= 600 && b.Width <= 10000 && b.Height <= 10000
+}
+
 // Config is the desktop shell's persistent state, written by pairing, server switching, or `sumi pair`.
 type Config struct {
 	ServerURL     string                   `json:"server_url"`
 	ComputerToken string                   `json:"computer_token"`
 	DataDir       string                   `json:"data_dir"`
 	Servers       map[string]ServerProfile `json:"servers,omitempty"`
+	WindowBounds  *WindowBounds            `json:"window_bounds,omitempty"`
 }
 
 func configPath() string {
@@ -108,6 +121,19 @@ func (c Config) clone() Config {
 	out.Servers = make(map[string]ServerProfile, len(c.Servers))
 	for k, v := range c.Servers {
 		out.Servers[k] = v
+	}
+	if c.WindowBounds != nil {
+		b := *c.WindowBounds
+		out.WindowBounds = &b
+	}
+	return out
+}
+
+func (c Config) withWindowBounds(b WindowBounds) Config {
+	out := c.clone()
+	if b.valid() {
+		copyB := b
+		out.WindowBounds = &copyB
 	}
 	return out
 }

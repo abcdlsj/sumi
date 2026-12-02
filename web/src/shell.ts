@@ -375,3 +375,48 @@ export function installWindowCloseHandler(target: Window = window): () => void {
     delete target.__sumiCloseRequest;
   };
 }
+
+/**
+ * Suppresses browser-only shortcuts (⌘R / ⌘⇧R reload, ⌘P print, ⌘S save), routes ⌘F to
+ * Sumi's in-app search, and prevents unhandled file drops from navigating the WebView.
+ */
+export function installDesktopBrowserGuards(target: Window = window): () => void {
+  if (!isDesktopShell()) return () => {};
+  const onKeyDown = (e: KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (!mod || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === "r") {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (!e.shiftKey && (key === "p" || key === "s")) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (!e.shiftKey && key === "f") {
+      e.preventDefault();
+      e.stopPropagation();
+      target.dispatchEvent(new CustomEvent("sumi:open-search"));
+    }
+  };
+  const onDragOver = (e: DragEvent) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+  };
+  const onDrop = (e: DragEvent) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+  };
+  target.addEventListener("keydown", onKeyDown, true);
+  target.addEventListener("dragover", onDragOver);
+  target.addEventListener("drop", onDrop);
+  return () => {
+    target.removeEventListener("keydown", onKeyDown, true);
+    target.removeEventListener("dragover", onDragOver);
+    target.removeEventListener("drop", onDrop);
+  };
+}

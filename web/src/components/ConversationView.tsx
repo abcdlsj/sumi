@@ -1515,7 +1515,7 @@ export function ConversationView({
               />
             )
           ) : (
-            <div className="pb-4">
+            <div className="pb-7">
               <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
               {streamEntries.map((entry) => {
                 if (entry.kind === "action_group") {
@@ -1591,7 +1591,7 @@ export function ConversationView({
             </div>
           )}
         </div>
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-panel to-transparent z-10" />
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-panel to-transparent z-10" />
         <NewMessagesPill count={newCount} farFromEnd={farFromEnd} onClick={jumpToEnd} />
       </div>
 

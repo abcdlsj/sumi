@@ -90,6 +90,7 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
   const seenCount = useRef(0);
   const seenSeq = useRef(0);
   const lastTop = useRef(0);
+  const lastClientHeight = useRef<number | null>(null);
   const moved = useRef(false);
   const [newCount, setNewCount] = useState(0);
   const [farFromEnd, setFarFromEnd] = useState(false);
@@ -98,10 +99,12 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
   const setTop = useCallback((el: HTMLElement, top: number) => {
     el.scrollTop = top;
     lastTop.current = el.scrollTop;
+    lastClientHeight.current = el.clientHeight;
   }, []);
 
   const syncScrollTop = useCallback((el: HTMLElement) => {
     lastTop.current = el.scrollTop;
+    lastClientHeight.current = el.clientHeight;
   }, []);
 
   const jumpToEnd = useCallback(() => {
@@ -119,6 +122,7 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
     seenCount.current = 0;
     seenSeq.current = 0;
     lastTop.current = 0;
+    lastClientHeight.current = null;
     moved.current = false;
     setNewCount(0);
     setFarFromEnd(false);
@@ -170,6 +174,21 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
   const onScroll = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    // If viewport height just shrank (e.g., multi-line composer expanded), keep the stream
+    // compensated before evaluating pinned state so growing the composer never unpins or covers text.
+    if (lastClientHeight.current !== null && el.clientHeight < lastClientHeight.current) {
+      const delta = lastClientHeight.current - el.clientHeight;
+      lastClientHeight.current = el.clientHeight;
+      if (pinned.current) {
+        el.scrollTop = el.scrollHeight;
+        lastTop.current = el.scrollTop;
+        return;
+      }
+      el.scrollTop += delta;
+      lastTop.current = el.scrollTop;
+    } else {
+      lastClientHeight.current = el.clientHeight;
+    }
     if (Math.abs(el.scrollTop - lastTop.current) > 1) moved.current = true;
     const dist = distanceFromEnd(el);
     const atEnd = dist < NEAR_END_PX;
@@ -178,7 +197,7 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
     if (atEnd) setNewCount(0);
   }, []);
 
-  // Images and embeds settle after their row rendered; keep the end in view.
+  // Images, embeds, and multi-line composer growth resize the stream; keep the bottom clear.
   const observer = useRef<ResizeObserver | null>(null);
   const watched = useRef<Element | null>(null);
   useEffect(() => {
@@ -187,9 +206,17 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
     if (!observer.current) {
       observer.current = new ResizeObserver(() => {
         const box = ref.current;
-        if (!box || !placed.current || !pinned.current) return;
-        box.scrollTop = box.scrollHeight;
-        lastTop.current = box.scrollTop;
+        if (!box || !placed.current) return;
+        const curH = box.clientHeight;
+        const prevH = lastClientHeight.current;
+        lastClientHeight.current = curH;
+        if (pinned.current) {
+          box.scrollTop = box.scrollHeight;
+          lastTop.current = box.scrollTop;
+        } else if (prevH !== null && curH < prevH) {
+          box.scrollTop += prevH - curH;
+          lastTop.current = box.scrollTop;
+        }
       });
     }
     const content = el.firstElementChild;

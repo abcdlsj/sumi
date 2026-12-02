@@ -8,6 +8,7 @@ import { applySpellCheck, applyTypographyPreferences } from "./preferences";
 import {
   captureShellFromURL,
   installContextMenuGuard,
+  installDesktopBrowserGuards,
   installExternalLinkHandler,
   installWindowCloseHandler,
   signalDesktopWindowReady,
@@ -37,6 +38,7 @@ applySpellCheck();
 installContextMenuGuard();
 installExternalLinkHandler();
 installWindowCloseHandler();
+installDesktopBrowserGuards();
 
 // Gate focus rings by input modality: pointer clicks stay quiet, keyboard navigation stays crisp.
 window.addEventListener("pointerdown", () => {
