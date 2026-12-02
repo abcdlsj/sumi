@@ -83,7 +83,7 @@ func (s *Service) CreateSpace(ctx context.Context, user domain.User, slug, name 
 
 func (s *Service) ListUserSpaces(ctx context.Context, userID string) ([]domain.Space, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
-		`SELECT s.id, s.slug, s.name, s.accent, s.owner_member_id, s.event_seq, s.created_at
+		`SELECT s.id, s.slug, s.name, s.accent, s.owner_member_id, s.event_seq, s.created_at, m.id
 		 FROM spaces s JOIN members m ON m.space_id = s.id
 		 WHERE m.user_id = ? AND m.retired_at IS NULL
 		 ORDER BY s.created_at ASC`,
@@ -93,17 +93,39 @@ func (s *Service) ListUserSpaces(ctx context.Context, userID string) ([]domain.S
 		return nil, domain.WrapError(domain.CodeInternal, "list spaces", err)
 	}
 	defer rows.Close()
-	out := make([]domain.Space, 0)
+	type spaceRow struct {
+		space    domain.Space
+		memberID string
+	}
+	list := make([]spaceRow, 0)
 	for rows.Next() {
 		var sp domain.Space
-		var createdAt string
-		if err := rows.Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Accent, &sp.OwnerMemberID, &sp.EventSeq, &createdAt); err != nil {
+		var createdAt, memberID string
+		if err := rows.Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Accent, &sp.OwnerMemberID, &sp.EventSeq, &createdAt, &memberID); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan space", err)
 		}
 		sp.CreatedAt = store.ParseTime(createdAt)
+		list = append(list, spaceRow{space: sp, memberID: memberID})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]domain.Space, 0, len(list))
+	for _, row := range list {
+		sp := row.space
+		inbox, err := s.ListInbox(ctx, domain.Member{ID: row.memberID, SpaceID: sp.ID, Kind: domain.MemberKindHuman}, "unread")
+		if err == nil {
+			for _, item := range inbox {
+				sp.HasUnread = true
+				if item.NeedsAttention {
+					sp.NeedsAttention = true
+					break
+				}
+			}
+		}
 		out = append(out, sp)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Service) ResolveHumanMemberInSpace(ctx context.Context, userID, spaceSlug string) (domain.Space, domain.Member, error) {

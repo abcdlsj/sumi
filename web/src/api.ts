@@ -25,6 +25,8 @@ export interface Space {
   owner_member_id: string;
   event_seq: number;
   created_at: string;
+  has_unread?: boolean;
+  needs_attention?: boolean;
 }
 
 export type ACPProvider = "pi" | "codex" | "claude" | "agy";

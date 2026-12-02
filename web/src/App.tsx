@@ -21,6 +21,7 @@ export function App() {
   const meQ = useQuery({
     queryKey: ["me"],
     queryFn: () => api.me(),
+    refetchInterval: 30_000,
     retry: (count, err) => !(err instanceof ApiError && err.status === 401) && count < 2,
   });
 

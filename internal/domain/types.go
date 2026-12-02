@@ -149,13 +149,15 @@ type User struct {
 }
 
 type Space struct {
-	ID            string    `json:"id"`
-	Slug          string    `json:"slug"`
-	Name          string    `json:"name"`
-	Accent        string    `json:"accent"`
-	OwnerMemberID string    `json:"owner_member_id"`
-	EventSeq      int64     `json:"event_seq"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	Slug           string    `json:"slug"`
+	Name           string    `json:"name"`
+	Accent         string    `json:"accent"`
+	OwnerMemberID  string    `json:"owner_member_id"`
+	EventSeq       int64     `json:"event_seq"`
+	CreatedAt      time.Time `json:"created_at"`
+	HasUnread      bool      `json:"has_unread,omitempty"`
+	NeedsAttention bool      `json:"needs_attention,omitempty"`
 }
 
 type Member struct {

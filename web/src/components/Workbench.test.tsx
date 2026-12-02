@@ -577,4 +577,27 @@ describe("Workbench", () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it("shows a restrained bottom-right square dot on inactive spaces with unread messages", async () => {
+    vi.spyOn(api, "bootstrap").mockResolvedValue(sampleBoot);
+    const otherSpace = {
+      ...sampleBoot.space,
+      id: "sp-2",
+      slug: "ops",
+      name: "Ops",
+      has_unread: true,
+      needs_attention: true,
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" spaces={[sampleBoot.space, otherSpace]} onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    const rail = await screen.findByRole("navigation", { name: "Spaces" });
+    expect(within(rail).getByLabelText("Ops has unread notifications")).toBeTruthy();
+    expect(within(rail).queryByLabelText("Sumi Studio has unread notifications")).toBeNull();
+  });
 });

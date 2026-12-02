@@ -1075,11 +1075,21 @@ export function Workbench({
                             aria-label="Switch space"
                             className="min-w-0 flex items-center gap-2 h-9 px-1.5 -ml-1 rounded-control hover:bg-nav-hover text-nav-fg-strong"
                           >
-                            <span
-                              className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center shrink-0"
-                              style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
-                            >
-                              {(boot.space.name[0] ?? "S").toUpperCase()}
+                            <span className="relative shrink-0">
+                              <span
+                                className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center"
+                                style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
+                              >
+                                {(boot.space.name[0] ?? "S").toUpperCase()}
+                              </span>
+                              {spaces.some((sp) => sp.slug !== spaceSlug && (sp.needs_attention || sp.has_unread)) && (
+                                <span
+                                  aria-hidden
+                                  className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-[2px] ring-2 ring-[var(--nav)] ${
+                                    spaces.some((sp) => sp.slug !== spaceSlug && sp.needs_attention) ? "bg-accent" : "bg-nav-fg-2"
+                                  }`}
+                                />
+                              )}
                             </span>
                             <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
                             <ChevronDown className="size-4 text-nav-fg-3 shrink-0" />
@@ -1097,7 +1107,15 @@ export function Workbench({
                                   if (sp.slug !== spaceSlug) onSwitchSpace?.(sp.slug);
                                 }}
                               >
-                                {sp.name}
+                                <span className="flex items-center justify-between gap-2 w-full">
+                                  <span className="truncate">{sp.name}</span>
+                                  {sp.slug !== spaceSlug && (sp.needs_attention || sp.has_unread) && (
+                                    <span
+                                      aria-hidden
+                                      className={`size-2 rounded-[2px] shrink-0 ${sp.needs_attention ? "bg-accent" : "bg-nav-fg-2"}`}
+                                    />
+                                  )}
+                                </span>
                               </MenuItem>
                             ))}
                             <MenuItem
@@ -1358,6 +1376,14 @@ export function Workbench({
                     >
                       {(sp.name[0] ?? "S").toUpperCase()}
                     </span>
+                    {!active && (sp.needs_attention || sp.has_unread) && (
+                      <span
+                        aria-label={sp.needs_attention ? `${sp.name} has unread notifications` : `${sp.name} has unread messages`}
+                        className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-[2px] ring-2 ring-[var(--nav-rail)] ${
+                          sp.needs_attention ? "bg-accent" : "bg-nav-fg-2"
+                        }`}
+                      />
+                    )}
                   </button>
                 );
               })}
