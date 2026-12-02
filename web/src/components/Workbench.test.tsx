@@ -501,4 +501,29 @@ describe("Workbench", () => {
     fireEvent.keyDown(window, { key: "ArrowDown", altKey: true, shiftKey: true });
     expect(await screen.findByRole("heading", { name: "Lin" })).toBeTruthy();
   });
+
+  it("cycles sidebar footer theme button through system, light, and dark", async () => {
+    vi.spyOn(api, "bootstrap").mockResolvedValue(sampleBoot);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    const btn = within(sidebar).getByRole("button", { name: "Theme: System (switch to Light)" });
+    fireEvent.click(btn);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(within(sidebar).getByRole("button", { name: "Theme: Light (switch to Dark)" })).toBeTruthy();
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Theme: Light (switch to Dark)" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(within(sidebar).getByRole("button", { name: "Theme: Dark (switch to System)" })).toBeTruthy();
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Theme: Dark (switch to System)" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(within(sidebar).getByRole("button", { name: "Theme: System (switch to Light)" })).toBeTruthy();
+  });
 });

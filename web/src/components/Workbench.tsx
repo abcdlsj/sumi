@@ -24,7 +24,8 @@ import {
   MessageSquare,
   Monitor,
   Moon,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRight,
   Pencil,
   Plus,
@@ -35,6 +36,7 @@ import {
   Sparkles,
   Square,
   Sun,
+  SunMoon,
   Trash2,
   Users,
   X,
@@ -45,7 +47,7 @@ import { readAllDrafts, useDraftConvIDs } from "../drafts";
 import { readPendingPairing } from "../pairing";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
 import { isDesktopShell } from "../shell";
-import { useTheme } from "../theme";
+import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
 import { AgentForm } from "./AgentForm";
 import { agentStatusText, MemberAvatar } from "./Avatar";
@@ -774,7 +776,12 @@ export function Workbench({
   const needsMe = boot.inbox.filter((i) => i.needs_attention).length;
   const pairing = readPendingPairing();
   const desktop = isDesktopShell();
-  const dark = theme === "dark" || (theme === "system" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const themeMeta: Record<ThemePref, { label: string; nextLabel: string }> = {
+    system: { label: "System", nextLabel: "Light" },
+    light: { label: "Light", nextLabel: "Dark" },
+    dark: { label: "Dark", nextLabel: "System" },
+  };
+  const currentThemeMeta = themeMeta[theme];
 
   function handleChannelDragStart(e: DragEvent, convID: string) {
     setDragChannelID(convID);
@@ -1130,8 +1137,9 @@ export function Workbench({
                 aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 className="size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
               >
-                <PanelLeft className="size-[18px]" />
+                {sidebarCollapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
               </button>
+              <span aria-hidden className="w-6 h-px bg-nav-line my-0.5" />
               {railBtn("agents", <Bot />, "Agents", {
                 title: errorAgents.length > 0 ? `Agents · ${errorAgents.length} error` : "Agents",
                 dotTone: errorAgents.length > 0 ? "danger" : undefined,
@@ -1398,12 +1406,12 @@ export function Workbench({
             <span className="min-w-0 flex-1 text-left text-callout leading-5 text-nav-fg-strong truncate">{boot.current_member.display_name}</span>
           </button>
           <button
-            onClick={() => setTheme(dark ? "light" : "dark")}
-            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-            title={dark ? "Light mode" : "Dark mode"}
+            onClick={() => setTheme(nextThemePref(theme))}
+            aria-label={`Theme: ${currentThemeMeta.label} (switch to ${currentThemeMeta.nextLabel})`}
+            title={`Theme: ${currentThemeMeta.label} · Click for ${currentThemeMeta.nextLabel}`}
             className="size-8 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
           >
-            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {theme === "system" ? <SunMoon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
           </aside>
@@ -1780,7 +1788,7 @@ export function Workbench({
             label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
             keywords: "sidebar navigation toggle",
             group: "Actions",
-            icon: <PanelLeft className="size-4" />,
+            icon: sidebarCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />,
             shortcut: isMacPlatform() ? "⌘B" : "Ctrl+B",
             run: () => setSidebarCollapsed((v) => !v),
           },
@@ -1795,11 +1803,11 @@ export function Workbench({
           },
           {
             key: "act:theme",
-            label: dark ? "Switch to light mode" : "Switch to dark mode",
-            keywords: "theme appearance dark light",
+            label: `Theme: ${currentThemeMeta.label} → ${currentThemeMeta.nextLabel}`,
+            keywords: "theme appearance dark light system",
             group: "Actions",
-            icon: dark ? <Sun className="size-4" /> : <Moon className="size-4" />,
-            run: () => setTheme(dark ? "light" : "dark"),
+            icon: theme === "system" ? <SunMoon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <Moon className="size-4" />,
+            run: () => setTheme(nextThemePref(theme)),
           },
         ]}
       />

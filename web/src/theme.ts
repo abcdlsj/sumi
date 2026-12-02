@@ -3,6 +3,10 @@ import { useEffect, useState } from "react";
 export type ThemePref = "system" | "light" | "dark";
 const KEY = "sumi.theme";
 
+export function nextThemePref(pref: ThemePref): ThemePref {
+  return pref === "system" ? "light" : pref === "light" ? "dark" : "system";
+}
+
 function systemDark(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
