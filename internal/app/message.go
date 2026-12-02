@@ -779,38 +779,7 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	// Enrich channel/DM root messages with thread reply summaries and attached tasks.
 	if c.Kind != domain.ConversationThread && c.Kind != domain.ConversationTask && len(msgs) > 0 {
 		s.loadThreadSummaries(ctx, msgs)
-		for i := range msgs {
-			taskRows, err := s.store.ReadDB().QueryContext(ctx,
-				`SELECT t.id, t.space_id, t.number, t.channel_id, COALESCE(t.source_message_id, ''), COALESCE(t.conversation_id, ''),
-				        t.title, t.description, t.status, t.creator_member_id, COALESCE(t.assignee_member_id, ''),
-				        COALESCE(am.display_name, ''), COALESCE(am.kind, ''), t.revision,
-				        COALESCE((SELECT COUNT(*) FROM messages tm WHERE tm.conversation_id = t.conversation_id AND tm.deleted_at IS NULL), 0),
-				        t.created_at, t.updated_at
-				 FROM tasks t
-				 LEFT JOIN members am ON am.id = t.assignee_member_id
-				 WHERE t.source_message_id = ?
-				 ORDER BY t.number ASC`,
-				msgs[i].ID,
-			)
-			if err == nil {
-				for taskRows.Next() {
-					var tk domain.Task
-					var status, aKind, createdAt, updatedAt string
-					if err := taskRows.Scan(
-						&tk.ID, &tk.SpaceID, &tk.Number, &tk.ChannelID, &tk.SourceMessageID, &tk.ConversationID,
-						&tk.Title, &tk.Description, &status, &tk.CreatorMemberID, &tk.AssigneeMemberID,
-						&tk.AssigneeName, &aKind, &tk.Revision, &tk.MessageCount, &createdAt, &updatedAt,
-					); err == nil {
-						tk.Status = domain.TaskStatus(status)
-						tk.AssigneeKind = domain.MemberKind(aKind)
-						tk.CreatedAt = store.ParseTime(createdAt)
-						tk.UpdatedAt = store.ParseTime(updatedAt)
-						msgs[i].AttachedTasks = append(msgs[i].AttachedTasks, tk)
-					}
-				}
-				_ = taskRows.Close()
-			}
-		}
+		s.loadAttachedTasks(ctx, msgs)
 	}
 
 	if in.MarkRead && len(msgs) > 0 {
@@ -821,6 +790,57 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	}
 	agentReads := s.loadAgentReadProgress(ctx, c.ID)
 	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, HasMore: hasMore, AgentReads: agentReads}, nil
+}
+
+// loadAttachedTasks populates AttachedTasks for a page of messages in one batch query.
+func (s *Service) loadAttachedTasks(ctx context.Context, msgs []domain.Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	placeholders := make([]string, len(msgs))
+	args := make([]any, len(msgs))
+	index := make(map[string]int, len(msgs))
+	for i := range msgs {
+		placeholders[i] = "?"
+		args[i] = msgs[i].ID
+		index[msgs[i].ID] = i
+	}
+	rows, err := s.store.ReadDB().QueryContext(ctx,
+		`SELECT t.id, t.space_id, t.number, t.channel_id, COALESCE(t.source_message_id, ''), COALESCE(t.conversation_id, ''),
+		        t.title, t.description, t.status, t.creator_member_id, COALESCE(t.assignee_member_id, ''),
+		        COALESCE(am.display_name, ''), COALESCE(am.kind, ''), t.revision,
+		        COALESCE((SELECT COUNT(*) FROM messages tm WHERE tm.conversation_id = t.conversation_id AND tm.deleted_at IS NULL), 0),
+		        t.created_at, t.updated_at
+		 FROM tasks t
+		 LEFT JOIN members am ON am.id = t.assignee_member_id
+		 WHERE t.source_message_id IN (`+strings.Join(placeholders, ",")+`)
+		 ORDER BY t.number ASC`,
+		args...,
+	)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tk domain.Task
+		var status, aKind, createdAt, updatedAt string
+		if err := rows.Scan(
+			&tk.ID, &tk.SpaceID, &tk.Number, &tk.ChannelID, &tk.SourceMessageID, &tk.ConversationID,
+			&tk.Title, &tk.Description, &status, &tk.CreatorMemberID, &tk.AssigneeMemberID,
+			&tk.AssigneeName, &aKind, &tk.Revision, &tk.MessageCount, &createdAt, &updatedAt,
+		); err != nil {
+			return
+		}
+		i, ok := index[tk.SourceMessageID]
+		if !ok {
+			continue
+		}
+		tk.Status = domain.TaskStatus(status)
+		tk.AssigneeKind = domain.MemberKind(aKind)
+		tk.CreatedAt = store.ParseTime(createdAt)
+		tk.UpdatedAt = store.ParseTime(updatedAt)
+		msgs[i].AttachedTasks = append(msgs[i].AttachedTasks, tk)
+	}
 }
 
 func (s *Service) loadAgentReadProgress(ctx context.Context, convID string) []AgentReadProgress {

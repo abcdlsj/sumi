@@ -264,6 +264,26 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
   };
 }
 
+const REMARK_REFS_CACHE_MAX = 16;
+const remarkRefsCache = new Map<string, ReturnType<typeof createRemarkRefs>>();
+
+function getCachedRemarkRefs(cacheKey: string, names: string[], taskNumbers: number[], detectFiles: boolean) {
+  const hit = remarkRefsCache.get(cacheKey);
+  if (hit) {
+    remarkRefsCache.delete(cacheKey);
+    remarkRefsCache.set(cacheKey, hit);
+    return hit;
+  }
+  const plugin = createRemarkRefs(names, taskNumbers, detectFiles);
+  remarkRefsCache.set(cacheKey, plugin);
+  while (remarkRefsCache.size > REMARK_REFS_CACHE_MAX) {
+    const oldest = remarkRefsCache.keys().next().value;
+    if (!oldest) break;
+    remarkRefsCache.delete(oldest);
+  }
+  return plugin;
+}
+
 export const MessageBody = memo(function MessageBody({
   body,
   members,
@@ -291,8 +311,8 @@ export const MessageBody = memo(function MessageBody({
   bootRef.current = boot;
 
   // Key by names and task numbers only so agent state ticks never re-parse markdown.
-  const memberSig = members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0");
-  const taskSig = tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0");
+  const memberSig = useMemo(() => members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0"), [members]);
+  const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0"), [tasks]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
 
   const memberByKey = useMemo(() => {
@@ -310,7 +330,8 @@ export const MessageBody = memo(function MessageBody({
   const plugins = useMemo(() => {
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
-    return [remarkGfm, remarkCjkFriendly, createRemarkRefs(names, nums, clickableFile)];
+    const cacheKey = `${clickableFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
+    return [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile)];
   }, [memberSig, taskSig, clickableFile]);
 
   const onSelectMemberRef = useRef(onSelectMember);
@@ -461,11 +482,14 @@ export const MessageBody = memo(function MessageBody({
     [memberByKey, taskByNum, selfID, clickableMember, clickableTask, clickableFile],
   );
 
-  return (
-    <MarkdownErrorBoundary body={body}>
+  const rendered = useMemo(
+    () => (
       <ReactMarkdown remarkPlugins={plugins} components={components}>
         {body}
       </ReactMarkdown>
-    </MarkdownErrorBoundary>
+    ),
+    [body, plugins, components],
   );
+
+  return <MarkdownErrorBoundary body={body}>{rendered}</MarkdownErrorBoundary>;
 });

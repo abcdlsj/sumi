@@ -49,13 +49,19 @@ export function writeDraft(convID: string, draft: ComposerDraft) {
   const hadDraft = Boolean(prev?.text.trim() || prev?.replyTo);
   if (empty) {
     memory.delete(convID);
+    const all = loadAll();
+    if (!(convID in all)) {
+      if (hadDraft) window.dispatchEvent(new Event(EVENT));
+      return;
+    }
+    delete all[convID];
+    saveAll(all);
   } else {
     memory.set(convID, draft);
+    const all = loadAll();
+    all[convID] = draft;
+    saveAll(all);
   }
-  const all = loadAll();
-  if (empty) delete all[convID];
-  else all[convID] = draft;
-  saveAll(all);
   if (hadDraft !== !empty) {
     window.dispatchEvent(new Event(EVENT));
   }

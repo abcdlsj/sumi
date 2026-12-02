@@ -456,6 +456,11 @@ export const api = {
   },
   attachmentURL: (spaceSlug: string, attachmentID: string) =>
     `/api/v1/spaces/${spaceSlug}/attachments/${attachmentID}`,
+  markRead: (spaceSlug: string, convID: string, seq = 0) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/read`, {
+      method: "POST",
+      body: JSON.stringify({ seq }),
+    }),
   markDone: (spaceSlug: string, convID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/done`, { method: "POST" }),
   setNotifyLevel: (spaceSlug: string, convID: string, level: NotifyLevel) =>

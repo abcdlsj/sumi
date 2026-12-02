@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
@@ -61,7 +61,7 @@ function KV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function CompactMessage({
+const CompactMessage = memo(function CompactMessage({
   m,
   spaceSlug,
   boot,
@@ -222,7 +222,7 @@ function CompactMessage({
       </div>
     </article>
   );
-}
+});
 
 function ReplyBox({
   spaceSlug,

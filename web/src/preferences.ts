@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 export type SendKeyPref = "enter" | "mod_enter";
 export type ChannelSortPref = "default" | "unread" | "name";
@@ -137,6 +137,7 @@ export function clearPreferencesForTests() {
   } catch {
     // ignore storage failures
   }
+  syncLongMessagesSnapshot(false);
 }
 
 export function isMacPlatform(): boolean {
@@ -210,6 +211,55 @@ export function useTaskDetailsCollapsed(): [boolean, (next: boolean | ((prev: bo
 }
 
 let longMessagesVersion = 0;
+let longMessagesSnapshot: { pref: LongMessagesPref; version: number } = {
+  pref: readLongMessagesPref(),
+  version: longMessagesVersion,
+};
+const longMessagesListeners = new Set<() => void>();
+let longMessagesWindowBound = false;
+
+function syncLongMessagesSnapshot(bumpVersion: boolean) {
+  if (bumpVersion) longMessagesVersion += 1;
+  const next = readLongMessagesPref();
+  if (longMessagesSnapshot.pref === next && longMessagesSnapshot.version === longMessagesVersion) return;
+  longMessagesSnapshot = { pref: next, version: longMessagesVersion };
+  for (const listener of longMessagesListeners) listener();
+}
+
+function handleLongMessagesWindowEvent(e: Event) {
+  if (e.type === "storage") {
+    const se = e as StorageEvent;
+    if (se.key && se.key !== LONG_MESSAGES_KEY) return;
+    syncLongMessagesSnapshot(true);
+    return;
+  }
+  syncLongMessagesSnapshot(false);
+}
+
+function subscribeLongMessages(listener: () => void): () => void {
+  longMessagesListeners.add(listener);
+  if (!longMessagesWindowBound && typeof window !== "undefined") {
+    window.addEventListener(EVENT, handleLongMessagesWindowEvent);
+    window.addEventListener("storage", handleLongMessagesWindowEvent);
+    longMessagesWindowBound = true;
+  }
+  return () => {
+    longMessagesListeners.delete(listener);
+    if (longMessagesListeners.size === 0 && longMessagesWindowBound && typeof window !== "undefined") {
+      window.removeEventListener(EVENT, handleLongMessagesWindowEvent);
+      window.removeEventListener("storage", handleLongMessagesWindowEvent);
+      longMessagesWindowBound = false;
+    }
+  };
+}
+
+function getLongMessagesSnapshot() {
+  const cur = readLongMessagesPref();
+  if (cur !== longMessagesSnapshot.pref) {
+    longMessagesSnapshot = { pref: cur, version: longMessagesVersion };
+  }
+  return longMessagesSnapshot;
+}
 
 export function readLongMessagesPref(): LongMessagesPref {
   return readLS(LONG_MESSAGES_KEY) === "collapsed" ? "collapsed" : "expanded";
@@ -218,34 +268,13 @@ export function readLongMessagesPref(): LongMessagesPref {
 export function writeLongMessagesPref(next: LongMessagesPref): void {
   longMessagesVersion += 1;
   writeLS(LONG_MESSAGES_KEY, next);
+  syncLongMessagesSnapshot(false);
 }
 
 export function useLongMessagesPref(): [LongMessagesPref, (next: LongMessagesPref) => void, number] {
-  const [state, setState] = useState(() => ({ pref: readLongMessagesPref(), version: longMessagesVersion }));
-  useEffect(() => {
-    const sync = (e: Event) => {
-      if (e.type === "storage") {
-        const se = e as StorageEvent;
-        if (se.key && se.key !== LONG_MESSAGES_KEY) return;
-        longMessagesVersion += 1;
-      }
-      const next = readLongMessagesPref();
-      setState((prev) =>
-        prev.pref === next && prev.version === longMessagesVersion
-          ? prev
-          : { pref: next, version: longMessagesVersion },
-      );
-    };
-    window.addEventListener(EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
+  const state = useSyncExternalStore(subscribeLongMessages, getLongMessagesSnapshot, getLongMessagesSnapshot);
   const update = useCallback((next: LongMessagesPref) => {
     writeLongMessagesPref(next);
-    setState({ pref: next, version: longMessagesVersion });
   }, []);
   return [state.pref, update, state.version];
 }

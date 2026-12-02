@@ -22,6 +22,25 @@ export function mergeMessageIntoCache(qc: QueryClient, spaceSlug: string, convID
   });
 }
 
+/** Replaces an optimistic placeholder message with the authoritative server message. */
+export function replaceMessageInCache(qc: QueryClient, spaceSlug: string, convID: string, tempID: string, message: Message) {
+  qc.setQueryData<MessagePage>(["messages", spaceSlug, convID], (old) => {
+    if (!old) return old;
+    const withoutTemp = old.messages.filter((m) => m.id !== tempID && m.id !== message.id && m.seq !== message.seq);
+    const next = [...withoutTemp, message].sort((a, b) => a.seq - b.seq);
+    return { ...old, messages: next };
+  });
+}
+
+/** Removes an optimistic placeholder message if sending fails. */
+export function removeMessageFromCache(qc: QueryClient, spaceSlug: string, convID: string, tempID: string) {
+  qc.setQueryData<MessagePage>(["messages", spaceSlug, convID], (old) => {
+    if (!old) return old;
+    if (!old.messages.some((m) => m.id === tempID)) return old;
+    return { ...old, messages: old.messages.filter((m) => m.id !== tempID) };
+  });
+}
+
 /** Distance from the end that still counts as reading the newest message. */
 const NEAR_END_PX = 80;
 /** Distance scrolled up before showing a calm "Jump to latest" pill even with no new arrivals. */

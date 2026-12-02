@@ -42,7 +42,7 @@ import { MessageBody } from "./MessageBody";
 import { MessageReactions, QuickReactionButton, ReactionPickerButton, useQuickReactionEmoji, useReactionToggle } from "./Reactions";
 import type { ReactionEmoji } from "../emojis";
 import { ThreadReplySummary } from "./ThreadReplies";
-import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, useOlderMessages, useStickToBottom } from "./scroll";
+import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, removeMessageFromCache, replaceMessageInCache, useOlderMessages, useStickToBottom, type MessagePage } from "./scroll";
 import { MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
@@ -468,27 +468,59 @@ function MessageComposer({
     e?.preventDefault();
     const body = composer.trim();
     if ((!body && draft.ids.length === 0) || draft.uploading || send.busy) return;
+    const replyID = replyingTo ?? undefined;
+    const attachmentIDs = draft.ids;
+    const payloadBody = body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`;
+    const canOptimistic = !replyID && attachmentIDs.length === 0;
+    let tempID: string | null = null;
+
+    if (canOptimistic) {
+      const page = qc.getQueryData<MessagePage>(["messages", spaceSlug, conv.id]);
+      const lastSeq = page?.messages.length ? page.messages[page.messages.length - 1].seq : 0;
+      tempID = `optimistic:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+      mergeMessageIntoCache(qc, spaceSlug, conv.id, {
+        id: tempID,
+        space_id: boot.space.id,
+        conversation_id: conv.id,
+        seq: lastSeq + 1,
+        author_member_id: boot.current_member.id,
+        author_display_name: boot.current_member.display_name,
+        author_kind: boot.current_member.kind,
+        kind: "text",
+        body_markdown: payloadBody,
+        created_at: new Date().toISOString(),
+      });
+      setComposer("");
+      mentions.close();
+      onSent();
+      textRef.current?.focus();
+    }
+
     let sentMsg: Message | null = null;
     const ok = await send.run(async () => {
-      const res = await api.sendMessage(
-        spaceSlug,
-        conv.id,
-        body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`,
-        replyingTo ?? undefined,
-        draft.ids,
-      );
+      const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, replyID, attachmentIDs);
       sentMsg = res.message;
     });
-    if (!ok) return;
-    setComposer("");
-    onCancelReply();
-    draft.clear();
-    mentions.close();
-    if (sentMsg && !replyingTo && (sentMsg as Message).conversation_id === conv.id) {
-      mergeMessageIntoCache(qc, spaceSlug, conv.id, sentMsg);
+    if (!ok) {
+      if (tempID) {
+        removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
+        if (!composerRef.current) setComposer(body);
+      }
+      return;
     }
-    onSent();
-    textRef.current?.focus();
+    if (!canOptimistic) {
+      setComposer("");
+      onCancelReply();
+      draft.clear();
+      mentions.close();
+      if (sentMsg && !replyID && (sentMsg as Message).conversation_id === conv.id) {
+        mergeMessageIntoCache(qc, spaceSlug, conv.id, sentMsg);
+      }
+      onSent();
+      textRef.current?.focus();
+    } else if (tempID && sentMsg) {
+      replaceMessageInCache(qc, spaceSlug, conv.id, tempID, sentMsg);
+    }
     void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, conv.id] });
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
   }
@@ -1118,6 +1150,23 @@ export function ConversationView({
   useEffect(() => {
     if (settled && unreadBase === null && msgsQ.data) setUnreadBase(msgsQ.data.read_seq);
   }, [settled, msgsQ.data, unreadBase]);
+
+  // Clear sidebar unread badge immediately on open and advance server read_seq if served from hover-prefetch.
+  useEffect(() => {
+    if (conv.unread_count <= 0 && conv.mention_count <= 0) return;
+    qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        conversations: prev.conversations.map((c) =>
+          c.id === conv.id ? { ...c, unread_count: 0, mention_count: 0 } : c,
+        ),
+      };
+    });
+    if (msgsQ.data && !msgsQ.isFetching) {
+      void api.markRead(spaceSlug, conv.id).catch(() => {});
+    }
+  }, [conv.id, conv.unread_count, conv.mention_count, msgsQ.data, msgsQ.isFetching, qc, spaceSlug]);
 
   const membersQ = useQuery({
     queryKey: ["conv-members", spaceSlug, conv.id],

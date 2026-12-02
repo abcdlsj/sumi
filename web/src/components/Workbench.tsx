@@ -146,6 +146,7 @@ function detailKey(d: DetailTarget) {
 function NavItem({
   active,
   onClick,
+  onPointerEnter,
   icon,
   children,
   trailing,
@@ -155,6 +156,7 @@ function NavItem({
 }: {
   active: boolean;
   onClick: () => void;
+  onPointerEnter?: () => void;
   icon: ReactNode;
   children: ReactNode;
   trailing?: ReactNode;
@@ -165,6 +167,7 @@ function NavItem({
   return (
     <button
       onClick={onClick}
+      onPointerEnter={onPointerEnter}
       title={title}
       aria-current={active ? "page" : undefined}
       data-active={active || undefined}
@@ -653,20 +656,84 @@ export function Workbench({
     [boot, activeConvID, mainView],
   );
 
-  async function openOrCreateDM(peerMemberID: string) {
-    const existing = qc
-      .getQueryData<typeof boot>(["bootstrap", spaceSlug])
-      ?.conversations.find((c) => c.kind === "dm" && c.peer_member_id === peerMemberID);
-    if (existing) {
-      setMainView({ kind: "conversation", convID: existing.id });
-      return;
-    }
-    await dm.run(async () => {
-      const res = await api.createDM(spaceSlug, peerMemberID);
-      await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-      setMainView({ kind: "conversation", convID: res.conversation.id });
-    });
-  }
+  const openOrCreateDM = useCallback(
+    async (peerMemberID: string) => {
+      const existing = qc
+        .getQueryData<BootstrapData>(["bootstrap", spaceSlug])
+        ?.conversations.find((c) => c.kind === "dm" && c.peer_member_id === peerMemberID);
+      if (existing) {
+        setMainView({ kind: "conversation", convID: existing.id });
+        return;
+      }
+      await dm.run(async () => {
+        const res = await api.createDM(spaceSlug, peerMemberID);
+        await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+        setMainView({ kind: "conversation", convID: res.conversation.id });
+      });
+    },
+    [qc, spaceSlug, setMainView, dm.run],
+  );
+
+  const handleOpenDM = useCallback(
+    (peerMemberID: string) => {
+      void openOrCreateDM(peerMemberID);
+    },
+    [openOrCreateDM],
+  );
+
+  const handleOpenConversation = useCallback(
+    (id: string) => {
+      setMainView({ kind: "conversation", convID: id });
+    },
+    [setMainView],
+  );
+
+  const prefetchConv = useCallback(
+    (convID: string) => {
+      void qc.prefetchQuery({
+        queryKey: ["messages", spaceSlug, convID],
+        queryFn: () => api.listMessages(spaceSlug, convID, false),
+        staleTime: 10_000,
+      });
+    },
+    [qc, spaceSlug],
+  );
+
+  const hasOwnComputerRef = useRef(false);
+  hasOwnComputerRef.current = boot ? ownComputers(boot).length > 0 : false;
+
+  const openNewAgentDialog = useCallback((source?: Member) => {
+    setAgentProposal(null);
+    setCopyAgent(source ?? null);
+    setDialog(hasOwnComputerRef.current ? "agent" : "computer");
+  }, []);
+
+  const openAgentProposalDialog = useCallback((proposal: AgentCreateProposal) => {
+    setCopyAgent(null);
+    setAgentProposal(proposal);
+    setDialog(hasOwnComputerRef.current ? "agent" : "computer");
+  }, []);
+
+  const handleArchived = useCallback(
+    (archived: Conversation) => {
+      setMainView({ kind: "conversation", convID: archived.id, archivedConv: archived });
+    },
+    [setMainView],
+  );
+
+  const handleUnarchived = useCallback(
+    (restored: Conversation) => {
+      setMainView({ kind: "conversation", convID: restored.id });
+    },
+    [setMainView],
+  );
+
+  const handleDeleted = useCallback(() => {
+    setDetail((prev) => (prev && "convID" in prev && prev.convID === activeConvID ? null : prev));
+    const curBoot = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
+    const general = curBoot?.conversations.find((c) => c.kind === "public" && c.slug === "general" && !c.archived_at);
+    setMainView(general ? { kind: "conversation", convID: general.id } : { kind: "inbox" });
+  }, [activeConvID, qc, spaceSlug, setMainView]);
 
   if (!boot) {
     if (bootQ.isError) {
@@ -698,16 +765,6 @@ export function Workbench({
   const onlineComputers = boot.computers.filter((c) => c.connection_status === "online").length;
   const canGovern = boot.current_member.access_level !== "member";
   const myComputers = ownComputers(boot);
-  const openNewAgentDialog = (source?: Member) => {
-    setAgentProposal(null);
-    setCopyAgent(source ?? null);
-    setDialog(myComputers.length ? "agent" : "computer");
-  };
-  const openAgentProposalDialog = (proposal: AgentCreateProposal) => {
-    setCopyAgent(null);
-    setAgentProposal(proposal);
-    setDialog(myComputers.length ? "agent" : "computer");
-  };
   const needsSetup = canGovern && (myComputers.length === 0 || agents.length === 0);
   const needsMe = boot.inbox.filter((i) => i.needs_attention).length;
   const pairing = readPendingPairing();
@@ -829,6 +886,7 @@ export function Workbench({
         <NavItem
           active={activeConvID === c.id}
           onClick={() => setMainView({ kind: "conversation", convID: c.id })}
+          onPointerEnter={() => prefetchConv(c.id)}
           icon={c.kind === "private" ? <Lock /> : <Hash />}
           title={c.topic ? `#${c.slug} — ${c.topic}` : `#${c.slug}`}
           dim={muted}
@@ -868,6 +926,7 @@ export function Workbench({
       <button
         key={m.id}
         onClick={() => void openOrCreateDM(m.id)}
+        onPointerEnter={conv ? () => prefetchConv(conv.id) : undefined}
         onContextMenu={m.kind === "agent" ? (e) => openAgentContextMenu(e, m) : undefined}
         aria-current={active ? "page" : undefined}
         data-active={active || undefined}
@@ -1356,16 +1415,12 @@ export function Workbench({
                 focusMessageID={mainView.focusMessageID}
                 activeDetail={detail}
                 onOpenDetail={setDetail}
-                onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
-                onOpenDM={(memberID) => void openOrCreateDM(memberID)}
+                onOpenConversation={handleOpenConversation}
+                onOpenDM={handleOpenDM}
                 onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
-                onArchived={(archived) => setMainView({ kind: "conversation", convID: archived.id, archivedConv: archived })}
-                onUnarchived={(restored) => setMainView({ kind: "conversation", convID: restored.id })}
-                onDeleted={() => {
-                  setDetail((prev) => (prev && "convID" in prev && prev.convID === activeConv.id ? null : prev));
-                  const general = boot.conversations.find((c) => c.kind === "public" && c.slug === "general" && !c.archived_at);
-                  setMainView(general ? { kind: "conversation", convID: general.id } : { kind: "inbox" });
-                }}
+                onArchived={handleArchived}
+                onUnarchived={handleUnarchived}
+                onDeleted={handleDeleted}
               />
             )}
             {mainView.kind === "inbox" && (
@@ -1428,9 +1483,9 @@ export function Workbench({
                 target={detail}
                 onClose={() => setDetail(null)}
                 onSelectTarget={setDetail}
-                onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
-                onOpenDM={(memberID) => void openOrCreateDM(memberID)}
-                onCopyAgent={canGovern ? (agent) => openNewAgentDialog(agent) : undefined}
+                onOpenConversation={handleOpenConversation}
+                onOpenDM={handleOpenDM}
+                onCopyAgent={canGovern ? openNewAgentDialog : undefined}
                 onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
               />
             </ErrorBoundary>
@@ -1575,7 +1630,7 @@ export function Workbench({
             setMainView({ kind: "conversation", convID: hit.conversation_id, focusMessageID: hit.message_id });
           }
         }}
-        items={[
+        items={dialog !== "jump" ? [] : [
           ...unreadConvIDs
             .map((id) => boot.conversations.find((c) => c.id === id))
             .filter((c): c is Conversation => Boolean(c))

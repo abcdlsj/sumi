@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLongMessagesPref } from "../preferences";
 
@@ -59,7 +59,7 @@ function observeHeight(el: HTMLElement, onMeasure: (h: number) => void) {
  * highlights show cleanly through the fold. Defaults to the user's General preference
  * (expanded by default) and remembers per-message toggles across remounts.
  */
-export function CollapsibleMessage({
+export const CollapsibleMessage = memo(function CollapsibleMessage({
   messageID,
   disabled = false,
   children,
@@ -84,13 +84,10 @@ export function CollapsibleMessage({
     setOverflows(height > COLLAPSE_HEIGHT_PX);
   }, []);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (disabled) return;
     const el = measureRef.current;
     if (!el) return;
-    if (el.scrollHeight > 0) {
-      setOverflows(el.scrollHeight > COLLAPSE_HEIGHT_PX);
-    }
     return observeHeight(el, onMeasure);
   }, [disabled, onMeasure]);
 
@@ -137,4 +134,4 @@ export function CollapsibleMessage({
       )}
     </div>
   );
-}
+});

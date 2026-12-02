@@ -33,6 +33,7 @@ const desktopWindowDragJS = `(function () {
     var node = event.target;
     var el = node && node.nodeType === 1 ? node : node && node.parentElement;
     if (!el || el.isContentEditable) return false;
+    if (!el.closest || !el.closest(".titlebar-drag")) return false;
     var style = window.getComputedStyle(el);
     return !!(style && style.getPropertyValue("--wails-draggable").trim() === "drag");
   }
