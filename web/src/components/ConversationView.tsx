@@ -1137,7 +1137,7 @@ export function ConversationView({
   const peer = conv.kind === "dm" ? boot.members.find((m) => m.id === conv.peer_member_id) : undefined;
   const title = conv.kind === "dm" ? conv.peer_display_name ?? "Direct message" : conv.slug ?? "";
   const replyTarget = useMemo(() => messages?.find((m) => m.id === replyingTo), [messages, replyingTo]);
-  const level = conv.notify_level ?? "mentions";
+  const level = conv.notify_level ?? "all";
   const readSeq = msgsQ.data?.read_seq ?? 0;
   // The unread boundary of this visit: later fetches advance the watermark, the divider stays put.
   const settled = msgsQ.isFetchedAfterMount || msgsQ.isError;

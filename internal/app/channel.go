@@ -45,7 +45,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Member, in Cre
 		Topic:       strings.TrimSpace(in.Topic),
 		NextSeq:     1,
 		CreatedAt:   now,
-		NotifyLevel: domain.NotifyMentions,
+		NotifyLevel: defaultNotifyLevel(actor.Kind),
 	}
 	var events []domain.SpaceEvent
 
@@ -336,7 +336,7 @@ func (s *Service) GetOrCreateDM(ctx context.Context, actor domain.Member, peerMe
 func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) ([]domain.Conversation, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), c.topic, c.next_seq, c.created_at,
-		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, 'mentions'), COALESCE(cs.following, 0),
+		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0),
 		        COALESCE(peer.id, ''), COALESCE(peer.display_name, ''), COALESCE(peer.kind, ''), COALESCE(pa.runtime_state, '')
@@ -353,7 +353,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		       OR (c.kind IN ('public', 'private', 'dm') AND cm.member_id IS NOT NULL)
 		   )
 		 ORDER BY CASE c.kind WHEN 'public' THEN 0 WHEN 'private' THEN 1 ELSE 2 END, lower(COALESCE(c.slug, peer.display_name, '')) ASC`,
-		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list conversations", err)

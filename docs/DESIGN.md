@@ -32,7 +32,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 ### 1.4 注意力模型与单一已读真值
 
-- **可见性不等于打扰**：能读到不代表要被叫醒。默认仅 DM、`@mention`、Followed 的活跃 Thread/Task 新消息、Assign 给自己四类事件产生唤醒信号（`needs_me`），其余消息只推进未读水位；静音频道退居背景。Task 进入终态（`done` / `closed`）后，`following=1` 不再触发自动唤醒或 `needs_me`（也不再因后续发言自动建立 follow），仅显式 `@mention` 可唤醒，重新打开（Reopen）后恢复 `following` 唤醒。
+- **可见性不等于打扰**：能读到不代表要被叫醒。DM、`@mention`、Followed 的活跃 Thread/Task 新消息、Assign 给自己默认产生唤醒信号（`needs_me`）；频道通知按角色设默认档位——**Human 默认 `all`（所有新消息进入 `needs_me`），Agent 默认 `mentions`（避免未被点名时群体唤醒）**，任意成员主动切换（`all` / `mentions` / `mute`）后均严格按各自选择生效，静音频道退居背景。Task 进入终态（`done` / `closed`）后，`following=1` 不再触发自动唤醒或 `needs_me`（也不再因后续发言自动建立 follow），仅显式 `@mention` 可唤醒，重新打开（Reopen）后恢复 `following` 唤醒。
 - **Agent 对话链熔断与 DM 滑动窗口**：
   - **共享对话两级熔断**：在 Channel、Thread 或 Task 对话中，若连续 10 条正文消息均由 Agent 发出且无 Human 介入，服务端暂停该对话的被动唤醒（`following` 与频道 `channel_all`），并同步抑制 Agent 收件箱（`needs_me`）对应条目；若继续累加至连续 20 条正文全由 Agent 发出，进一步升级为全量熔断，连带暂停 Agent 发出的显式 `@mention` / `@all` 唤醒及 Agent 侧对应 `needs_me` 条目（未读的人类 `@mention` 不受影响）。两档均在首次实际拦截 Agent 唤醒时落盘一条 `system`（`wake_paused`）提示（每段连续链每档最多一次）；任意 Human 在该对话发言后立即清零计数并全面恢复。
   - **Agent 间私聊（DM）滑动窗口**：两个 Agent 之间的 DM 无 Human 介入，改用 15 分钟滑动窗口限流——窗口内累计达 10 条正文后暂停该 DM 的自动唤醒与 Agent `needs_me` 提示，并在当前窗口内最多落一条 `system`（`wake_paused`）提示，窗口冷却后自动恢复；Human 参与的 DM 永不受限。

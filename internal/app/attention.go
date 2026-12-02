@@ -12,15 +12,22 @@ import (
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
+func defaultNotifyLevel(kind domain.MemberKind) domain.NotifyLevel {
+	if kind == domain.MemberKindHuman {
+		return domain.NotifyAll
+	}
+	return domain.NotifyMentions
+}
+
 func advanceReadSeqTx(ctx context.Context, tx *sql.Tx, convID, memberID string, seq int64) error {
 	now := store.FormatTime(time.Now().UTC())
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
-		 VALUES (?, ?, ?, 'mentions', 0, 0, ?)
+		 VALUES (?, ?, ?, COALESCE((SELECT CASE WHEN kind = 'human' THEN 'all' ELSE 'mentions' END FROM members WHERE id = ?), 'mentions'), 0, 0, ?)
 		 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 		   read_seq = CASE WHEN excluded.read_seq > conversation_states.read_seq THEN excluded.read_seq ELSE conversation_states.read_seq END,
 		   updated_at = excluded.updated_at`,
-		convID, memberID, seq, now,
+		convID, memberID, seq, memberID, now,
 	)
 	if err != nil {
 		return domain.WrapError(domain.CodeInternal, "advance read_seq", err)
@@ -36,11 +43,11 @@ func setFollowingTx(ctx context.Context, tx *sql.Tx, convID, memberID string, fo
 	}
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
-		 VALUES (?, ?, 0, 'mentions', ?, 0, ?)
+		 VALUES (?, ?, 0, COALESCE((SELECT CASE WHEN kind = 'human' THEN 'all' ELSE 'mentions' END FROM members WHERE id = ?), 'mentions'), ?, 0, ?)
 		 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 		   following = excluded.following,
 		   updated_at = excluded.updated_at`,
-		convID, memberID, f, now,
+		convID, memberID, memberID, f, now,
 	)
 	if err != nil {
 		return domain.WrapError(domain.CodeInternal, "set following", err)
@@ -99,12 +106,12 @@ func (s *Service) MarkDone(ctx context.Context, actor domain.Member, convID stri
 		now := store.FormatTime(time.Now().UTC())
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
-			 VALUES (?, ?, ?, 'mentions', 0, ?, ?)
+			 VALUES (?, ?, ?, ?, 0, ?, ?)
 			 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 			   read_seq = CASE WHEN excluded.read_seq > conversation_states.read_seq THEN excluded.read_seq ELSE conversation_states.read_seq END,
 			   done_seq = CASE WHEN excluded.done_seq > conversation_states.done_seq THEN excluded.done_seq ELSE conversation_states.done_seq END,
 			   updated_at = excluded.updated_at`,
-			c.ID, actor.ID, latestSeq, latestSeq, now,
+			c.ID, actor.ID, latestSeq, string(defaultNotifyLevel(actor.Kind)), latestSeq, now,
 		)
 		return err
 	})
@@ -164,7 +171,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.kind, COALESCE(c.slug, ''), COALESCE(pc.slug, ''), COALESCE(t.number, 0), COALESCE(t.id, ''), COALESCE(t.title, ''), COALESCE(t.status, ''),
 		        c.next_seq - 1 AS latest_seq,
-		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, 'mentions'), COALESCE(cs.following, 0),
+		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
 		        COALESCE(peer.display_name, ''),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0) AS unread_cnt,
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0) AS mention_cnt,
@@ -188,7 +195,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		       (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
 		   )`,
-		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list inbox", err)

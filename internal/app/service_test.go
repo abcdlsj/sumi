@@ -245,8 +245,8 @@ func TestPermissionsAndAttentionNoiseControl(t *testing.T) {
 		t.Fatalf("expected Lin to create Sora, err=%v", err)
 	}
 
-	// Verify channel noise control: by default channel notify_level = mentions.
-	// Plain message from Lin without mentioning owner does NOT enter owner's needs_me inbox.
+	// Verify channel notification defaults:
+	// Humans default to notify_level = all; Agents default to notify_level = mentions.
 	if _, err := svc.SendMessage(ctx, lin, SendMessageInput{
 		ConversationID: generalID,
 		BodyMarkdown:   "Routine background update",
@@ -254,11 +254,40 @@ func TestPermissionsAndAttentionNoiseControl(t *testing.T) {
 		t.Fatalf("send plain message: %v", err)
 	}
 	needsMe, err := svc.ListInbox(ctx, owner, "needs_me")
+	if err != nil || len(needsMe) != 1 || needsMe[0].Reason != "channel" {
+		t.Fatalf("expected 1 channel needs_me item for human default notify_level=all, got %+v err=%v", needsMe, err)
+	}
+	// Agent default remains mentions: plain message from owner does NOT enter lin's needs_me.
+	if err := svc.MarkDone(ctx, owner, generalID); err != nil {
+		t.Fatalf("mark done: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: generalID,
+		BodyMarkdown:   "Owner note without mention",
+	}); err != nil {
+		t.Fatalf("send owner message: %v", err)
+	}
+	agentNeedsMe, err := svc.ListInbox(ctx, lin, "needs_me")
+	if err != nil || len(agentNeedsMe) != 0 {
+		t.Fatalf("expected 0 needs_me items for agent default notify_level=mentions, got %+v err=%v", agentNeedsMe, err)
+	}
+
+	// Switching human to mentions suppresses unmentioned channel messages while preserving @mentions.
+	if err := svc.SetNotifyLevel(ctx, owner, generalID, domain.NotifyMentions); err != nil {
+		t.Fatalf("set notify mentions: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, lin, SendMessageInput{
+		ConversationID: generalID,
+		BodyMarkdown:   "Another routine update",
+	}); err != nil {
+		t.Fatalf("send second plain message: %v", err)
+	}
+	needsMe, err = svc.ListInbox(ctx, owner, "needs_me")
 	if err != nil {
 		t.Fatalf("list inbox needs_me: %v", err)
 	}
 	if len(needsMe) != 0 {
-		t.Fatalf("expected 0 needs_me items for unmentioned channel message, got %+v", needsMe)
+		t.Fatalf("expected 0 needs_me items after switching human to mentions, got %+v", needsMe)
 	}
 
 	// Mentioning @Lisi enters needs_me inbox; MarkDone clears it cleanly.

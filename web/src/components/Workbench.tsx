@@ -1824,7 +1824,7 @@ export function Workbench({
             ).map(([level, label, icon]) => (
               <MenuItem
                 key={level}
-                active={(ctxMenu.conv.notify_level ?? "mentions") === level}
+                active={(ctxMenu.conv.notify_level ?? "all") === level}
                 icon={icon}
                 onSelect={() => {
                   setChannelNotify(ctxMenu.conv, level);
