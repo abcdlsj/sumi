@@ -113,3 +113,72 @@ func TestChannelMembershipIsExplicitForAgents(t *testing.T) {
 		t.Fatalf("removed agent Kira should lose access to #design")
 	}
 }
+
+func TestCreateAgentGrantsDefaultChannelPermissions(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Lin",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Lin: %v", err)
+	}
+	kira, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Kira",
+		RoleText:     "Reviewer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Kira: %v", err)
+	}
+
+	// Newly created agents can create channels and manage channel members by default.
+	ch, err := svc.CreateChannel(ctx, lin, CreateChannelInput{
+		Slug: "sdk_design",
+		Kind: domain.ConversationPublic,
+	})
+	if err != nil {
+		t.Fatalf("new agent should have channel.create by default: %v", err)
+	}
+	if err := svc.InviteToChannel(ctx, lin, ch.ID, kira.ID); err != nil {
+		t.Fatalf("new agent should have channel.manage_members by default: %v", err)
+	}
+	if err := svc.RemoveFromChannel(ctx, lin, ch.ID, kira.ID); err != nil {
+		t.Fatalf("new agent should remove member with default channel.manage_members: %v", err)
+	}
+
+	// agent.create remains off by default.
+	if _, err := svc.CreateAgent(ctx, lin, CreateAgentInput{
+		DisplayName:  "Unauthorized",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	}); err == nil {
+		t.Fatalf("agent.create must not be granted by default")
+	}
+
+	// Revoking either default permission denies the action again.
+	if err := svc.SetMemberPermission(ctx, owner, lin.ID, domain.PermChannelCreate, false); err != nil {
+		t.Fatalf("revoke channel.create: %v", err)
+	}
+	if _, err := svc.CreateChannel(ctx, lin, CreateChannelInput{
+		Slug: "blocked",
+		Kind: domain.ConversationPublic,
+	}); err == nil {
+		t.Fatalf("revoked channel.create should deny channel creation")
+	}
+	if err := svc.SetMemberPermission(ctx, owner, lin.ID, domain.PermChannelManageMembers, false); err != nil {
+		t.Fatalf("revoke channel.manage_members: %v", err)
+	}
+	if err := svc.InviteToChannel(ctx, lin, ch.ID, kira.ID); err == nil {
+		t.Fatalf("revoked channel.manage_members should deny inviting members")
+	}
+}

@@ -15,6 +15,11 @@ import (
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
+var defaultAgentPermissions = []domain.Permission{
+	domain.PermChannelCreate,
+	domain.PermChannelManageMembers,
+}
+
 type CreateAgentInput struct {
 	DisplayName          string // Empty means auto-assign from the Agent name pool.
 	RoleText             string
@@ -89,6 +94,15 @@ func (s *Service) CreateAgent(ctx context.Context, actor domain.Member, in Creat
 			memberID, actor.SpaceID, in.ComputerID, in.RoleText, string(in.DriverKind), string(cfgJSON), string(rtState), store.FormatTime(now), store.FormatTime(now),
 		); err != nil {
 			return domain.WrapError(domain.CodeInternal, "insert agent", err)
+		}
+		for _, perm := range defaultAgentPermissions {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR IGNORE INTO member_permissions (member_id, space_id, action_code, granted_by_member_id, created_at)
+				 VALUES (?, ?, ?, ?, ?)`,
+				memberID, actor.SpaceID, string(perm), actor.ID, store.FormatTime(now),
+			); err != nil {
+				return domain.WrapError(domain.CodeInternal, "grant default agent permission", err)
+			}
 		}
 
 		// Auto-join #general if present and active so the agent is reachable in the default space channel.
@@ -168,6 +182,7 @@ func (s *Service) CreateAgent(ctx context.Context, actor domain.Member, in Creat
 			Kind:        domain.MemberKindAgent,
 			DisplayName: in.DisplayName,
 			AccessLevel: domain.AccessMember,
+			Permissions: append([]domain.Permission(nil), defaultAgentPermissions...),
 			CreatedAt:   now,
 			Agent: &domain.AgentInfo{
 				ComputerID:   in.ComputerID,
