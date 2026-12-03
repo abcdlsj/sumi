@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/abcdlsj/ryn v0.0.0 // indirect
+	github.com/abcdlsj/ryn v0.1.0 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
@@ -33,7 +33,4 @@ require (
 	modernc.org/sqlite v1.62.0 // indirect
 )
 
-replace (
-	github.com/abcdlsj/ryn => ../../ryn
-	github.com/abcdlsj/sumi => ../
-)
+replace github.com/abcdlsj/sumi => ../
