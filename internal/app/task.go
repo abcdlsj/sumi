@@ -317,6 +317,17 @@ func (s *Service) ListTasks(ctx context.Context, viewer domain.Member, statusFil
 		        COALESCE(t.assignee_member_id, ''), COALESCE(am.display_name, ''), COALESCE(am.kind, ''),
 		        t.revision,
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = t.conversation_id AND m.deleted_at IS NULL), 0),
+		        CASE WHEN t.conversation_id IS NOT NULL AND t.conversation_id <> '' THEN
+		            COALESCE((
+		                SELECT COUNT(*)
+		                FROM messages m
+		                LEFT JOIN conversation_states cs ON cs.conversation_id = t.conversation_id AND cs.member_id = ?
+		                WHERE m.conversation_id = t.conversation_id
+		                  AND m.seq > MAX(COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0))
+		                  AND m.author_member_id <> ?
+		                  AND m.deleted_at IS NULL
+		            ), 0)
+		        ELSE 0 END,
 		        t.created_at, t.updated_at
 		 FROM tasks t
 		 JOIN conversations c ON c.id = t.channel_id
@@ -326,7 +337,7 @@ func (s *Service) ListTasks(ctx context.Context, viewer domain.Member, statusFil
 		   AND c.archived_at IS NULL
 		   AND ((c.kind = 'public' AND ? = 'human') OR cm.member_id IS NOT NULL)
 		 ORDER BY CASE t.status WHEN 'in_review' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'todo' THEN 2 WHEN 'done' THEN 3 ELSE 4 END, t.updated_at DESC`,
-		viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list tasks", err)
@@ -340,7 +351,7 @@ func (s *Service) ListTasks(ctx context.Context, viewer domain.Member, statusFil
 		if err := rows.Scan(
 			&t.ID, &t.SpaceID, &t.Number, &t.ChannelID, &t.ChannelSlug, &t.SourceMessageID,
 			&t.ConversationID, &t.Title, &t.Description, &status, &t.CreatorMemberID,
-			&t.AssigneeMemberID, &t.AssigneeName, &aKind, &t.Revision, &t.MessageCount,
+			&t.AssigneeMemberID, &t.AssigneeName, &aKind, &t.Revision, &t.MessageCount, &t.UnreadCount,
 			&createdAt, &updatedAt,
 		); err != nil {
 			return nil, err
@@ -363,6 +374,59 @@ func (s *Service) ListTasks(ctx context.Context, viewer domain.Member, statusFil
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// MarkAllTasksRead advances read_seq to latest_seq on every accessible task conversation
+// in the actor's space (including done/closed tasks) that currently has unread messages.
+func (s *Service) MarkAllTasksRead(ctx context.Context, actor domain.Member) (int64, error) {
+	var marked int64
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx,
+			`SELECT c.id, c.next_seq - 1
+			 FROM conversations c
+			 JOIN conversations pc ON pc.id = c.parent_conversation_id
+			 LEFT JOIN conversation_members cm ON cm.conversation_id = pc.id AND cm.member_id = ?
+			 LEFT JOIN conversation_states cs ON cs.conversation_id = c.id AND cs.member_id = ?
+			 WHERE c.space_id = ?
+			   AND c.kind = 'task'
+			   AND c.archived_at IS NULL
+			   AND pc.archived_at IS NULL
+			   AND c.next_seq > 1
+			   AND ((pc.kind = 'public' AND ? = 'human') OR cm.member_id IS NOT NULL)
+			   AND (c.next_seq - 1) > COALESCE(cs.read_seq, 0)`,
+			actor.ID, actor.ID, actor.SpaceID, string(actor.Kind),
+		)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "query unread tasks", err)
+		}
+		type target struct {
+			convID    string
+			latestSeq int64
+		}
+		var targets []target
+		for rows.Next() {
+			var t target
+			if err := rows.Scan(&t.convID, &t.latestSeq); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			targets = append(targets, t)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
+
+		for _, t := range targets {
+			if err := advanceReadSeqTx(ctx, tx, t.convID, actor.ID, t.latestSeq); err != nil {
+				return err
+			}
+			marked++
+		}
+		return nil
+	})
+	return marked, err
 }
 
 type TaskWriteResult struct {

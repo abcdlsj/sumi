@@ -830,6 +830,8 @@ function TaskDetail({
       prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== taskConvID) } : prev,
     );
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["me"] });
   }, [taskConvID, taskInInbox, msgsQ.isSuccess, qc, spaceSlug]);
   const lastTaskMsg = taskMsgs && taskMsgs.length > 0 ? taskMsgs[taskMsgs.length - 1] : undefined;
   const stream = useStickToBottom({
@@ -1221,6 +1223,7 @@ function ThreadDetail({
       prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== threadConvID) } : prev,
     );
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["me"] });
   }, [threadConvID, threadInInbox, msgsQ.isSuccess, qc, spaceSlug]);
   const agentReadMap = useMemo(
     () => buildAgentReadMap(threadMsgs, msgsQ.data?.agent_reads, boot.members),

@@ -123,6 +123,8 @@ export function InboxView({
         });
       void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
       void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["me"] });
     });
   }
 
@@ -152,6 +154,8 @@ export function InboxView({
     }
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["me"] });
   }
 
   return (
@@ -160,7 +164,7 @@ export function InboxView({
         title="Inbox"
         icon={<Inbox />}
         actions={
-          filter !== "all" && items.length > 1 ? (
+          filter !== "all" && items.length > 0 ? (
             <Button
               size="sm"
               variant="secondary"
@@ -261,11 +265,17 @@ export function InboxView({
 const STATUS_ORDER: TaskStatus[] = ["in_progress", "in_review", "todo", "done", "closed"];
 
 function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
+  const unread = t.unread_count ?? 0;
   return (
     <button onClick={onOpen} className="w-full min-h-11 px-6 py-2 hover:bg-subtle/60 flex items-center gap-3 text-left transition-colors">
       <TaskStatusIcon status={t.status} />
       <span className="font-mono tabular text-caption text-fg-3 w-10 shrink-0">#{t.number}</span>
-      <span className="text-callout font-medium text-fg truncate flex-1 min-w-0">{t.title}</span>
+      <span className={`text-callout truncate flex-1 min-w-0 ${unread > 0 ? "font-semibold text-fg" : "font-medium text-fg"}`}>{t.title}</span>
+      {unread > 0 && (
+        <Badge tone="accent" aria-label={`${unread} unread messages`}>
+          {unread} new
+        </Badge>
+      )}
       {t.message_count > 0 && (
         <span className="inline-flex items-center gap-1 text-caption text-fg-3 shrink-0">
           <MessageSquare className="size-3.5" />
@@ -403,6 +413,8 @@ export function TasksView({
   onOpenDetail: (t: DetailTarget) => void;
 }) {
   const qc = useQueryClient();
+  const toast = useToast();
+  const markAllReadAct = useAction();
   const spellCheck = useSpellCheckAttr();
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
@@ -428,6 +440,26 @@ export function TasksView({
   const groups = STATUS_ORDER.map((s) => ({ status: s, tasks: tasks.filter((t) => t.status === s) })).filter((g) => g.tasks.length > 0);
   const activeChannels = boot.conversations.filter((c) => (c.kind === "public" || c.kind === "private") && !c.archived_at);
   const hasChannel = activeChannels.length > 0;
+  const hasUnreadTasks = boot.inbox.some((it) => it.kind === "task") || allTasks.some((t) => (t.unread_count ?? 0) > 0);
+
+  async function markAllTasksRead() {
+    let marked = 0;
+    const ok = await markAllReadAct.run(async () => {
+      const res = await api.markAllTasksRead(spaceSlug);
+      marked = res.marked;
+    });
+    if (ok) {
+      qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) =>
+        prev ? { ...prev, inbox: prev.inbox.filter((it) => it.kind !== "task") } : prev,
+      );
+      toast(marked > 0 ? `Marked ${marked} ${marked === 1 ? "task" : "tasks"} as read` : "All tasks are already read", "success");
+      void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    }
+  }
+
   const channelFilterOptions: SelectOption<string>[] = [
     { value: "", label: "All channels" },
     ...activeChannels.map((c) => ({
@@ -443,10 +475,25 @@ export function TasksView({
         title="Tasks"
         icon={<CheckCircle2 />}
         actions={
-          hasChannel ? (
-            <Button size="sm" icon={<Plus />} onClick={() => setCreating(true)}>
-              New task
-            </Button>
+          hasUnreadTasks || hasChannel ? (
+            <div className="flex items-center gap-2">
+              {hasUnreadTasks && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<CheckCheck />}
+                  loading={markAllReadAct.busy}
+                  onClick={() => void markAllTasksRead()}
+                >
+                  Mark all read
+                </Button>
+              )}
+              {hasChannel && (
+                <Button size="sm" icon={<Plus />} onClick={() => setCreating(true)}>
+                  New task
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       >

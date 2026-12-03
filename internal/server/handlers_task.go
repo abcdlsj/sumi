@@ -18,6 +18,15 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request, actor d
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
 }
 
+func (s *Server) handleMarkAllTasksRead(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	marked, err := s.svc.MarkAllTasksRead(r.Context(), actor)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"marked": marked})
+}
+
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
 		ChannelID        string            `json:"channel_id"`

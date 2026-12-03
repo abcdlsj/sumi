@@ -354,4 +354,63 @@ describe("InboxView and TasksView polish", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(screen.getByText("Fix retry loop")).toBeTruthy();
   });
+
+  it("shows unread task badge and clears all task unreads via Mark all read", async () => {
+    const unreadTaskBoot: BootstrapData = {
+      ...sampleBoot,
+      tasks: [
+        {
+          id: "t-2",
+          space_id: "sp-1",
+          number: 2,
+          channel_id: "conv-eng",
+          channel_slug: "engineering",
+          conversation_id: "conv-task-2",
+          title: "Review M4 PR",
+          description: "",
+          status: "in_review",
+          creator_member_id: "m-lisi",
+          revision: 2,
+          message_count: 3,
+          unread_count: 2,
+          created_at: "2026-11-19T10:00:00Z",
+          updated_at: "2026-11-19T10:05:00Z",
+        },
+      ],
+      inbox: [
+        {
+          conversation_id: "conv-task-2",
+          kind: "task",
+          title: "#2 Review M4 PR",
+          task_id: "t-2",
+          task_number: 2,
+          unread_count: 2,
+          mention_count: 0,
+          needs_attention: false,
+          reason: "unread",
+          latest_seq: 3,
+          latest_author_name: "Kitt",
+          latest_preview: "Ready for review",
+          latest_at: "2026-11-19T10:05:00Z",
+          following: false,
+          notify_level: "mentions",
+        },
+      ],
+    };
+    vi.spyOn(api, "listTasks").mockResolvedValue({ tasks: unreadTaskBoot.tasks });
+    const markAllSpy = vi.spyOn(api, "markAllTasksRead").mockResolvedValue({ marked: 1 });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invSpy = vi.spyOn(qc, "invalidateQueries");
+    render(
+      <QueryClientProvider client={qc}>
+        <TasksView spaceSlug="studio" boot={unreadTaskBoot} filter="active" onFilter={vi.fn()} onOpenDetail={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("2 new")).toBeTruthy();
+    const markAllBtn = screen.getByRole("button", { name: "Mark all read" });
+    fireEvent.click(markAllBtn);
+    await waitFor(() => expect(markAllSpy).toHaveBeenCalledWith("studio"));
+    expect(invSpy).toHaveBeenCalledWith({ queryKey: ["me"] });
+  });
 });

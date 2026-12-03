@@ -346,6 +346,7 @@ type Task struct {
 	AssigneeKind     MemberKind `json:"assignee_kind,omitempty"`
 	Revision         int64      `json:"revision"`
 	MessageCount     int64      `json:"message_count"`
+	UnreadCount      int64      `json:"unread_count,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }

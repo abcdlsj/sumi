@@ -171,6 +171,7 @@ export interface Task {
   assignee_kind?: MemberKind;
   revision: number;
   message_count: number;
+  unread_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -483,6 +484,8 @@ export const api = {
     }),
   markDone: (spaceSlug: string, convID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/done`, { method: "POST" }),
+  markAllTasksRead: (spaceSlug: string) =>
+    request<{ marked: number }>(`/api/v1/spaces/${spaceSlug}/tasks/mark_read`, { method: "POST" }),
   setNotifyLevel: (spaceSlug: string, convID: string, level: NotifyLevel) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/notify`, {
       method: "PUT",

@@ -791,6 +791,7 @@ export function Workbench({
   const myComputers = ownComputers(boot);
   const needsSetup = canGovern && (myComputers.length === 0 || agents.length === 0);
   const needsMe = boot.inbox.filter((i) => i.needs_attention).length;
+  const unreadTaskCount = boot.inbox.filter((i) => i.kind === "task").length;
   const desktop = isDesktopShell();
   const themeMeta: Record<ThemePref, { label: string; nextLabel: string }> = {
     system: { label: "System", nextLabel: "Light" },
@@ -1431,11 +1432,17 @@ export function Workbench({
                     onClick={() => setMainView({ kind: "tasks" })}
                     title="Tasks"
                     aria-label="Tasks"
-                    className={`size-9 rounded-control flex items-center justify-center transition-colors ${
+                    className={`relative size-9 rounded-control flex items-center justify-center transition-colors ${
                       mainView.kind === "tasks" ? "bg-nav-active text-nav-fg-strong" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
                     }`}
                   >
                     <CheckCircle2 className="size-[18px]" />
+                    {unreadTaskCount > 0 && (
+                      <span
+                        aria-label={`${unreadTaskCount} unread tasks`}
+                        className="absolute top-1.5 right-1.5 size-2 rounded-full bg-nav-fg-2 ring-2 ring-[var(--nav-rail)]"
+                      />
+                    )}
                   </button>
                 </>
               )}
@@ -1499,7 +1506,19 @@ export function Workbench({
               active={mainView.kind === "tasks"}
               onClick={() => setMainView({ kind: "tasks" })}
               icon={<CheckCircle2 />}
-              trailing={boot.tasks.length > 0 ? <Count n={boot.tasks.length} tone="muted" /> : null}
+              trailing={
+                unreadTaskCount > 0 || boot.tasks.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {unreadTaskCount > 0 && (
+                      <span
+                        aria-label={`${unreadTaskCount} unread tasks`}
+                        className="size-1.5 rounded-full bg-accent shrink-0"
+                      />
+                    )}
+                    {boot.tasks.length > 0 && <Count n={boot.tasks.length} tone="muted" />}
+                  </span>
+                ) : null
+              }
             >
               Tasks
             </NavItem>

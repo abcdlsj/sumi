@@ -186,6 +186,7 @@ func (s *Server) registerRoutes() {
 
 		r.Get("/tasks", s.asHuman(s.handleListTasks))
 		r.Post("/tasks", s.asHuman(s.handleCreateTask))
+		r.Post("/tasks/mark_read", s.asHuman(s.handleMarkAllTasksRead))
 		r.Get("/tasks/{taskID}", s.asHuman(s.handleGetTask))
 		r.Post("/tasks/{taskID}/conversation", s.asHuman(s.handleEnsureTaskConv))
 		r.Post("/tasks/{taskID}/claim", s.asHuman(s.handleClaimTask))
@@ -219,6 +220,7 @@ func (s *Server) registerRoutes() {
 		r.Post("/channels", s.asAgent(s.handleCreateChannel))
 		r.Get("/tasks", s.asAgent(s.handleListTasks))
 		r.Post("/tasks", s.asAgent(s.handleCreateTask))
+		r.Post("/tasks/mark_read", s.asAgent(s.handleMarkAllTasksRead))
 		r.Get("/tasks/{taskID}", s.asAgent(s.handleGetTask))
 		r.Post("/tasks/{taskID}/conversation", s.asAgent(s.handleEnsureTaskConv))
 		r.Post("/tasks/{taskID}/claim", s.asAgent(s.handleClaimTask))

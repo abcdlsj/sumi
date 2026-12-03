@@ -389,3 +389,89 @@ func TestTaskSelfAssignAtomicInProgressAndMeAlias(t *testing.T) {
 		t.Fatalf("expected assignee=%s, got %s", agentA.ID, res.Task.AssigneeMemberID)
 	}
 }
+
+func TestTaskUnreadCountAndMarkAllTasksRead(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, owner, comp := setupTestService(t)
+	agentA, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Nova",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	eng, err := svc.CreateChannel(ctx, owner, CreateChannelInput{
+		Slug:      "eng",
+		Kind:      domain.ConversationPublic,
+		MemberIDs: []string{agentA.ID},
+	})
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	// Create two tasks (one active, one done) and have agentA post updates in both.
+	tActive, err := svc.CreateTask(ctx, agentA, CreateTaskInput{ChannelID: eng.ID, Title: "Active task", AssigneeMemberID: "@me"})
+	if err != nil {
+		t.Fatalf("create active task: %v", err)
+	}
+	tActive, err = svc.EnsureTaskConversation(ctx, agentA, tActive.ID)
+	if err != nil {
+		t.Fatalf("ensure active conv: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, agentA, SendMessageInput{ConversationID: tActive.ConversationID, BodyMarkdown: "Progress update 1"}); err != nil {
+		t.Fatalf("send active msg: %v", err)
+	}
+
+	tDone, err := svc.CreateTask(ctx, agentA, CreateTaskInput{ChannelID: eng.ID, Title: "Done task", AssigneeMemberID: "@me"})
+	if err != nil {
+		t.Fatalf("create done task: %v", err)
+	}
+	tDone, err = svc.UpdateTaskStatus(ctx, agentA, tDone.ID, domain.TaskDone)
+	if err != nil {
+		t.Fatalf("mark done: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, agentA, SendMessageInput{ConversationID: tDone.ConversationID, BodyMarkdown: "Completed summary"}); err != nil {
+		t.Fatalf("send done msg: %v", err)
+	}
+
+	// Owner sees unread counts on both active and done tasks, and space has_unread=true.
+	allTasks, err := svc.ListTasks(ctx, owner, "all", "")
+	if err != nil || len(allTasks) != 2 {
+		t.Fatalf("list all tasks: len=%d err=%v", len(allTasks), err)
+	}
+	for _, tk := range allTasks {
+		if tk.UnreadCount == 0 {
+			t.Fatalf("expected unread_count > 0 on task %q, got 0", tk.Title)
+		}
+	}
+	var ownerUserID string
+	if err := svc.store.ReadDB().QueryRowContext(ctx, `SELECT user_id FROM members WHERE id = ?`, owner.ID).Scan(&ownerUserID); err != nil {
+		t.Fatalf("query owner user_id: %v", err)
+	}
+	spaces, err := svc.ListUserSpaces(ctx, ownerUserID)
+	if err != nil || len(spaces) != 1 || !spaces[0].HasUnread {
+		t.Fatalf("expected space has_unread=true before mark all read: spaces=%+v err=%v", spaces, err)
+	}
+
+	// MarkAllTasksRead clears both active and done tasks and clears space has_unread.
+	marked, err := svc.MarkAllTasksRead(ctx, owner)
+	if err != nil || marked != 2 {
+		t.Fatalf("expected marked=2, got %d err=%v", marked, err)
+	}
+	allTasks, err = svc.ListTasks(ctx, owner, "all", "")
+	if err != nil {
+		t.Fatalf("re-list all tasks: %v", err)
+	}
+	for _, tk := range allTasks {
+		if tk.UnreadCount != 0 {
+			t.Fatalf("expected unread_count=0 after mark all read on %q, got %d", tk.Title, tk.UnreadCount)
+		}
+	}
+	spaces, err = svc.ListUserSpaces(ctx, ownerUserID)
+	if err != nil || len(spaces) != 1 || spaces[0].HasUnread {
+		t.Fatalf("expected space has_unread=false after mark all read: spaces=%+v err=%v", spaces, err)
+	}
+}
