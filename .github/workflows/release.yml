@@ -241,16 +241,23 @@ jobs:
 
           if [ -s changelog-section.md ]; then
             echo "Using CHANGELOG.md section for ${TAG}"
-            cat changelog-section.md > release-notes.md
+            cp changelog-section.md release-notes.md
           else
             echo "No CHANGELOG.md section for ${TAG}; falling back to GitHub generated notes"
-            gh api "repos/$GH_REPO/releases/generate-notes" \
-              -f tag_name="$TAG" \
-              --jq '.body' > release-notes.md || true
+            # `gh api ... > file || true` is NOT safe here: on a 4xx it still writes the JSON
+            # error body to stdout, so the file looks non-empty and the error text would be
+            # published as release notes. Stage to a temp file and only accept it on exit 0.
+            if gh api "repos/${GH_REPO}/releases/generate-notes" \
+                 -f tag_name="$TAG" \
+                 --jq '.body' > release-notes.tmp 2>/dev/null && [ -s release-notes.tmp ]; then
+              mv release-notes.tmp release-notes.md
+            else
+              rm -f release-notes.tmp
+              : > release-notes.md
+            fi
           fi
 
-          # Both sources can fail (no CHANGELOG section *and* a gh api hiccup leaves an
-          # empty file); never publish a blank body.
+          # Last resort: a blank body must never ship.
           if [ ! -s release-notes.md ]; then
             echo "Release notes unavailable; using a minimal fallback" >&2
             {
