@@ -440,6 +440,7 @@ func Run(args []string, stdout io.Writer) int {
 	root.AddCommand(readCmd)
 
 	var sendBody string
+	var sendBodyFile string
 	var sendReplyTo string
 	var sendAttach []string
 	var sendDraft, sendDiscard bool
@@ -451,12 +452,28 @@ func Run(args []string, stdout io.Writer) int {
 			if sendDraft && sendDiscard {
 				return fail(localError(codeInvalidArgument, errors.New("--draft and --discard-draft are exclusive")), nil)
 			}
+			bodyChanged := cmd.Flags().Changed("body")
+			bodyFileChanged := cmd.Flags().Changed("body-file")
 			if sendDraft || sendDiscard {
-				if cmd.Flags().Changed("body") || len(sendAttach) > 0 || sendReplyTo != "" {
-					return fail(localError(codeInvalidArgument, errors.New("--draft/--discard-draft cannot be combined with --body, --attach or --reply-to")), nil)
+				if bodyChanged || bodyFileChanged || len(sendAttach) > 0 || sendReplyTo != "" {
+					return fail(localError(codeInvalidArgument, errors.New("--draft/--discard-draft cannot be combined with --body, --body-file, --attach or --reply-to")), nil)
 				}
-			} else if strings.TrimSpace(sendBody) == "" {
-				return fail(localError(codeInvalidArgument, errors.New("--body is required (or --draft to resend a held message)")), nil)
+			} else {
+				if bodyChanged && bodyFileChanged {
+					return fail(localError(codeInvalidArgument, errors.New("--body and --body-file are exclusive")), nil)
+				}
+				if bodyFileChanged {
+					loaded, err := readSendBody(sendBodyFile, cmd.InOrStdin())
+					if err != nil {
+						return fail(localError(codeInvalidArgument, err), nil)
+					}
+					sendBody = loaded
+				} else if bodyChanged {
+					sendBody = normalizeSendBody(sendBody)
+				}
+				if strings.TrimSpace(sendBody) == "" {
+					return fail(localError(codeInvalidArgument, errors.New("--body or --body-file is required (or --draft to resend a held message)")), nil)
+				}
 			}
 			convID, err := resolveConv(a[0])
 			if err != nil {
@@ -531,6 +548,7 @@ func Run(args []string, stdout io.Writer) int {
 		},
 	}
 	sendCmd.Flags().StringVar(&sendBody, "body", "", "message markdown")
+	sendCmd.Flags().StringVar(&sendBodyFile, "body-file", "", "read message markdown from file path (or - for stdin)")
 	sendCmd.Flags().StringVar(&sendReplyTo, "reply-to", "", "root message id for thread reply")
 	sendCmd.Flags().StringArrayVar(&sendAttach, "attach", nil, "local file to upload and attach (repeatable)")
 	sendCmd.Flags().BoolVar(&sendDraft, "draft", false, "resend the draft saved when the last send was held")
