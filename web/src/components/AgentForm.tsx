@@ -993,7 +993,7 @@ export function AgentForm({
                 }`}
               >
                 <Sparkles className="size-3" />
-                <span>Name seed</span>
+                <span>Seed</span>
               </button>
             }
             value={name}

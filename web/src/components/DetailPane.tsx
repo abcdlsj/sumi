@@ -1795,10 +1795,11 @@ function AgentDetail({
                   size="sm"
                   variant="secondary"
                   icon={<Sparkles />}
+                  title="Generate avatar from agent name"
                   disabled={savingAvatar || activeAvatarDraft === member.display_name}
                   onClick={useNameAvatarDraft}
                 >
-                  Name seed
+                  Seed
                 </Button>
                 <Button size="sm" variant="ghost" disabled={savingAvatar} onClick={() => setAvatarDraft(null)}>
                   Cancel
