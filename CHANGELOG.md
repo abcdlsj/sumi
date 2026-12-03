@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.6.1] - 2026-12-03
+
+This release standardizes macOS desktop code-signing identity resolution so local builds and in-app auto-updates preserve macOS TCC permissions consistently.
+
+### Changed
+- **macOS local code signing**: Local desktop builds now resolve signing identities in order (`APPLE_SIGNING_IDENTITY` → local `"abcdlsj Local Dev"` certificate in `login.keychain-db` on non-CI hosts → ad-hoc `-`), aligning local builds with the in-app updater's TCC permission preservation.
+
 ## [6.6.0] - 2026-12-03
 
 This release migrates CLI agent drivers to the standalone `ryn` SDK (`v0.1.0`), adds in-conversation search (`Cmd+F`), local file preview modal, task unread badges with Mark all read, customizable agent pixel avatars with 256 preset colorways, Codex model/effort overrides, and lower-friction `sumi` CLI task and message workflows.
