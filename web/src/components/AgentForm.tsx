@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Terminal, X } from "lucide-react";
+import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Sparkles, Terminal, X } from "lucide-react";
 import {
   suggestCopyName,
   templateDriverSummary,
@@ -49,6 +49,19 @@ const CODEX_EFFORT_OPTIONS: { value: "" | CodexEffort; label: string; descriptio
   { value: "high", label: "High", description: "Deep reasoning for complex engineering tasks" },
   { value: "xhigh", label: "Extra High", description: "Maximum reasoning effort where supported" },
 ];
+
+export const DEFAULT_AGENT_NAMES = [
+  "Ink", "Koi", "Mochi", "Pip", "Milo", "Sora",
+  "Nori", "Taro", "Yuzu", "Kumo", "Moss", "Fern",
+  "Pebble", "Ember", "Spark", "Nova", "Echo", "Loom",
+  "Boba", "Peko", "Bento", "Rune", "Wisp", "Sage",
+  "Pixel", "Quill", "Orbit", "Flint", "Clover", "Atlas",
+] as const;
+
+function suggestDefaultAgentName(existingNames: string[]): string {
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  return DEFAULT_AGENT_NAMES.find((n) => !taken.has(n.toLowerCase())) ?? DEFAULT_AGENT_NAMES[0];
+}
 
 export const ROLE_PRESETS = [
   { label: "Engineer", text: "Senior software engineer. Reads the codebase, proposes small, reviewed changes, and reports results concisely." },
@@ -707,12 +720,14 @@ export function AgentForm({
 
   const proposalParams = initialProposal?.params;
   const [name, setName] = useState(() => {
-    if (proposalParams?.display_name) return nameInput(proposalParams.display_name) || "Lin";
+    if (proposalParams?.display_name) return nameInput(proposalParams.display_name) || suggestDefaultAgentName(existingNames);
     if (initialAgent) return suggestCopyName(initialAgent.display_name, existingNames);
-    return "Lin";
+    return suggestDefaultAgentName(existingNames);
   });
   const [nameTouched, setNameTouched] = useState(() => Boolean(proposalParams?.display_name));
-  const [avatarSeed, setAvatarSeed] = useState<string>(() => pickRandomAvatarPreset());
+  const [avatarMode, setAvatarMode] = useState<"preset" | "name">("preset");
+  const [presetSeed, setPresetSeed] = useState<string>(() => pickRandomAvatarPreset());
+  const avatarSeed = avatarMode === "name" ? name.trim() || "Ink" : presetSeed;
   const [role, setRole] = useState(() =>
     proposalParams?.role_text !== undefined
       ? proposalParams.role_text
@@ -952,7 +967,10 @@ export function AgentForm({
               type="button"
               title="Shuffle avatar"
               aria-label="Shuffle avatar"
-              onClick={() => setAvatarSeed((cur) => pickRandomAvatarPreset(cur))}
+              onClick={() => {
+                setAvatarMode("preset");
+                setPresetSeed((cur) => pickRandomAvatarPreset(cur));
+              }}
               className="absolute -right-1.5 -bottom-1.5 size-6 rounded-chip bg-card border-[1.5px] border-[var(--avatar-edge)] text-fg-2 hover:text-fg hover:bg-subtle flex items-center justify-center shadow-xs transition-[transform,background-color,color] active:scale-90 cursor-pointer"
             >
               <Dices className="size-3.5" />
@@ -962,6 +980,22 @@ export function AgentForm({
         <div className="flex-1 min-w-0">
           <Field
             label="Name"
+            labelAction={
+              <button
+                type="button"
+                aria-pressed={avatarMode === "name"}
+                title="Generate avatar from agent name"
+                onClick={() => setAvatarMode((m) => (m === "name" ? "preset" : "name"))}
+                className={`inline-flex items-center gap-1 h-5 px-2 rounded-chip border text-caption font-medium transition-colors cursor-pointer ${
+                  avatarMode === "name"
+                    ? "border-accent bg-accent-soft text-accent-text"
+                    : "border-line bg-subtle/60 text-fg-3 hover:text-fg hover:border-line-strong"
+                }`}
+              >
+                <Sparkles className="size-3" />
+                <span>Name seed</span>
+              </button>
+            }
             value={name}
             onChange={(e) => {
               setNameTouched(true);

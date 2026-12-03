@@ -666,7 +666,7 @@ describe("AgentDetail activity", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it("shuffles an existing agent's avatar via the dice button and persists avatar_seed", async () => {
+  it("shuffles an existing agent's avatar as a draft and persists avatar_seed only after clicking Save avatar", async () => {
     const updateProfile = vi.spyOn(api, "updateAgentProfile").mockResolvedValue({ agent: lin });
     const qc = new QueryClient();
     render(
@@ -676,11 +676,35 @@ describe("AgentDetail activity", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Shuffle avatar" }));
+    expect(updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save avatar" }));
     await waitFor(() =>
       expect(updateProfile).toHaveBeenCalledWith("s", lin.id, {
         avatar_seed: expect.stringMatching(/^preset:/),
       }),
     );
+  });
+
+  it("requires confirmation for Restart and Reset session", async () => {
+    const ctrl = vi.spyOn(api, "controlAgent").mockResolvedValue({ ok: true });
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={roster} target={{ kind: "agent", memberID: lin.id }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    expect(ctrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restart" }));
+    await waitFor(() => expect(ctrl).toHaveBeenCalledWith("s", lin.id, "restart"));
+
+    ctrl.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Reset session" }));
+    expect(ctrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm reset" }));
+    await waitFor(() => expect(ctrl).toHaveBeenCalledWith("s", lin.id, "reset_session"));
   });
 });
 

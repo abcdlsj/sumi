@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Dices, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Dices, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
@@ -1504,9 +1504,9 @@ function AgentDetail({
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
-  const [optimisticAvatar, setOptimisticAvatar] = useState<{ memberID: string; seed: string } | null>(null);
-  const [shufflingAvatar, setShufflingAvatar] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<"reset_memory" | "retire" | null>(null);
+  const [avatarDraft, setAvatarDraft] = useState<{ memberID: string; seed: string } | null>(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"restart" | "reset_session" | "reset_memory" | "retire" | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
   const [tab, setTab] = useState<"overview" | "workspace" | "memory">(initialFilePath ? "workspace" : (initialTab ?? "overview"));
@@ -1529,9 +1529,15 @@ function AgentDetail({
     setPending(action);
     const ok = await act.run(() => api.controlAgent(spaceSlug, member!.id, action));
     setPending(null);
-    if (ok && action === "reset_memory") {
+    if (ok) {
       setConfirmAction(null);
-      toast(`Cleared memory and reset session for ${member!.display_name}`, "success");
+      if (action === "restart") {
+        toast(`Restarted ${member!.display_name}`, "success");
+      } else if (action === "reset_session") {
+        toast(`Reset session for ${member!.display_name}`, "success");
+      } else if (action === "reset_memory") {
+        toast(`Cleared memory and reset session for ${member!.display_name}`, "success");
+      }
     }
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
   }
@@ -1558,25 +1564,37 @@ function AgentDetail({
     toast(`Saved template “${saved.name}”`, "success");
   }
 
-  async function shuffleAvatar() {
-    if (shufflingAvatar) return;
-    const current = (optimisticAvatar?.memberID === member!.id ? optimisticAvatar.seed : undefined) ?? ag.avatar_seed;
+  function shuffleAvatarDraft() {
+    if (savingAvatar) return;
+    const current = (avatarDraft?.memberID === member!.id ? avatarDraft.seed : undefined) ?? ag.avatar_seed;
     const next = pickRandomAvatarPreset(current);
-    setOptimisticAvatar({ memberID: member!.id, seed: next });
-    setShufflingAvatar(true);
+    setAvatarDraft({ memberID: member!.id, seed: next });
+  }
+
+  function useNameAvatarDraft() {
+    if (savingAvatar) return;
+    setAvatarDraft({ memberID: member!.id, seed: member!.display_name });
+  }
+
+  async function saveAvatarDraft() {
+    if (savingAvatar || !avatarDraft || avatarDraft.memberID !== member!.id) return;
+    setSavingAvatar(true);
     try {
-      await api.updateAgentProfile(spaceSlug, member!.id, { avatar_seed: next });
+      await api.updateAgentProfile(spaceSlug, member!.id, { avatar_seed: avatarDraft.seed });
       await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      setAvatarDraft(null);
+      toast(`Updated avatar for ${member!.display_name}`, "success");
     } catch (err) {
-      setOptimisticAvatar(null);
       toast(err instanceof Error ? err.message : "Failed to update avatar", "error");
     } finally {
-      setShufflingAvatar(false);
+      setSavingAvatar(false);
     }
   }
 
   const stateTone = st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral";
-  const displayedAvatarSeed = (optimisticAvatar?.memberID === member.id ? optimisticAvatar.seed : undefined) ?? ag.avatar_seed;
+  const activeAvatarDraft = avatarDraft?.memberID === member.id ? avatarDraft.seed : null;
+  const displayedAvatarSeed = activeAvatarDraft ?? ag.avatar_seed;
+  const avatarDirty = activeAvatarDraft !== null && activeAvatarDraft !== (ag.avatar_seed ?? "");
 
   return (
     <>
@@ -1741,8 +1759,8 @@ function AgentDetail({
                 type="button"
                 title="Shuffle avatar"
                 aria-label="Shuffle avatar"
-                disabled={shufflingAvatar}
-                onClick={() => void shuffleAvatar()}
+                disabled={savingAvatar}
+                onClick={shuffleAvatarDraft}
                 className="absolute -right-1.5 -top-1.5 size-5 rounded-chip bg-card border-[1.5px] border-[var(--avatar-edge)] text-fg-3 hover:text-fg hover:bg-subtle flex items-center justify-center shadow-xs transition-[transform,background-color,color] active:scale-90 disabled:opacity-50 cursor-pointer"
               >
                 <Dices className="size-3" />
@@ -1768,6 +1786,25 @@ function AgentDetail({
               </Badge>
               <Badge>{ag.driver_kind === "acp" ? `ACP · ${cfg?.provider ?? "?"}` : "Model API"}</Badge>
             </div>
+            {canGovern && avatarDirty && (
+              <div className="mt-2.5 flex items-center gap-1.5 flex-wrap animate-fade-in">
+                <Button size="sm" loading={savingAvatar} onClick={() => void saveAvatarDraft()}>
+                  Save avatar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Sparkles />}
+                  disabled={savingAvatar || activeAvatarDraft === member.display_name}
+                  onClick={useNameAvatarDraft}
+                >
+                  Name seed
+                </Button>
+                <Button size="sm" variant="ghost" disabled={savingAvatar} onClick={() => setAvatarDraft(null)}>
+                  Cancel
+                </Button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1835,16 +1872,36 @@ function AgentDetail({
             <KV label="Session">1 active session</KV>
           </div>
           {canGovern && (
-            <div className="mt-3 space-y-2">
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" className="flex-1" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
-                  Restart
-                </Button>
-                <Button variant="secondary" size="sm" className="flex-1" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
-                  Reset session
-                </Button>
-              </div>
-              {confirmAction === "reset_memory" ? (
+            <div className="mt-3">
+              {confirmAction === "restart" ? (
+                <div className="rounded-control border border-line-strong bg-subtle/60 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Restart <span className="font-semibold">@{member.display_name}</span>? Its driver process will stop and start again; the current session is preserved.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
+                      Confirm restart
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "reset_session" ? (
+                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Reset <span className="font-semibold">@{member.display_name}</span>&apos;s runtime session? Conversation context starts fresh; <code className="font-mono">MEMORY.md</code> and workspace files stay intact.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
+                      Confirm reset
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "reset_memory" ? (
                 <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
                   <div className="text-footnote text-fg leading-relaxed">
                     Reset runtime session and wipe <code className="font-mono">MEMORY.md</code> &amp; <code className="font-mono">notes/</code>? Workspace files stay intact.
@@ -1873,11 +1930,17 @@ function AgentDetail({
                   </div>
                 </div>
               ) : (
-                <div className="flex gap-2">
-                  <Button variant="ghost" size="sm" className="flex-1 text-fg-2" icon={<Eraser />} onClick={() => setConfirmAction("reset_memory")}>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="secondary" size="sm" className="w-full" icon={<RefreshCw />} onClick={() => setConfirmAction("restart")}>
+                    Restart
+                  </Button>
+                  <Button variant="secondary" size="sm" className="w-full" icon={<RotateCcw />} onClick={() => setConfirmAction("reset_session")}>
+                    Reset session
+                  </Button>
+                  <Button variant="secondary" size="sm" className="w-full" icon={<Eraser />} onClick={() => setConfirmAction("reset_memory")}>
                     Fresh start
                   </Button>
-                  <Button variant="ghost" size="sm" className="flex-1 text-danger hover:text-danger" icon={<Trash2 />} onClick={() => setConfirmAction("retire")}>
+                  <Button variant="secondary" size="sm" className="w-full text-danger hover:text-danger hover:border-danger/40" icon={<Trash2 />} onClick={() => setConfirmAction("retire")}>
                     Retire
                   </Button>
                 </div>

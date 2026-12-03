@@ -89,6 +89,7 @@ const inputBase =
 function FieldShell({
   id,
   label,
+  labelAction,
   hint,
   error,
   optional,
@@ -96,6 +97,7 @@ function FieldShell({
 }: {
   id: string;
   label?: string;
+  labelAction?: ReactNode;
   hint?: ReactNode;
   error?: string;
   optional?: boolean;
@@ -104,10 +106,13 @@ function FieldShell({
   return (
     <div className="space-y-1.5">
       {label && (
-        <label htmlFor={id} className="flex items-center gap-1.5 text-footnote font-medium text-fg-2">
-          {label}
-          {optional && <span className="text-fg-4 font-normal">Optional</span>}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={id} className="flex items-center gap-1.5 text-footnote font-medium text-fg-2">
+            {label}
+            {optional && <span className="text-fg-4 font-normal">Optional</span>}
+          </label>
+          {labelAction}
+        </div>
       )}
       {children}
       {error ? (
@@ -124,6 +129,7 @@ function FieldShell({
 
 export function Field({
   label,
+  labelAction,
   hint,
   error,
   trailing,
@@ -134,6 +140,7 @@ export function Field({
   ...rest
 }: InputHTMLAttributes<HTMLInputElement> & {
   label?: string;
+  labelAction?: ReactNode;
   hint?: ReactNode;
   error?: string;
   trailing?: ReactNode;
@@ -144,7 +151,7 @@ export function Field({
   const id = rest.id ?? auto;
   const resolvedSpellCheck = useSpellCheckAttr(spellCheck);
   return (
-    <FieldShell id={id} label={label} hint={hint} error={error} optional={optional}>
+    <FieldShell id={id} label={label} labelAction={labelAction} hint={hint} error={error} optional={optional}>
       <div className="relative">
         {leading && <div className="absolute inset-y-0 left-3 flex items-center text-fg-3 [&>svg]:size-4">{leading}</div>}
         <input

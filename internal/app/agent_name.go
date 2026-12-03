@@ -11,11 +11,11 @@ import (
 // agentNamePool seeds auto-assigned Agent display names. Every entry must pass
 // domain.ValidateDisplayName so the generated member row is always valid.
 var agentNamePool = []string{
-	"Ada", "Alan", "Ava", "Bruno", "Clara", "Dante",
-	"Elena", "Elias", "Fiona", "Gabriel", "Hazel", "Hugo",
-	"Iris", "Jonas", "Julia", "Kai", "Lena", "Marco",
-	"Mia", "Milo", "Nina", "Oscar", "Owen", "Paula",
-	"Quinn", "Rosa", "Sam", "Tara", "Theo", "Vera",
+	"Ink", "Koi", "Mochi", "Pip", "Milo", "Sora",
+	"Nori", "Taro", "Yuzu", "Kumo", "Moss", "Fern",
+	"Pebble", "Ember", "Spark", "Nova", "Echo", "Loom",
+	"Boba", "Peko", "Bento", "Rune", "Wisp", "Sage",
+	"Pixel", "Quill", "Orbit", "Flint", "Clover", "Atlas",
 }
 
 // pickAgentDisplayNameTx returns the first pool name not yet used by an active member in the Space.

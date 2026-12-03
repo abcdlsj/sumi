@@ -258,24 +258,51 @@ const AVATAR_PRESET_MAP = new Map<string, AvatarPreset>(AVATAR_PRESETS.map((p) =
 
 const PRESET_FG_TONES: readonly Exclude<PresetTone, ".">[] = ["B", "S", "H", "E"];
 
-function presetPaths(preset: AvatarPreset): { bg: string; paths: { fill: string; d: string }[] } {
+function resolveAvatarPreset(seed: string): { rows: readonly string[]; palette: Record<PresetTone, string> } | null {
+  const direct = AVATAR_PRESET_MAP.get(seed);
+  if (direct) return { rows: direct.rows, palette: direct.palette };
+  if (!seed.startsWith("preset:")) return null;
+  const parts = seed.split(":");
+  if (parts.length !== 3) return null;
+  const shape = AVATAR_PRESET_MAP.get(`preset:${parts[1]}`);
+  const color = AVATAR_PRESET_MAP.get(`preset:${parts[2]}`);
+  if (!shape || !color) return null;
+  return { rows: shape.rows, palette: color.palette };
+}
+
+export function isPresetAvatarSeed(seed?: string): boolean {
+  return Boolean(seed && resolveAvatarPreset(seed));
+}
+
+function presetPaths(resolved: { rows: readonly string[]; palette: Record<PresetTone, string> }): { bg: string; paths: { fill: string; d: string }[] } {
   const paths = PRESET_FG_TONES.map((tone) => {
     let d = "";
-    preset.rows.forEach((row, y) => {
+    resolved.rows.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {
         if (row[x] === tone) d += `M${x} ${y}h1v1h-1z`;
       }
     });
-    return { fill: preset.palette[tone], d };
+    return { fill: resolved.palette[tone], d };
   }).filter((p) => p.d);
-  return { bg: preset.palette["."], paths };
+  return { bg: resolved.palette["."], paths };
 }
 
-/** Picks a curated preset seed at random, avoiding `excludeSeed` so every dice click visibly changes the creature. */
+/**
+ * Picks a curated shape + palette combination at random (16 × 16 = 256 variants),
+ * avoiding `excludeSeed` and its shape so every dice click visibly changes the creature.
+ */
 export function pickRandomAvatarPreset(excludeSeed?: string): string {
-  const pool = excludeSeed ? AVATAR_PRESETS.filter((p) => p.seed !== excludeSeed) : AVATAR_PRESETS;
-  const list = pool.length > 0 ? pool : AVATAR_PRESETS;
-  return list[Math.floor(Math.random() * list.length)].seed;
+  const excludeShape = excludeSeed?.startsWith("preset:") ? `preset:${excludeSeed.split(":")[1]}` : undefined;
+  const shapePool = excludeShape ? AVATAR_PRESETS.filter((p) => p.seed !== excludeShape) : AVATAR_PRESETS;
+  const shapes = shapePool.length > 0 ? shapePool : AVATAR_PRESETS;
+  const shape = shapes[Math.floor(Math.random() * shapes.length)];
+  const color = AVATAR_PRESETS[Math.floor(Math.random() * AVATAR_PRESETS.length)];
+  const candidate = shape.seed === color.seed ? shape.seed : `${shape.seed}:${color.seed.slice("preset:".length)}`;
+  if (candidate === excludeSeed) {
+    const alt = AVATAR_PRESETS.find((p) => p.seed !== color.seed) ?? color;
+    return `${shape.seed}:${alt.seed.slice("preset:".length)}`;
+  }
+  return candidate;
 }
 
 const AvatarSeedContext = createContext<ReadonlyMap<string, string>>(new Map());
@@ -389,7 +416,7 @@ function spritePaths(cells: SpriteCell[][]): { fill: string; d: string }[] {
 
 export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?: AvatarSize; label?: string }) {
   const px = SIZES[size];
-  const preset = AVATAR_PRESET_MAP.get(seed);
+  const preset = resolveAvatarPreset(seed);
   const rendered = useMemo(() => {
     if (preset) {
       const { bg, paths } = presetPaths(preset);

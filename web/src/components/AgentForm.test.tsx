@@ -523,7 +523,32 @@ describe("curated avatar presets and dice shuffle", () => {
       expect(create).toHaveBeenCalledWith(
         "s",
         expect.objectContaining({
+          display_name: "Ink",
           avatar_seed: nextSeed,
+        }),
+      ),
+    );
+  });
+
+  it("supports Name seed toggle next to Name and derives procedural avatar from typed name", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    render(<AgentForm spaceSlug="s" computers={[computer]} onCreated={() => {}} />);
+
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ink");
+
+    fireEvent.click(screen.getByRole("button", { name: /Name seed/ }));
+    expect(screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")).toBe("Ink");
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mochi" } });
+    expect(screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")).toBe("Mochi");
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          display_name: "Mochi",
+          avatar_seed: "Mochi",
         }),
       ),
     );
