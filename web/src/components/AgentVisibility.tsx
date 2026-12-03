@@ -237,6 +237,46 @@ export function AgentReadReceipts({
 }
 
 /** Lightweight hover preview card for an agent or human without replacing the open DetailPane. */
+export function agentModelBadge(member: Member): { label: string; tooltip: string } | null {
+  if (member.kind !== "agent" || !member.agent) return null;
+  const cfg = member.agent.driver_config;
+  if (member.agent.driver_kind === "builtin") {
+    const model = cfg?.model?.trim();
+    return {
+      label: model || "Model API",
+      tooltip: model ? `Model API · ${model}` : "Model API",
+    };
+  }
+  const provider = cfg?.provider?.trim() || "acp";
+  if (provider === "agy") {
+    const model = cfg?.agy_model?.trim();
+    return {
+      label: model || "agy",
+      tooltip: ["agy", model, cfg?.agy_effort?.trim()].filter(Boolean).join(" · "),
+    };
+  }
+  if (provider === "pi") {
+    const rawModel = cfg?.pi_model?.trim() || "";
+    const shortModel = rawModel.includes("/") ? rawModel.slice(rawModel.lastIndexOf("/") + 1) : rawModel;
+    const detail = [cfg?.pi_provider?.trim(), rawModel].filter(Boolean).join(" / ");
+    return {
+      label: shortModel || "pi",
+      tooltip: ["pi", detail].filter(Boolean).join(" · "),
+    };
+  }
+  const cmd = cfg?.command?.filter(Boolean) ?? [];
+  if (cmd.length >= 2 && cmd[0] === "ak") {
+    return {
+      label: cmd[1],
+      tooltip: `${provider} · ${cmd.join(" ")}`,
+    };
+  }
+  return {
+    label: provider,
+    tooltip: cmd.length > 0 ? `${provider} · ${cmd.join(" ")}` : provider,
+  };
+}
+
 export function MemberHoverCard({
   boot,
   member,
@@ -287,6 +327,7 @@ export function MemberHoverCard({
   const st = ag?.runtime_state;
   const focus = ag ? agentFocus(boot, member) : null;
   const act = ag ? activityLabel(ag.activity) : null;
+  const modelBadge = agentModelBadge(member);
   const isSelf = member.id === boot.current_member.id;
 
   return (
@@ -312,7 +353,17 @@ export function MemberHoverCard({
             <div className="flex items-start gap-2.5">
               <MemberAvatar id={member.id} name={member.display_name} kind={member.kind} size="md" state={st} ring="var(--card)" />
               <div className="min-w-0 flex-1">
-                <div className="text-callout font-semibold text-fg truncate">{member.display_name}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="text-callout font-semibold text-fg truncate">{member.display_name}</div>
+                  {modelBadge && (
+                    <span
+                      title={modelBadge.tooltip}
+                      className="shrink-0 max-w-[140px] truncate rounded-[5px] bg-subtle border border-line px-1.5 py-[1px] font-mono text-[11px] leading-[16px] text-fg-3"
+                    >
+                      {modelBadge.label}
+                    </span>
+                  )}
+                </div>
                 <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
                   {member.kind === "agent" ? (
                     <Badge tone={st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral"}>

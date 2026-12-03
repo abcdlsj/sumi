@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BootstrapData, Member, Message } from "../api";
-import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail, WorkingAgentsPopover } from "./AgentVisibility";
+import { AgentReadReceipts, MemberHoverCard, ThreadOutlineRail, WorkingAgentsPopover, agentModelBadge, buildAgentReadMap } from "./AgentVisibility";
 import type { DetailTarget } from "./DetailPane";
 
 afterEach(cleanup);
@@ -170,5 +170,49 @@ describe("AgentVisibility", () => {
     expect(within(nav).queryByText("Long agent analysis")).toBeNull();
     fireEvent.click(within(nav).getByText("Follow-up request"));
     expect(onJump).toHaveBeenCalledWith("m-3");
+  });
+
+  it("formats agent model badge across providers and renders it inline next to name in MemberHoverCard", () => {
+    expect(agentModelBadge(lisi)).toBeNull();
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: { ...lin.agent!, driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" } },
+      }),
+    ).toEqual({ label: "gemini-4-neon", tooltip: "agy · gemini-4-neon · medium" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: { ...lin.agent!, driver_config: { provider: "pi", pi_provider: "commandcode", pi_model: "deepseek/deepseek-v4.1-flash" } },
+      }),
+    ).toEqual({ label: "deepseek-v4.1-flash", tooltip: "pi · commandcode / deepseek/deepseek-v4.1-flash" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: { ...lin.agent!, driver_config: { provider: "codex", command: ["ak", "bili-codex"] } },
+      }),
+    ).toEqual({ label: "bili-codex", tooltip: "codex · ak bili-codex" });
+
+    vi.useFakeTimers();
+    try {
+      const agyLin: Member = {
+        ...lin,
+        agent: { ...lin.agent!, driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" } },
+      };
+      render(
+        <MemberHoverCard boot={boot} member={agyLin}>
+          <button type="button">Lin</button>
+        </MemberHoverCard>,
+      );
+      fireEvent.mouseEnter(screen.getByRole("button", { name: "Lin" }));
+      act(() => {
+        vi.advanceTimersByTime(350);
+      });
+      const tooltip = screen.getByRole("tooltip");
+      const badge = within(tooltip).getByText("gemini-4-neon");
+      expect(badge.getAttribute("title")).toBe("agy · gemini-4-neon · medium");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
