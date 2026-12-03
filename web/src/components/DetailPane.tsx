@@ -15,6 +15,7 @@ import { AgentWorkspace } from "./AgentWorkspace";
 import { describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
+import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { MessageReactions, ReactionPickerButton, useReactionToggle } from "./Reactions";
 import { mergeMessageIntoCache, NewMessagesPill, useStickToBottom } from "./scroll";
 import { DetailSkeleton, MessageListSkeleton } from "./Skeletons";
@@ -92,6 +93,7 @@ const CompactMessage = memo(function CompactMessage({
   onToggleReaction: (messageID: string, emoji: Parameters<typeof api.addReaction>[2], reacted: boolean) => void;
 }) {
   const toast = useToast();
+  const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
   const canGovern = boot.current_member.access_level !== "member";
   if (isActionCardMessage(m)) {
     const author = boot.members.find((x) => x.id === m.author_member_id);
@@ -198,8 +200,17 @@ const CompactMessage = memo(function CompactMessage({
                     })
                 : undefined
             }
+            onOpenLocalFile={m.author_kind === "agent" ? (filePath) => setLocalPreviewPath(filePath) : undefined}
           />
         </div>
+        {localPreviewPath && (
+          <LocalFilePreviewModal
+            spaceSlug={spaceSlug}
+            agentID={m.author_member_id}
+            filePath={localPreviewPath}
+            onClose={() => setLocalPreviewPath(null)}
+          />
+        )}
         <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} />
         <MessageReactions
           reactions={m.reactions}

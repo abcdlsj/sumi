@@ -33,6 +33,7 @@ import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, form
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { useIsMobile } from "../mobile";
+import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
@@ -784,6 +785,7 @@ const MessageRow = memo(function MessageRow({
   onCopyLink: (messageID: string) => void;
 }) {
   const toolbarPinned = reactionPickerOpen || moreMenuOpen;
+  const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
   return (
     <div data-message-id={m.id} className={animateArrival ? "animate-rise-in" : undefined}>
       {showDay && <DayDivider iso={m.created_at} />}
@@ -910,9 +912,18 @@ const MessageRow = memo(function MessageRow({
                           })
                       : undefined
                   }
+                  onOpenLocalFile={m.author_kind === "agent" ? (filePath) => setLocalPreviewPath(filePath) : undefined}
                 />
               </CollapsibleMessage>
             </div>
+            {localPreviewPath && (
+              <LocalFilePreviewModal
+                spaceSlug={spaceSlug}
+                agentID={m.author_member_id}
+                filePath={localPreviewPath}
+                onClose={() => setLocalPreviewPath(null)}
+              />
+            )}
 
             <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} />
 

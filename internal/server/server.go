@@ -153,6 +153,7 @@ func (s *Server) registerRoutes() {
 		r.Get("/agents/{agentID}/workspace/file", s.asHuman(s.handleReadAgentWorkspaceFile))
 		r.Get("/agents/{agentID}/memory", s.asHuman(s.handleListAgentMemory))
 		r.Get("/agents/{agentID}/memory/file", s.asHuman(s.handleReadAgentMemoryFile))
+		r.Get("/agents/{agentID}/local/file", s.asHuman(s.handleReadAgentLocalFile))
 
 		r.Get("/conversations", s.asHuman(s.handleListConversations))
 		r.Get("/channels/archived", s.asHuman(s.handleListArchivedChannels))

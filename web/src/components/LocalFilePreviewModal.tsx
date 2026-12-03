@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, Code2, Copy, Eye, FileText, X } from "lucide-react";
+import { api, type WorkspaceFileContent } from "../api";
+import { pushLayer, releaseLayer } from "../layers";
+import { CodeBlock, languageFromPath } from "./CodeHighlight";
+import { MessageBody } from "./MessageBody";
+
+function isMarkdownPath(p: string): boolean {
+  return /\.(?:md|markdown|mdx)$/i.test(p);
+}
+
+function baseName(p: string): string {
+  const parts = p.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? p;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Standalone preview modal for local files (~/... or absolute paths) referenced in agent messages. */
+export function LocalFilePreviewModal({
+  spaceSlug,
+  agentID,
+  filePath,
+  onClose,
+}: {
+  spaceSlug: string;
+  agentID: string;
+  filePath: string;
+  onClose: () => void;
+}) {
+  const [file, setFile] = useState<WorkspaceFileContent | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
+  const [copied, setCopied] = useState(false);
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const token = pushLayer(() => onCloseRef.current());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      releaseLayer(token);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setFile(null);
+    setViewMode("preview");
+    api
+      .readAgentLocalFile(spaceSlug, agentID, filePath)
+      .then((res) => {
+        if (!cancelled) {
+          setFile(res);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load local file");
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [spaceSlug, agentID, filePath]);
+
+  const displayPath = file?.path || filePath;
+  const name = baseName(displayPath);
+  const md = isMarkdownPath(name);
+  const lang = languageFromPath(name);
+  const isImage = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("image/"));
+
+  function copyContent() {
+    if (!file || file.binary || isImage) return;
+    navigator.clipboard.writeText(file.content).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Preview ${name}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-4xl max-h-[86vh] rounded-card border border-line bg-panel shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-2.5 border-b border-line bg-subtle/60 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex items-center gap-2">
+            <FileText className="size-4 text-fg-3 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-body font-medium text-fg truncate">{name}</div>
+              <div className="text-label font-mono text-fg-4 truncate" title={displayPath}>
+                {displayPath}
+                {file ? ` · ${formatBytes(file.size)}` : ""}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {md && file && !file.binary && !isImage && (
+              <div className="p-0.5 rounded-chip bg-subtle border border-line inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("preview")}
+                  className={`h-6 px-2 rounded-[4px] text-label font-medium inline-flex items-center gap-1 transition-colors ${
+                    viewMode === "preview" ? "bg-card text-fg border border-line-strong/80" : "text-fg-3 hover:text-fg border border-transparent"
+                  }`}
+                >
+                  <Eye className="size-3" />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("code")}
+                  className={`h-6 px-2 rounded-[4px] text-label font-medium inline-flex items-center gap-1 transition-colors ${
+                    viewMode === "code" ? "bg-card text-fg border border-line-strong/80" : "text-fg-3 hover:text-fg border border-transparent"
+                  }`}
+                >
+                  <Code2 className="size-3" />
+                  Code
+                </button>
+              </div>
+            )}
+
+            {file && !file.binary && !isImage && (
+              <button
+                type="button"
+                onClick={copyContent}
+                className="h-7 px-2.5 rounded-chip border border-line bg-card text-label text-fg-2 hover:text-fg hover:bg-hover inline-flex items-center gap-1 transition-colors"
+                title="Copy file content"
+              >
+                {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close local file preview"
+              className="size-7 rounded-chip text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto bg-card">
+          {loading ? (
+            <div className="p-8 text-center text-footnote text-fg-3 font-mono">Loading preview…</div>
+          ) : error ? (
+            <div className="p-8 text-center">
+              <div className="text-body font-medium text-fg mb-1">Cannot preview file</div>
+              <div className="text-footnote text-fg-3 font-mono break-all">{error}</div>
+            </div>
+          ) : file?.binary ? (
+            <div className="p-8 text-center text-footnote text-fg-3 font-mono">
+              Binary file ({formatBytes(file.size)}) cannot be previewed as text.
+            </div>
+          ) : isImage && file ? (
+            <div className="p-6 flex items-center justify-center">
+              <img
+                src={`data:${file.mime_type};base64,${file.content}`}
+                alt={name}
+                className="max-w-full max-h-[70vh] rounded-container border border-line object-contain"
+              />
+            </div>
+          ) : file && md && viewMode === "preview" ? (
+            <div className="p-5 sm:p-6 max-w-none">
+              <MessageBody body={file.content} members={[]} />
+            </div>
+          ) : file ? (
+            <div className="p-4">
+              <CodeBlock code={file.content} language={lang} showLineNumbers />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

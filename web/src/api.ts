@@ -564,6 +564,10 @@ export const api = {
     const qs = new URLSearchParams({ path });
     return request<WorkspaceFileContent>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/memory/file?${qs.toString()}`);
   },
+  readAgentLocalFile: (spaceSlug: string, agentID: string, path: string) => {
+    const qs = new URLSearchParams({ path });
+    return request<WorkspaceFileContent>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/local/file?${qs.toString()}`);
+  },
   createDM: (spaceSlug: string, peer_member_id: string) =>
     request<{ conversation: Conversation }>(`/api/v1/spaces/${spaceSlug}/dm`, {
       method: "POST",

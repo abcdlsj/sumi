@@ -332,3 +332,88 @@ func readWorkspaceFile(workDir, relPath string) (*domain.WorkspaceFileContent, e
 	res.Content = string(data)
 	return res, nil
 }
+
+var localBlockedDirs = map[string]struct{}{
+	".kube":     {},
+	"keychains": {},
+}
+
+func isSecretLocalFile(name string) bool {
+	if isSecretWorkspaceFile(name) {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
+	case ".pem", ".key", ".p12", ".pfx", ".jks", ".kdbx":
+		return true
+	}
+	return false
+}
+
+// readLocalFile safely reads a single regular file located under the host user's
+// home directory (accepting ~/... or absolute paths under $HOME), reusing the
+// strict no-symlink, no-hardlink, secret-blocklist, and size-limit checks of
+// readWorkspaceFile.
+func readLocalFile(rawPath string) (*domain.WorkspaceFileContent, error) {
+	if strings.ContainsRune(rawPath, 0) {
+		return nil, domain.NewError(domain.CodeInvalidArgument, "invalid path")
+	}
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" {
+		return nil, domain.NewError(domain.CodeInvalidArgument, "file path is required")
+	}
+	if strings.Contains(trimmed, "\\") {
+		return nil, domain.NewError(domain.CodeInvalidArgument, "invalid path")
+	}
+	homeDir, err := os.UserHomeDir()
+	if err != nil || homeDir == "" {
+		return nil, domain.NewError(domain.CodeUnavailable, "user home directory is unavailable")
+	}
+	homeReal, err := resolveWorkspaceRoot(homeDir)
+	if err != nil {
+		return nil, err
+	}
+
+	var absTarget string
+	switch {
+	case strings.HasPrefix(trimmed, "~/"):
+		absTarget = filepath.Join(homeReal, trimmed[2:])
+	case strings.HasPrefix(trimmed, "/"):
+		absTarget = filepath.Clean(trimmed)
+	default:
+		return nil, domain.NewError(domain.CodeInvalidArgument, "local file path must start with ~/ or /")
+	}
+
+	// Reject any explicit traversal segments before computing relative path.
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == ".." {
+			return nil, domain.NewError(domain.CodeInvalidArgument, "path traversal is not allowed")
+		}
+	}
+
+	rel, err := filepath.Rel(homeReal, absTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// Also accept the un-evaluated homeDir prefix (e.g. /var -> /private/var on macOS).
+		rel, err = filepath.Rel(filepath.Clean(homeDir), absTarget)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, domain.NewError(domain.CodePermissionDenied, "local preview is restricted to files inside the user home directory")
+		}
+	}
+	slashRel := filepath.ToSlash(rel)
+	parts := strings.Split(slashRel, "/")
+	for _, seg := range parts {
+		if _, blocked := localBlockedDirs[strings.ToLower(seg)]; blocked {
+			return nil, domain.NewError(domain.CodePermissionDenied, "restricted directory cannot be accessed")
+		}
+	}
+	if isSecretLocalFile(parts[len(parts)-1]) {
+		return nil, domain.NewError(domain.CodePermissionDenied, "sensitive files cannot be viewed")
+	}
+
+	res, err := readWorkspaceFile(homeReal, slashRel)
+	if err != nil {
+		return nil, err
+	}
+	res.Path = "~/" + res.Path
+	return res, nil
+}

@@ -6,6 +6,7 @@ type WorkspaceScope string
 const (
 	ScopeWorkspace WorkspaceScope = "workspace"
 	ScopeMemory    WorkspaceScope = "memory"
+	ScopeLocal     WorkspaceScope = "local"
 )
 
 // NormalizeWorkspaceScope defaults an empty scope to workspace for backward compatibility
@@ -16,6 +17,8 @@ func NormalizeWorkspaceScope(raw WorkspaceScope) (WorkspaceScope, error) {
 		return ScopeWorkspace, nil
 	case ScopeMemory:
 		return ScopeMemory, nil
+	case ScopeLocal:
+		return ScopeLocal, nil
 	default:
 		return "", NewError(CodeInvalidArgument, "unsupported workspace scope")
 	}

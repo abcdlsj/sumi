@@ -65,3 +65,10 @@ func (s *Service) ListAgentMemory(ctx context.Context, actor domain.Member, agen
 func (s *Service) ReadAgentMemoryFile(ctx context.Context, actor domain.Member, agentID, relPath string) (*domain.WorkspaceFileContent, error) {
 	return s.readAgentFile(ctx, actor, agentID, domain.ScopeMemory, relPath)
 }
+
+func (s *Service) ReadAgentLocalFile(ctx context.Context, actor domain.Member, agentID, localPath string) (*domain.WorkspaceFileContent, error) {
+	if actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin {
+		return nil, domain.NewError(domain.CodePermissionDenied, "only space owners or admins can preview local files")
+	}
+	return s.readAgentFile(ctx, actor, agentID, domain.ScopeLocal, localPath)
+}

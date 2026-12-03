@@ -334,3 +334,13 @@ func (s *Server) handleReadAgentMemoryFile(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, http.StatusOK, file)
 }
+
+func (s *Server) handleReadAgentLocalFile(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	filePath := r.URL.Query().Get("path")
+	file, err := s.svc.ReadAgentLocalFile(r.Context(), actor, chi.URLParam(r, "agentID"), filePath)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, file)
+}

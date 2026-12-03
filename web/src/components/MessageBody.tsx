@@ -25,7 +25,80 @@ const KNOWN_FILENAMES = new Set([
   ".gitignore", ".dockerignore", ".editorconfig",
 ]);
 
-const BLOCKED_DIRS = new Set([".aws", ".gnupg", ".ssh", ".sumi"]);
+const BLOCKED_DIRS = new Set([".aws", ".gnupg", ".ssh", ".sumi", ".kube", "keychains"]);
+
+const LOCAL_SECRET_EXTS = new Set(["pem", "key", "p12", "pfx", "jks", "kdbx"]);
+
+function stripFileAnchor(s: string): string {
+  return s.replace(/(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/i, "");
+}
+
+function isSensitiveFilename(lowerBase: string): boolean {
+  if (lowerBase === ".env" || lowerBase.startsWith(".env.") || lowerBase.startsWith("id_rsa") || lowerBase.startsWith("id_ed25519")) {
+    return true;
+  }
+  const dot = lowerBase.lastIndexOf(".");
+  if (dot > 0 && dot < lowerBase.length - 1 && LOCAL_SECRET_EXTS.has(lowerBase.slice(dot + 1))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Extracts a clean local file path (~/... or /..., excluding .../workspace/... agent workspaces)
+ * suitable for the standalone local file preview modal.
+ */
+export function parseLocalFilePath(raw: string): string | null {
+  let s = raw.trim();
+  if (!s || s.length > 320) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
+  if (!s.startsWith("~/") && !s.startsWith("/")) return null;
+  if (s.startsWith("/") && /^\/.+\/workspace\/.+$/.test(s)) return null;
+
+  s = stripFileAnchor(s);
+  if (!s || s.endsWith("/")) return null;
+  if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(s)) return null;
+
+  const prefix = s.startsWith("~/") ? "~/" : "/";
+  const rest = s.slice(prefix.length);
+  const segments = rest.split("/");
+  const clean: string[] = [];
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === "..") return null;
+    if (BLOCKED_DIRS.has(seg.toLowerCase())) return null;
+    clean.push(seg);
+  }
+  if (clean.length === 0) return null;
+  const base = clean[clean.length - 1];
+  const lowerBase = base.toLowerCase();
+  if (isSensitiveFilename(lowerBase)) return null;
+
+  if (KNOWN_FILENAMES.has(lowerBase)) return prefix + clean.join("/");
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0 || dot === base.length - 1) return null;
+  const ext = base.slice(dot + 1).toLowerCase();
+  if (!WORKSPACE_FILE_EXTS.has(ext)) return null;
+  return prefix + clean.join("/");
+}
+
+/** Extracts a local directory hint (e.g. ~/Workspace/gh/abcdlsj/ryn) from a token for bare-filename association. */
+function parseLocalDirHint(raw: string): string | null {
+  let s = raw.trim();
+  if (!s || s.length > 320) return null;
+  if (!s.startsWith("~/") && !s.startsWith("/Users/") && !s.startsWith("/home/")) return null;
+  if (/^\/.+\/workspace(?:\/|$)/.test(s)) return null;
+  if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(s)) return null;
+  while (s.endsWith("/") && s.length > 2) s = s.slice(0, -1);
+  const prefix = s.startsWith("~/") ? "~/" : "/";
+  const segments = s.slice(prefix.length).split("/");
+  if (segments.length < 2) return null;
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === ".." || BLOCKED_DIRS.has(seg.toLowerCase())) return null;
+  }
+  const last = segments[segments.length - 1];
+  if (last.includes(".")) return null;
+  return prefix + segments.join("/");
+}
 
 /**
  * Extracts a clean workspace-relative file path from an agent's inline code, link href, or prose token.
@@ -37,7 +110,7 @@ export function parseWorkspaceFilePath(raw: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
 
   // Strip optional line/column anchors like :42, :42:5, :10-20, #L12, #L12-L20.
-  s = s.replace(/(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/i, "");
+  s = stripFileAnchor(s);
   if (!s) return null;
 
   // Allow absolute paths only when they point inside an agent's .../workspace/ directory.
@@ -60,7 +133,7 @@ export function parseWorkspaceFilePath(raw: string): string | null {
   }
   const base = clean[clean.length - 1];
   const lowerBase = base.toLowerCase();
-  if (lowerBase === ".env" || lowerBase.startsWith(".env.") || lowerBase.startsWith("id_rsa") || lowerBase.startsWith("id_ed25519")) {
+  if (isSensitiveFilename(lowerBase)) {
     return null;
   }
   // Avoid matching common JS expressions like `console.log` when bare.
@@ -103,8 +176,10 @@ interface MdastNode {
 
 const SKIP_TYPES = new Set(["code", "inlineCode", "link", "linkReference", "html", "definition"]);
 
-// Matches plain-text file paths like docs/plan.md, ./notes.md, or src/app.ts:42 without eating URLs or emails.
-const PLAIN_FILE_RE = /(^|[^A-Za-z0-9_@:/])((?:\.\/)?(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?)(?![A-Za-z0-9_/@])/giu;
+// Matches plain-text file paths like ~/repo/DESIGN.md, docs/plan.md, ./notes.md, or src/app.ts:42 without eating URLs or emails.
+const PLAIN_FILE_RE = /(^|[^A-Za-z0-9_@:/~])((?:~\/|\.\/|\/)?(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?)(?![A-Za-z0-9_/@])/giu;
+
+const PLAIN_LOCAL_DIR_RE = /(^|[^A-Za-z0-9_@:/~])((?:~\/|\/(?:Users|home)\/)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+)(?![A-Za-z0-9_/@.])/gu;
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -112,10 +187,10 @@ function escapeRegex(s: string): string {
 
 /**
  * Remark plugin that turns `@display_name` (plus `@all`) and `#<task_number>` inside plain text
- * nodes into interactive chips, and optionally turns workspace file paths in agent messages
- * (inline code, relative links, and plain text) into clickable workspace file links.
+ * nodes into interactive chips, and optionally turns workspace/local file paths in agent messages
+ * (inline code, links, and plain text) into clickable file links.
  */
-function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: boolean) {
+function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: boolean, detectLocalFiles: boolean) {
   const uniqueNames = Array.from(new Set(["all", ...names.map((n) => n.toLowerCase())])).sort((a, b) => b.length - a.length);
   const nameAlt = uniqueNames.map(escapeRegex).join("|");
   const numAlt = taskNumbers.length > 0 ? Array.from(new Set(taskNumbers)).sort((a, b) => b - a).join("|") : "";
@@ -125,141 +200,214 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
   if (numAlt) branches.push(`#(${numAlt})(?![0-9A-Za-z_])`);
   const pattern = new RegExp(`(^|[^A-Za-z0-9_#])(?:${branches.join("|")})`, "giu");
 
-  function transformPlainFiles(value: string): MdastNode[] | null {
-    PLAIN_FILE_RE.lastIndex = 0;
-    let match = PLAIN_FILE_RE.exec(value);
-    if (!match) return null;
-
-    const out: MdastNode[] = [];
-    let cursor = 0;
-    let changed = false;
-    while (match) {
-      const prefix = match[1];
-      const token = match[2];
-      const start = match.index + prefix.length;
-      const resolved = parseWorkspaceFilePath(token);
-      if (resolved) {
-        if (start > cursor) {
-          out.push({ type: "text", value: value.slice(cursor, start) });
-        }
-        out.push({
-          type: "sumiFileRef",
-          data: {
-            hName: "span",
-            hProperties: { "data-workspace-file": resolved },
-          },
-          children: [{ type: "text", value: token }],
-        });
-        cursor = start + token.length;
-        changed = true;
+  function collectLocalContext(root: MdastNode): { byBase: Map<string, string>; onlyDir: string | null } {
+    const byBase = new Map<string, string>();
+    const dirs = new Set<string>();
+    const recordLocalFile = (localPath: string) => {
+      const idx = localPath.lastIndexOf("/");
+      if (idx > 0) {
+        const base = localPath.slice(idx + 1).toLowerCase();
+        if (base && !byBase.has(base)) byBase.set(base, localPath);
+        const dir = localPath.slice(0, idx);
+        if (dir && dir !== "~") dirs.add(dir);
       }
-      match = PLAIN_FILE_RE.exec(value);
-    }
-    if (!changed) return null;
-    if (cursor < value.length) {
-      out.push({ type: "text", value: value.slice(cursor) });
-    }
-    return out;
-  }
-
-  function transformText(value: string): MdastNode[] | null {
-    pattern.lastIndex = 0;
-    let match = pattern.exec(value);
-    if (!match) {
-      return detectFiles ? transformPlainFiles(value) : null;
-    }
-
-    const out: MdastNode[] = [];
-    let cursor = 0;
-    while (match) {
-      const prefix = match[1];
-      const mention = match[2];
-      const taskNum = match[3];
-      const start = match.index + prefix.length;
-      if (start > cursor) {
-        const chunk = value.slice(cursor, start);
-        const fileParts = detectFiles ? transformPlainFiles(chunk) : null;
-        if (fileParts) out.push(...fileParts);
-        else out.push({ type: "text", value: chunk });
+    };
+    const scanText = (val: string) => {
+      PLAIN_FILE_RE.lastIndex = 0;
+      let m = PLAIN_FILE_RE.exec(val);
+      while (m) {
+        const local = parseLocalFilePath(m[2]);
+        if (local) recordLocalFile(local);
+        m = PLAIN_FILE_RE.exec(val);
       }
-      if (mention) {
-        out.push({
-          type: "sumiMention",
-          data: {
-            hName: "span",
-            hProperties: { "data-mention": mention.toLowerCase() },
-          },
-          children: [{ type: "text", value: `@${mention}` }],
-        });
-        cursor = start + 1 + mention.length;
-      } else if (taskNum) {
-        out.push({
-          type: "sumiTaskRef",
-          data: {
-            hName: "span",
-            hProperties: { "data-task-ref": taskNum },
-          },
-          children: [{ type: "text", value: `#${taskNum}` }],
-        });
-        cursor = start + 1 + taskNum.length;
+      PLAIN_LOCAL_DIR_RE.lastIndex = 0;
+      let dm = PLAIN_LOCAL_DIR_RE.exec(val);
+      while (dm) {
+        const dir = parseLocalDirHint(dm[2]);
+        if (dir) dirs.add(dir);
+        dm = PLAIN_LOCAL_DIR_RE.exec(val);
       }
-      match = pattern.exec(value);
-    }
-    if (cursor < value.length) {
-      const tail = value.slice(cursor);
-      const fileParts = detectFiles ? transformPlainFiles(tail) : null;
-      if (fileParts) out.push(...fileParts);
-      else out.push({ type: "text", value: tail });
-    }
-    return out;
-  }
-
-  function walk(node: MdastNode) {
-    if (!node.children || SKIP_TYPES.has(node.type)) return;
-    const next: MdastNode[] = [];
-    let changed = false;
-    for (const child of node.children) {
-      if (child.type === "text" && typeof child.value === "string") {
-        const parts = transformText(child.value);
-        if (parts) {
-          next.push(...parts);
-          changed = true;
-          continue;
+    };
+    const visit = (node: MdastNode) => {
+      if (node.type === "inlineCode" && typeof node.value === "string") {
+        const local = parseLocalFilePath(node.value);
+        if (local) recordLocalFile(local);
+        else {
+          const dir = parseLocalDirHint(node.value);
+          if (dir) dirs.add(dir);
         }
-      } else if (detectFiles && child.type === "inlineCode" && typeof child.value === "string") {
-        const resolved = parseWorkspaceFilePath(child.value);
-        if (resolved) {
-          next.push({
-            type: "sumiFileRef",
-            data: {
-              hName: "span",
-              hProperties: { "data-workspace-file": resolved },
-            },
-            children: [{ type: "text", value: child.value }],
-          });
-          changed = true;
-          continue;
-        }
-      } else if (detectFiles && child.type === "link" && typeof child.url === "string") {
-        const resolved = parseWorkspaceFilePath(child.url);
-        if (resolved) {
-          child.data = {
-            ...child.data,
-            hProperties: {
-              ...(child.data?.hProperties ?? {}),
-              "data-workspace-file": resolved,
-            },
-          };
-        }
-      } else {
-        walk(child);
+        return;
       }
-      next.push(child);
-    }
-    if (changed) node.children = next;
+      if (node.type === "link" && typeof node.url === "string") {
+        const local = parseLocalFilePath(node.url);
+        if (local) recordLocalFile(local);
+      }
+      if (node.type === "text" && typeof node.value === "string") {
+        scanText(node.value);
+        return;
+      }
+      if (!node.children || node.type === "code" || node.type === "html") return;
+      for (const ch of node.children) visit(ch);
+    };
+    visit(root);
+    const onlyDir = dirs.size === 1 ? Array.from(dirs)[0] : null;
+    return { byBase, onlyDir };
   }
 
   return () => (tree: MdastNode) => {
+    const localCtx = detectLocalFiles ? collectLocalContext(tree) : { byBase: new Map<string, string>(), onlyDir: null };
+
+    const resolveToken = (raw: string): { attr: "data-local-file" | "data-workspace-file"; path: string } | null => {
+      if (detectLocalFiles) {
+        const local = parseLocalFilePath(raw);
+        if (local) return { attr: "data-local-file", path: local };
+      }
+      if (!detectFiles && !detectLocalFiles) return null;
+      const ws = parseWorkspaceFilePath(raw);
+      if (!ws) return null;
+      if (detectLocalFiles && !ws.includes("/")) {
+        const fromBase = localCtx.byBase.get(ws.toLowerCase());
+        if (fromBase) return { attr: "data-local-file", path: fromBase };
+        if (localCtx.onlyDir) return { attr: "data-local-file", path: `${localCtx.onlyDir}/${ws}` };
+      }
+      if (detectFiles) return { attr: "data-workspace-file", path: ws };
+      return null;
+    };
+
+    function transformPlainFiles(value: string): MdastNode[] | null {
+      PLAIN_FILE_RE.lastIndex = 0;
+      let match = PLAIN_FILE_RE.exec(value);
+      if (!match) return null;
+
+      const out: MdastNode[] = [];
+      let cursor = 0;
+      let changed = false;
+      while (match) {
+        const prefix = match[1];
+        const token = match[2];
+        const start = match.index + prefix.length;
+        const resolved = resolveToken(token);
+        if (resolved) {
+          if (start > cursor) {
+            out.push({ type: "text", value: value.slice(cursor, start) });
+          }
+          out.push({
+            type: "sumiFileRef",
+            data: {
+              hName: "span",
+              hProperties: { [resolved.attr]: resolved.path },
+            },
+            children: [{ type: "text", value: token }],
+          });
+          cursor = start + token.length;
+          changed = true;
+        }
+        match = PLAIN_FILE_RE.exec(value);
+      }
+      if (!changed) return null;
+      if (cursor < value.length) {
+        out.push({ type: "text", value: value.slice(cursor) });
+      }
+      return out;
+    }
+
+    function transformText(value: string): MdastNode[] | null {
+      pattern.lastIndex = 0;
+      let match = pattern.exec(value);
+      if (!match) {
+        return detectFiles || detectLocalFiles ? transformPlainFiles(value) : null;
+      }
+
+      const out: MdastNode[] = [];
+      let cursor = 0;
+      while (match) {
+        const prefix = match[1];
+        const mention = match[2];
+        const taskNum = match[3];
+        const start = match.index + prefix.length;
+        if (start > cursor) {
+          const chunk = value.slice(cursor, start);
+          const fileParts = detectFiles || detectLocalFiles ? transformPlainFiles(chunk) : null;
+          if (fileParts) out.push(...fileParts);
+          else out.push({ type: "text", value: chunk });
+        }
+        if (mention) {
+          out.push({
+            type: "sumiMention",
+            data: {
+              hName: "span",
+              hProperties: { "data-mention": mention.toLowerCase() },
+            },
+            children: [{ type: "text", value: `@${mention}` }],
+          });
+          cursor = start + 1 + mention.length;
+        } else if (taskNum) {
+          out.push({
+            type: "sumiTaskRef",
+            data: {
+              hName: "span",
+              hProperties: { "data-task-ref": taskNum },
+            },
+            children: [{ type: "text", value: `#${taskNum}` }],
+          });
+          cursor = start + 1 + taskNum.length;
+        }
+        match = pattern.exec(value);
+      }
+      if (cursor < value.length) {
+        const tail = value.slice(cursor);
+        const fileParts = detectFiles || detectLocalFiles ? transformPlainFiles(tail) : null;
+        if (fileParts) out.push(...fileParts);
+        else out.push({ type: "text", value: tail });
+      }
+      return out;
+    }
+
+    function walk(node: MdastNode) {
+      if (!node.children || SKIP_TYPES.has(node.type)) return;
+      const next: MdastNode[] = [];
+      let changed = false;
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          const parts = transformText(child.value);
+          if (parts) {
+            next.push(...parts);
+            changed = true;
+            continue;
+          }
+        } else if ((detectFiles || detectLocalFiles) && child.type === "inlineCode" && typeof child.value === "string") {
+          const resolved = resolveToken(child.value);
+          if (resolved) {
+            next.push({
+              type: "sumiFileRef",
+              data: {
+                hName: "span",
+                hProperties: { [resolved.attr]: resolved.path },
+              },
+              children: [{ type: "text", value: child.value }],
+            });
+            changed = true;
+            continue;
+          }
+        } else if ((detectFiles || detectLocalFiles) && child.type === "link" && typeof child.url === "string") {
+          const resolved = resolveToken(child.url);
+          if (resolved) {
+            child.data = {
+              ...child.data,
+              hProperties: {
+                ...(child.data?.hProperties ?? {}),
+                [resolved.attr]: resolved.path,
+              },
+            };
+          }
+        } else {
+          walk(child);
+        }
+        next.push(child);
+      }
+      if (changed) node.children = next;
+    }
+
     walk(tree);
   };
 }
@@ -267,14 +415,14 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
 const REMARK_REFS_CACHE_MAX = 16;
 const remarkRefsCache = new Map<string, ReturnType<typeof createRemarkRefs>>();
 
-function getCachedRemarkRefs(cacheKey: string, names: string[], taskNumbers: number[], detectFiles: boolean) {
+function getCachedRemarkRefs(cacheKey: string, names: string[], taskNumbers: number[], detectFiles: boolean, detectLocalFiles: boolean) {
   const hit = remarkRefsCache.get(cacheKey);
   if (hit) {
     remarkRefsCache.delete(cacheKey);
     remarkRefsCache.set(cacheKey, hit);
     return hit;
   }
-  const plugin = createRemarkRefs(names, taskNumbers, detectFiles);
+  const plugin = createRemarkRefs(names, taskNumbers, detectFiles, detectLocalFiles);
   remarkRefsCache.set(cacheKey, plugin);
   while (remarkRefsCache.size > REMARK_REFS_CACHE_MAX) {
     const oldest = remarkRefsCache.keys().next().value;
@@ -293,6 +441,7 @@ export const MessageBody = memo(function MessageBody({
   onSelectMember,
   onSelectTask,
   onOpenWorkspaceFile,
+  onOpenLocalFile,
 }: {
   body: string;
   members: Member[];
@@ -302,6 +451,7 @@ export const MessageBody = memo(function MessageBody({
   onSelectMember?: (member: Member) => void;
   onSelectTask?: (task: Task) => void;
   onOpenWorkspaceFile?: (filePath: string) => void;
+  onOpenLocalFile?: (filePath: string) => void;
 }) {
   const membersRef = useRef(members);
   membersRef.current = members;
@@ -314,6 +464,7 @@ export const MessageBody = memo(function MessageBody({
   const memberSig = useMemo(() => members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0"), [members]);
   const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0"), [tasks]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
+  const clickableLocalFile = Boolean(onOpenLocalFile);
 
   const memberByKey = useMemo(() => {
     const map = new Map<string, Member>();
@@ -330,9 +481,9 @@ export const MessageBody = memo(function MessageBody({
   const plugins = useMemo(() => {
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
-    const cacheKey = `${clickableFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
-    return [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile)];
-  }, [memberSig, taskSig, clickableFile]);
+    const cacheKey = `${clickableFile ? "1" : "0"}${clickableLocalFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
+    return [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
+  }, [memberSig, taskSig, clickableFile, clickableLocalFile]);
 
   const onSelectMemberRef = useRef(onSelectMember);
   onSelectMemberRef.current = onSelectMember;
@@ -340,6 +491,8 @@ export const MessageBody = memo(function MessageBody({
   onSelectTaskRef.current = onSelectTask;
   const onOpenWorkspaceFileRef = useRef(onOpenWorkspaceFile);
   onOpenWorkspaceFileRef.current = onOpenWorkspaceFile;
+  const onOpenLocalFileRef = useRef(onOpenLocalFile);
+  onOpenLocalFileRef.current = onOpenLocalFile;
   const clickableMember = Boolean(onSelectMember);
   const clickableTask = Boolean(onSelectTask);
 
@@ -357,6 +510,22 @@ export const MessageBody = memo(function MessageBody({
       },
       a({ node: _node, children, href, ...props }) {
         const record = props as Record<string, unknown>;
+        const localFile = record["data-local-file"];
+        if (typeof localFile === "string" && clickableLocalFile) {
+          return (
+            <a
+              {...props}
+              href={href}
+              title={`Preview ${localFile}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLocalFileRef.current?.(localFile);
+              }}
+            >
+              {children}
+            </a>
+          );
+        }
         const wsFile = record["data-workspace-file"];
         if (typeof wsFile === "string" && clickableFile) {
           return (
@@ -381,6 +550,23 @@ export const MessageBody = memo(function MessageBody({
       },
       span({ node: _node, children, ...props }) {
         const record = props as Record<string, unknown>;
+        const localFile = record["data-local-file"];
+        if (typeof localFile === "string" && clickableLocalFile) {
+          return (
+            <a
+              href={`#local:${encodeURIComponent(localFile)}`}
+              data-local-file={localFile}
+              title={`Preview ${localFile}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLocalFileRef.current?.(localFile);
+              }}
+              className="font-mono text-[0.9em] underline underline-offset-2"
+            >
+              {children}
+            </a>
+          );
+        }
         const wsFile = record["data-workspace-file"];
         if (typeof wsFile === "string" && clickableFile) {
           return (
@@ -479,7 +665,7 @@ export const MessageBody = memo(function MessageBody({
         return btn;
       },
     }),
-    [memberByKey, taskByNum, selfID, clickableMember, clickableTask, clickableFile],
+    [memberByKey, taskByNum, selfID, clickableMember, clickableTask, clickableFile, clickableLocalFile],
   );
 
   const rendered = useMemo(

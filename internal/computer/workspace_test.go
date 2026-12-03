@@ -305,3 +305,60 @@ func TestDaemonWorkspaceAndMemoryScopes(t *testing.T) {
 		t.Fatalf("expected empty root listing when memory dir missing, got err=%s", emptyRes.ErrorCode)
 	}
 }
+
+func TestReadLocalFile(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	docPath := filepath.Join(fakeHome, "Workspace", "ryn", "DESIGN.md")
+	if err := os.MkdirAll(filepath.Dir(docPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(docPath, []byte("# Ryn Design\n"), 0o600); err != nil {
+		t.Fatalf("write doc: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(fakeHome, ".ssh"), 0o700); err != nil {
+		t.Fatalf("mkdir .ssh: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeHome, ".ssh", "config"), []byte("Host *"), 0o600); err != nil {
+		t.Fatalf("write ssh config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeHome, "Workspace", "ryn", ".env"), []byte("KEY=1"), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeHome, "Workspace", "ryn", "cert.pem"), []byte("PEM"), 0o600); err != nil {
+		t.Fatalf("write pem: %v", err)
+	}
+
+	// Tilde path inside $HOME succeeds.
+	got, err := readLocalFile("~/Workspace/ryn/DESIGN.md")
+	if err != nil {
+		t.Fatalf("readLocalFile tilde: %v", err)
+	}
+	if got.Path != "~/Workspace/ryn/DESIGN.md" || got.Content != "# Ryn Design\n" {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+
+	// Absolute path inside $HOME succeeds.
+	gotAbs, err := readLocalFile(docPath)
+	if err != nil {
+		t.Fatalf("readLocalFile abs: %v", err)
+	}
+	if gotAbs.Content != "# Ryn Design\n" {
+		t.Fatalf("unexpected abs content: %q", gotAbs.Content)
+	}
+
+	// Paths outside $HOME, sensitive dirs, secret files, and traversal are rejected.
+	for _, bad := range []string{
+		"/etc/passwd",
+		"~/.ssh/config",
+		"~/Workspace/ryn/.env",
+		"~/Workspace/ryn/cert.pem",
+		"~/Workspace/../.ssh/config",
+		"relative/file.md",
+	} {
+		if _, err := readLocalFile(bad); err == nil {
+			t.Fatalf("expected error for %q, got nil", bad)
+		}
+	}
+}

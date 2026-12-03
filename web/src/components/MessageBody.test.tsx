@@ -173,4 +173,36 @@ describe("MessageBody @mentions", () => {
     rerender(<MessageBody body="Check `docs/plan.md` and reports/summary.md" members={members} selfID={lisi.id} />);
     expect(screen.queryByRole("link")).toBeNull();
   });
+
+  it("opens local ~/ paths and associates bare filenames in the same message to the standalone local previewer", () => {
+    const onWorkspace = vi.fn();
+    const onLocal = vi.fn();
+    const md = [
+      "Read `~/Workspace/gh/abcdlsj/ryn/DESIGN.md` and `AGENTS.md`, then review DESIGN.md.",
+      "Ignore `~/.ssh/config` and `~/Workspace/gh/abcdlsj/ryn/.env`.",
+    ].join("\n\n");
+
+    render(
+      <MessageBody
+        body={md}
+        members={members}
+        selfID={lisi.id}
+        onOpenWorkspaceFile={onWorkspace}
+        onOpenLocalFile={onLocal}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: "~/Workspace/gh/abcdlsj/ryn/DESIGN.md" }));
+    expect(onLocal).toHaveBeenLastCalledWith("~/Workspace/gh/abcdlsj/ryn/DESIGN.md");
+
+    fireEvent.click(screen.getByRole("link", { name: "AGENTS.md" }));
+    expect(onLocal).toHaveBeenLastCalledWith("~/Workspace/gh/abcdlsj/ryn/AGENTS.md");
+
+    fireEvent.click(screen.getByRole("link", { name: "DESIGN.md" }));
+    expect(onLocal).toHaveBeenLastCalledWith("~/Workspace/gh/abcdlsj/ryn/DESIGN.md");
+
+    expect(screen.queryByRole("link", { name: "~/.ssh/config" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "~/Workspace/gh/abcdlsj/ryn/.env" })).toBeNull();
+    expect(onWorkspace).not.toHaveBeenCalled();
+  });
 });

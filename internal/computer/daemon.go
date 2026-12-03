@@ -765,15 +765,32 @@ func (d *Daemon) handleWorkspaceList(req protocol.WorkspaceListFrame) {
 
 func (d *Daemon) handleWorkspaceRead(req protocol.WorkspaceReadFrame) {
 	res := &protocol.WorkspaceReadResultFrame{RequestID: req.RequestID}
-	rootDir, err := d.agentScopeDir(req.AgentMemberID, req.Scope)
+	norm, err := domain.NormalizeWorkspaceScope(req.Scope)
 	if err != nil {
 		res.ErrorCode, res.Error = workspaceErrFrame(err)
+	} else if norm == domain.ScopeLocal {
+		// Still confirm the referenced agent is hosted on this computer before reading.
+		if _, err := d.agentScopeDir(req.AgentMemberID, domain.ScopeWorkspace); err != nil {
+			res.ErrorCode, res.Error = workspaceErrFrame(err)
+		} else {
+			file, err := readLocalFile(req.Path)
+			if err != nil {
+				res.ErrorCode, res.Error = workspaceErrFrame(err)
+			} else {
+				res.File = file
+			}
+		}
 	} else {
-		file, err := readWorkspaceFile(rootDir, req.Path)
+		rootDir, err := d.agentScopeDir(req.AgentMemberID, norm)
 		if err != nil {
 			res.ErrorCode, res.Error = workspaceErrFrame(err)
 		} else {
-			res.File = file
+			file, err := readWorkspaceFile(rootDir, req.Path)
+			if err != nil {
+				res.ErrorCode, res.Error = workspaceErrFrame(err)
+			} else {
+				res.File = file
+			}
 		}
 	}
 	d.sendWS(protocol.Envelope{

@@ -168,6 +168,9 @@ func resolveWorkspaceCallScope(scope domain.WorkspaceScope) (requiredCap string,
 	if norm == domain.ScopeMemory {
 		return protocol.CapAgentMemory, domain.ScopeMemory, nil
 	}
+	if norm == domain.ScopeLocal {
+		return protocol.CapAgentWorkspace, domain.ScopeLocal, nil
+	}
 	return protocol.CapAgentWorkspace, "", nil
 }
 
@@ -175,6 +178,9 @@ func (h *computerHub) ListWorkspace(ctx context.Context, computerID, agentMember
 	requiredCap, frameScope, err := resolveWorkspaceCallScope(scope)
 	if err != nil {
 		return nil, err
+	}
+	if frameScope == domain.ScopeLocal {
+		return nil, domain.NewError(domain.CodePermissionDenied, "listing arbitrary local directories is not supported")
 	}
 	reqID := uuid.NewString()
 	resp, err := h.callWorkspace(ctx, computerID, reqID, requiredCap, protocol.Envelope{
