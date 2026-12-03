@@ -236,6 +236,53 @@ func (s *Server) handleDismissActionCard(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, map[string]any{"action_card": card})
 }
 
+func (s *Server) handleCreateActionCard(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		CardType    domain.ActionCardType     `json:"card_type"`
+		Title       string                    `json:"title"`
+		Description string                    `json:"description"`
+		Params      domain.CommandPanelParams `json:"params"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	if body.CardType != "" && body.CardType != domain.ActionCardCommandPanel {
+		writeError(w, domain.NewError(domain.CodeInvalidArgument, "unsupported action card type"))
+		return
+	}
+	msg, err := s.svc.CreateCommandPanel(r.Context(), actor, chi.URLParam(r, "convID"), app.CommandPanelCreateInput{
+		Title:       body.Title,
+		Description: body.Description,
+		Params:      body.Params,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"message": msg})
+}
+
+func (s *Server) handleExecuteActionCard(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		ButtonID string         `json:"button_id"`
+		Values   map[string]any `json:"values"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	res, err := s.svc.ExecuteCommandPanel(r.Context(), actor, chi.URLParam(r, "messageID"), app.ExecuteCommandPanelInput{
+		ButtonID: body.ButtonID,
+		Values:   body.Values,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleUpdateAgentDriver(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
 		DriverKind   domain.DriverKind   `json:"driver_kind"`

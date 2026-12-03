@@ -159,3 +159,149 @@ func TestAgentCreateActionCardLifecycle(t *testing.T) {
 		t.Fatalf("expected conflict dismissing already dismissed card, got %v", err)
 	}
 }
+
+func TestCommandPanelLifecycle(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatalf("list conversations: %v", err)
+	}
+	general := convs[0]
+
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Lin",
+		RoleText:     "Release engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Lin: %v", err)
+	}
+
+	// Validation: empty buttons must fail.
+	var domErr *domain.Error
+	if _, err := svc.CreateCommandPanel(ctx, lin, general.ID, CommandPanelCreateInput{
+		Title: "Empty",
+	}); !errors.As(err, &domErr) || domErr.Code != domain.CodeInvalidArgument {
+		t.Fatalf("expected invalid_argument for empty buttons, got %v", err)
+	}
+
+	// Agent posts a command.panel card with fields, select + toggle inputs, and buttons.
+	cardMsg, err := svc.CreateCommandPanel(ctx, lin, general.ID, CommandPanelCreateInput{
+		Title: "Release sumi v6.6.0",
+		Params: domain.CommandPanelParams{
+			Fields: []domain.CommandPanelField{
+				{Label: "Target", Value: "abcdlsj/sumi @ 1c0f641a"},
+				{Label: "Checks", Value: "160/160 passed", Tone: "online"},
+			},
+			Inputs: []domain.CommandPanelInput{
+				{
+					ID:      "version",
+					Label:   "Version",
+					Kind:    "select",
+					Default: "v6.6.0",
+					Options: []domain.CommandPanelOption{
+						{Value: "v6.5.1"},
+						{Value: "v6.6.0"},
+					},
+				},
+				{
+					ID:          "hot_upgrade",
+					Label:       "Hot-upgrade local server & desktop",
+					Kind:        "toggle",
+					DefaultBool: true,
+				},
+			},
+			Buttons: []domain.CommandPanelButton{
+				{ID: "ship", Label: "Ship v6.6.0", Variant: "primary"},
+				{ID: "dry_run", Label: "Dry run", Variant: "secondary"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCommandPanel: %v", err)
+	}
+	if cardMsg.Kind != domain.MessageKindAction || cardMsg.ActionKind != domain.ActionActionCard {
+		t.Fatalf("unexpected card message: kind=%q action_kind=%q", cardMsg.Kind, cardMsg.ActionKind)
+	}
+
+	// Invalid option value must be rejected.
+	if _, err := svc.ExecuteCommandPanel(ctx, owner, cardMsg.ID, ExecuteCommandPanelInput{
+		ButtonID: "ship",
+		Values:   map[string]any{"version": "v9.9.9"},
+	}); !errors.As(err, &domErr) || domErr.Code != domain.CodeInvalidArgument {
+		t.Fatalf("expected invalid_argument for invalid select option, got %v", err)
+	}
+
+	// Execute with valid selection -> transitions card to executed and posts structured reply mentioning @Lin.
+	execRes, err := svc.ExecuteCommandPanel(ctx, owner, cardMsg.ID, ExecuteCommandPanelInput{
+		ButtonID: "ship",
+		Values: map[string]any{
+			"version":     "v6.5.1",
+			"hot_upgrade": false,
+		},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteCommandPanel: %v", err)
+	}
+	if execRes.ActionCard.Status != domain.ActionCardExecuted || execRes.ActionCard.ExecutedByMemberID != owner.ID {
+		t.Fatalf("expected executed action card, got %+v", execRes.ActionCard)
+	}
+	var panelRes domain.CommandPanelResult
+	if err := json.Unmarshal(execRes.ActionCard.Result, &panelRes); err != nil {
+		t.Fatalf("unmarshal command panel result: %v", err)
+	}
+	if panelRes.ButtonID != "ship" || panelRes.ButtonLabel != "Ship v6.6.0" || panelRes.Values["version"] != "v6.5.1" || panelRes.Values["hot_upgrade"] != false {
+		t.Fatalf("unexpected command panel result: %+v", panelRes)
+	}
+	if !strings.Contains(execRes.ReplyMessage.BodyMarkdown, "@Lin") ||
+		!strings.Contains(execRes.ReplyMessage.BodyMarkdown, "Ship v6.6.0") ||
+		!strings.Contains(execRes.ReplyMessage.BodyMarkdown, "`version=v6.5.1`") ||
+		!strings.Contains(execRes.ReplyMessage.BodyMarkdown, "`hot_upgrade=false`") {
+		t.Fatalf("unexpected reply body: %q", execRes.ReplyMessage.BodyMarkdown)
+	}
+
+	// Second execution must conflict.
+	if _, err := svc.ExecuteCommandPanel(ctx, owner, cardMsg.ID, ExecuteCommandPanelInput{
+		ButtonID: "dry_run",
+	}); !errors.As(err, &domErr) || domErr.Code != domain.CodeConflict {
+		t.Fatalf("expected conflict on double execute, got %v", err)
+	}
+
+	// Non-dismissible card rejects dismiss; default card allows dismiss.
+	notDismissible := false
+	lockedCard, err := svc.CreateCommandPanel(ctx, lin, general.ID, CommandPanelCreateInput{
+		Title: "Mandatory ack",
+		Params: domain.CommandPanelParams{
+			Dismissible: &notDismissible,
+			Buttons:     []domain.CommandPanelButton{{ID: "ack", Label: "Acknowledge"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCommandPanel locked: %v", err)
+	}
+	if _, err := svc.DismissActionCard(ctx, owner, lockedCard.ID); !errors.As(err, &domErr) || domErr.Code != domain.CodeInvalidArgument {
+		t.Fatalf("expected invalid_argument dismissing non-dismissible card, got %v", err)
+	}
+
+	dismissCard, err := svc.CreateCommandPanel(ctx, lin, general.ID, CommandPanelCreateInput{
+		Title: "Reset runtime session",
+		Params: domain.CommandPanelParams{
+			Tone:    "danger",
+			Hint:    "irreversible",
+			Buttons: []domain.CommandPanelButton{{ID: "reset", Label: "Confirm reset", Variant: "danger"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCommandPanel danger: %v", err)
+	}
+	dismissed, err := svc.DismissActionCard(ctx, owner, dismissCard.ID)
+	if err != nil {
+		t.Fatalf("DismissActionCard command.panel: %v", err)
+	}
+	if dismissed.Status != domain.ActionCardDismissed {
+		t.Fatalf("expected dismissed status, got %+v", dismissed)
+	}
+}

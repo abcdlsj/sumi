@@ -79,7 +79,8 @@ const (
 type ActionCardType string
 
 const (
-	ActionCardAgentCreate ActionCardType = "agent.create"
+	ActionCardAgentCreate  ActionCardType = "agent.create"
+	ActionCardCommandPanel ActionCardType = "command.panel"
 )
 
 type ActionCardStatus string
@@ -116,6 +117,48 @@ type AgentCreateCardParams struct {
 type AgentCreateCardResult struct {
 	AgentID     string `json:"agent_id"`
 	DisplayName string `json:"display_name"`
+}
+
+type CommandPanelField struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	Tone  string `json:"tone,omitempty"` // "", "online", "danger", "muted"
+}
+
+type CommandPanelOption struct {
+	Value string `json:"value"`
+	Label string `json:"label,omitempty"`
+}
+
+type CommandPanelInput struct {
+	ID          string               `json:"id"`
+	Label       string               `json:"label"`
+	Kind        string               `json:"kind"` // "select" | "toggle"
+	Options     []CommandPanelOption `json:"options,omitempty"`
+	Default     string               `json:"default,omitempty"`
+	DefaultBool bool                 `json:"default_bool,omitempty"`
+}
+
+type CommandPanelButton struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Variant string `json:"variant,omitempty"` // "primary" | "secondary" | "danger" | "ghost"
+}
+
+type CommandPanelParams struct {
+	Tone        string               `json:"tone,omitempty"` // "" | "default" | "danger"
+	Badge       string               `json:"badge,omitempty"`
+	Fields      []CommandPanelField  `json:"fields,omitempty"`
+	Inputs      []CommandPanelInput  `json:"inputs,omitempty"`
+	Buttons     []CommandPanelButton `json:"buttons"`
+	Hint        string               `json:"hint,omitempty"`
+	Dismissible *bool                `json:"dismissible,omitempty"`
+}
+
+type CommandPanelResult struct {
+	ButtonID    string         `json:"button_id"`
+	ButtonLabel string         `json:"button_label"`
+	Values      map[string]any `json:"values,omitempty"`
 }
 
 type TaskStatus string

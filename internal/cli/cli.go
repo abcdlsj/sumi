@@ -1076,6 +1076,50 @@ func Run(args []string, stdout io.Writer) int {
 	agentCmd.AddCommand(agentCreateCmd)
 	root.AddCommand(agentCmd)
 
+	// Action card subcommands
+	actionCmd := &cobra.Command{Use: "action", Short: "Post interactive action cards"}
+	var panelSpec, panelSpecFile string
+	actionPanelCmd := &cobra.Command{
+		Use:   "panel <target>",
+		Short: "Post an interactive command.panel action card",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if (panelSpec == "") == (panelSpecFile == "") {
+				return fail(localError(codeInvalidArgument, errors.New("pass exactly one of --spec or --spec-file")), nil)
+			}
+			var raw []byte
+			if panelSpecFile != "" {
+				var err error
+				if panelSpecFile == "-" {
+					raw, err = io.ReadAll(cmd.InOrStdin())
+				} else {
+					raw, err = os.ReadFile(panelSpecFile)
+				}
+				if err != nil {
+					return fail(localError(codeInvalidArgument, fmt.Errorf("read --spec-file: %w", err)), nil)
+				}
+			} else {
+				raw = []byte(panelSpec)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(raw, &body); err != nil {
+				return fail(localError(codeInvalidArgument, fmt.Errorf("parse panel JSON: %w", err)), nil)
+			}
+			if _, ok := body["card_type"]; !ok {
+				body["card_type"] = "command.panel"
+			}
+			convID, err := resolveConv(args[0])
+			if err != nil {
+				return err
+			}
+			return call(http.MethodPost, "/conversations/"+convID+"/action-cards", body)
+		},
+	}
+	actionPanelCmd.Flags().StringVar(&panelSpec, "spec", "", "JSON object with title, description, and params")
+	actionPanelCmd.Flags().StringVar(&panelSpecFile, "spec-file", "", "path to JSON spec file, or '-' for stdin")
+	actionCmd.AddCommand(actionPanelCmd)
+	root.AddCommand(actionCmd)
+
 	// Channel subcommands
 	chCmd := &cobra.Command{Use: "channel", Short: "Manage channels"}
 	var chSlug, chKind, chTopic, chSrcConv string

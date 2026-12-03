@@ -205,7 +205,7 @@ export interface ThreadReplyPreview {
   created_at: string;
 }
 
-export type ActionCardType = "agent.create" | (string & {});
+export type ActionCardType = "agent.create" | "command.panel" | (string & {});
 export type ActionCardStatus = "pending" | "executed" | "dismissed";
 
 export interface ActionCardPayload<P = Record<string, unknown>, R = Record<string, unknown>> {
@@ -239,6 +239,48 @@ export interface AgentCreateProposal {
   conversation_id: string;
   proposed_by_name?: string;
   params: AgentCreateCardParams;
+}
+
+export interface CommandPanelField {
+  label: string;
+  value: string;
+  tone?: "online" | "danger" | "muted" | (string & {});
+}
+
+export interface CommandPanelOption {
+  value: string;
+  label?: string;
+}
+
+export interface CommandPanelInput {
+  id: string;
+  label: string;
+  kind: "select" | "toggle";
+  options?: CommandPanelOption[];
+  default?: string;
+  default_bool?: boolean;
+}
+
+export interface CommandPanelButton {
+  id: string;
+  label: string;
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+}
+
+export interface CommandPanelParams {
+  tone?: "default" | "danger";
+  badge?: string;
+  fields?: CommandPanelField[];
+  inputs?: CommandPanelInput[];
+  buttons: CommandPanelButton[];
+  hint?: string;
+  dismissible?: boolean;
+}
+
+export interface CommandPanelResult {
+  button_id: string;
+  button_label: string;
+  values?: Record<string, string | boolean>;
 }
 
 export interface Message {
@@ -647,6 +689,15 @@ export const api = {
   dismissActionCard: (spaceSlug: string, messageID: string) =>
     request<{ action_card: ActionCardPayload }>(`/api/v1/spaces/${spaceSlug}/action-cards/${messageID}/dismiss`, {
       method: "POST",
+    }),
+  executeActionCard: (
+    spaceSlug: string,
+    messageID: string,
+    payload: { button_id: string; values?: Record<string, string | boolean> },
+  ) =>
+    request<{ action_card: ActionCardPayload; reply_message: Message }>(`/api/v1/spaces/${spaceSlug}/action-cards/${messageID}/execute`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
   updateAgentProfile: (spaceSlug: string, agentID: string, payload: { display_name?: string; role_text?: string }) =>
     request<{ agent: Member }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}`, {
