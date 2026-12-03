@@ -249,6 +249,17 @@ jobs:
               --jq '.body' > release-notes.md || true
           fi
 
+          # Both sources can fail (no CHANGELOG section *and* a gh api hiccup leaves an
+          # empty file); never publish a blank body.
+          if [ ! -s release-notes.md ]; then
+            echo "Release notes unavailable; using a minimal fallback" >&2
+            {
+              echo "See the full changelog:"
+              echo
+              echo "https://github.com/${GH_REPO}/releases/tag/${TAG}"
+            } > release-notes.md
+          fi
+
           echo "--- release notes ---"
           cat release-notes.md
 
