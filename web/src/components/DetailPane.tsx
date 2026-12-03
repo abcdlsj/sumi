@@ -1941,6 +1941,16 @@ function AgentDetail({
                       <span className="font-mono text-footnote">{cfg.agy_effort}</span>
                     </KV>
                   )}
+                  {cfg?.codex_model && (
+                    <KV label="codex model">
+                      <span className="font-mono text-footnote">{cfg.codex_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.codex_effort && (
+                    <KV label="codex effort">
+                      <span className="font-mono text-footnote">{cfg.codex_effort}</span>
+                    </KV>
+                  )}
                 </>
               ) : (
                 <>

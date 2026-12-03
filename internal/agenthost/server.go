@@ -623,7 +623,7 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			SessionFile: filepath.Join(homeDir, "session.jsonl"),
 		}, nil)
 	case domain.DriverACP:
-		fingerprint := strings.Join([]string{
+		fpParts := []string{
 			"provider=" + cfg.Provider,
 			"command=" + strings.Join(cfg.Command, "\x00"),
 			"pi_provider=" + cfg.PiProvider,
@@ -631,7 +631,14 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			"pi_packages=" + strings.Join(cfg.PiPackages, ","),
 			"agy_model=" + cfg.AgyModel,
 			"agy_effort=" + cfg.AgyEffort,
-		}, ";")
+		}
+		if cfg.CodexModel != "" || cfg.CodexEffort != "" {
+			fpParts = append(fpParts,
+				"codex_model="+cfg.CodexModel,
+				"codex_effort="+cfg.CodexEffort,
+			)
+		}
+		fingerprint := strings.Join(fpParts, ";")
 		var bins []string
 		if len(cfg.Command) > 0 {
 			bins = []string{cfg.Command[0]}
@@ -657,14 +664,18 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 				return ryndriver.PrepareIsolation(homeDir, cfgCopy)
 			}
 		}
+		model, effort := cfg.AgyModel, cfg.AgyEffort
+		if cfg.Provider == domain.ACPProviderCodex {
+			model, effort = cfg.CodexModel, cfg.CodexEffort
+		}
 		return ryndriver.New(ryndriver.Config{
 			Provider:      cfg.Provider,
 			Command:       cfg.Command,
 			HomeDir:       homeDir,
 			SessionFile:   ryndriver.SessionStateFile(homeDir, cfg.Provider),
 			Fingerprint:   fingerprint,
-			Model:         cfg.AgyModel,
-			Effort:        cfg.AgyEffort,
+			Model:         model,
+			Effort:        effort,
 			ContextWindow: cfg.ContextWindow,
 			AfterOpen:     afterOpen,
 		}), nil

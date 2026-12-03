@@ -1017,6 +1017,7 @@ func Run(args []string, stdout io.Writer) int {
 	agentCmd := &cobra.Command{Use: "agent", Short: "Manage agents"}
 	var agName, agRole, agDriver, agSrcConv, agProvider, agBaseURL, agModel string
 	var agAgyModel, agAgyEffort string
+	var agCodexModel, agCodexEffort string
 	var agContextWindow int
 	var agCommand []string
 	agentCreateCmd := &cobra.Command{
@@ -1037,6 +1038,12 @@ func Run(args []string, stdout io.Writer) int {
 				}
 				if agAgyEffort != "" {
 					cfg["agy_effort"] = agAgyEffort
+				}
+				if agCodexModel != "" {
+					cfg["codex_model"] = agCodexModel
+				}
+				if agCodexEffort != "" {
+					cfg["codex_effort"] = agCodexEffort
 				}
 				if agContextWindow > 0 {
 					cfg["context_window"] = agContextWindow
@@ -1069,6 +1076,8 @@ func Run(args []string, stdout io.Writer) int {
 	agentCreateCmd.Flags().StringArrayVar(&agCommand, "command", nil, "acp launch command (repeatable or space-separated)")
 	agentCreateCmd.Flags().StringVar(&agAgyModel, "agy-model", "", "acp/agy model slug (e.g. gemini-4-hydrogen)")
 	agentCreateCmd.Flags().StringVar(&agAgyEffort, "agy-effort", "", "acp/agy thinking effort: low|medium|high|xhigh|max")
+	agentCreateCmd.Flags().StringVar(&agCodexModel, "codex-model", "", "acp/codex model override (e.g. gpt-5.4)")
+	agentCreateCmd.Flags().StringVar(&agCodexEffort, "codex-effort", "", "acp/codex reasoning effort: none|minimal|low|medium|high|xhigh")
 	agentCreateCmd.Flags().IntVar(&agContextWindow, "context-window", 0, "acp context window override in tokens")
 	agentCreateCmd.Flags().StringVar(&agBaseURL, "base-url", "", "builtin OpenAI-compatible base URL")
 	agentCreateCmd.Flags().StringVar(&agModel, "model", "", "builtin model")

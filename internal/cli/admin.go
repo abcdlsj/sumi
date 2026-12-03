@@ -154,6 +154,8 @@ type adminDriverFlags struct {
 	piPackages    []string
 	agyModel      string
 	agyEffort     string
+	codexModel    string
+	codexEffort   string
 	contextWindow int
 	baseURL       string
 	model         string
@@ -169,6 +171,8 @@ func (f *adminDriverFlags) bind(cmd *cobra.Command, defaultDriver string) {
 	cmd.Flags().StringSliceVar(&f.piPackages, "pi-package", nil, "acp/pi npm:<pkg> plugin (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&f.agyModel, "agy-model", "", "acp/agy model slug (e.g. gemini-4-neon)")
 	cmd.Flags().StringVar(&f.agyEffort, "agy-effort", "", "acp/agy thinking effort: low|medium|high|xhigh|max")
+	cmd.Flags().StringVar(&f.codexModel, "codex-model", "", "acp/codex model override (e.g. gpt-5.4)")
+	cmd.Flags().StringVar(&f.codexEffort, "codex-effort", "", "acp/codex reasoning effort: none|minimal|low|medium|high|xhigh")
 	cmd.Flags().IntVar(&f.contextWindow, "context-window", 0, "acp context window override in tokens")
 	cmd.Flags().StringVar(&f.baseURL, "base-url", "", "builtin OpenAI-compatible base URL")
 	cmd.Flags().StringVar(&f.model, "model", "", "builtin model")
@@ -199,6 +203,12 @@ func (f *adminDriverFlags) toConfig() (string, map[string]any, error) {
 		}
 		if f.agyEffort != "" {
 			cfg["agy_effort"] = f.agyEffort
+		}
+		if f.codexModel != "" {
+			cfg["codex_model"] = f.codexModel
+		}
+		if f.codexEffort != "" {
+			cfg["codex_effort"] = f.codexEffort
 		}
 		if f.contextWindow > 0 {
 			cfg["context_window"] = f.contextWindow

@@ -60,4 +60,24 @@ func TestCLIAgentCreateForwardsAgyFlags(t *testing.T) {
 	if cfg["provider"] != "agy" || cfg["agy_model"] != "gemini-4-hydrogen" || cfg["agy_effort"] != "low" || cfg["context_window"] != float64(200_000) {
 		t.Fatalf("unexpected driver_config: %#v", cfg)
 	}
+
+	out.Reset()
+	gotBody = nil
+	code = Run([]string{
+		"agent", "create",
+		"--name", "Orion",
+		"--role", "Codex reviewer",
+		"--driver", "acp",
+		"--provider", "codex",
+		"--codex-model", "gpt-5.4",
+		"--codex-effort", "high",
+		"--context-window", "272000",
+	}, &out)
+	if code != 0 {
+		t.Fatalf("codex agent create exit=%d out=%s", code, out.String())
+	}
+	cfg, _ = gotBody["driver_config"].(map[string]any)
+	if cfg["provider"] != "codex" || cfg["codex_model"] != "gpt-5.4" || cfg["codex_effort"] != "high" || cfg["context_window"] != float64(272_000) {
+		t.Fatalf("unexpected codex driver_config: %#v", cfg)
+	}
 }

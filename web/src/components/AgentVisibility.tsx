@@ -257,6 +257,25 @@ export function agentModelBadge(member: Member): { label: string; tooltip: strin
       tooltip: ["agy", model, cfg?.agy_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
     };
   }
+  if (provider === "codex") {
+    const model = runtimeModel || cfg?.codex_model?.trim();
+    if (model) {
+      return {
+        label: model,
+        tooltip: ["codex", model, cfg?.codex_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
+      };
+    }
+    if (cmd.length >= 2 && cmd[0] === "ak") {
+      return {
+        label: cmd[1],
+        tooltip: ["codex", cfg?.codex_effort?.trim(), cmd.join(" ")].filter(Boolean).join(" · "),
+      };
+    }
+    return {
+      label: "codex",
+      tooltip: ["codex", cfg?.codex_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
+    };
+  }
   if (provider === "pi") {
     const rawModel = runtimeModel || cfg?.pi_model?.trim() || "";
     const shortModel = rawModel.includes("/") ? rawModel.slice(rawModel.lastIndexOf("/") + 1) : rawModel;

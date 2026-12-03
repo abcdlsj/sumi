@@ -14,6 +14,7 @@ import {
   type ACPProvider,
   type AgentCreateProposal,
   type AgyEffort,
+  type CodexEffort,
   type Computer,
   type DriverConfigInput,
   type DriverKind,
@@ -39,6 +40,16 @@ const AGY_EFFORT_OPTIONS: { value: "" | AgyEffort; label: string; description: s
   { value: "max", label: "Max", description: "Maximum reasoning effort where supported" },
 ];
 
+const CODEX_EFFORT_OPTIONS: { value: "" | CodexEffort; label: string; description: string }[] = [
+  { value: "", label: "Host default", description: "Follow the host Codex config.toml default" },
+  { value: "none", label: "None", description: "Disable reasoning where supported" },
+  { value: "minimal", label: "Minimal", description: "Very light reasoning for fastest replies" },
+  { value: "low", label: "Low", description: "Fast replies with light reasoning" },
+  { value: "medium", label: "Medium", description: "Balanced reasoning depth and speed" },
+  { value: "high", label: "High", description: "Deep reasoning for complex engineering tasks" },
+  { value: "xhigh", label: "Extra High", description: "Maximum reasoning effort where supported" },
+];
+
 export const ROLE_PRESETS = [
   { label: "Engineer", text: "Senior software engineer. Reads the codebase, proposes small, reviewed changes, and reports results concisely." },
   { label: "Researcher", text: "Research assistant. Gathers sources, compares options, and writes short summaries with links." },
@@ -54,6 +65,8 @@ export interface DriverDraft {
   piPackages: string;
   agyModel: string;
   agyEffort: "" | AgyEffort;
+  codexModel: string;
+  codexEffort: "" | CodexEffort;
   /** Context window in tokens as typed; empty keeps the runtime default. */
   contextWindow: string;
   baseURL: string;
@@ -110,6 +123,8 @@ export function draftFromAgent(m?: Member, computer?: Computer): DriverDraft {
     piPackages: cfg?.pi_packages?.join(", ") ?? "",
     agyModel: cfg?.agy_model ?? "",
     agyEffort: cfg?.agy_effort ?? "",
+    codexModel: cfg?.codex_model ?? "",
+    codexEffort: cfg?.codex_effort ?? "",
     contextWindow: cfg?.context_window ? String(cfg.context_window) : "",
     baseURL: cfg?.base_url ?? "",
     model: cfg?.model ?? "",
@@ -130,6 +145,8 @@ export function draftFromTemplate(tpl: AgentTemplate, computer?: Computer): Driv
     piPackages: cfg.pi_packages?.join(", ") ?? "",
     agyModel: cfg.agy_model ?? "",
     agyEffort: cfg.agy_effort ?? "",
+    codexModel: cfg.codex_model ?? "",
+    codexEffort: cfg.codex_effort ?? "",
     contextWindow: cfg.context_window ? String(cfg.context_window) : "",
     baseURL: cfg.base_url ?? "",
     model: cfg.model ?? "",
@@ -149,6 +166,8 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
     piPackages: keep(fromTemplate.piPackages, current.piPackages),
     agyModel: keep(fromTemplate.agyModel, current.agyModel),
     agyEffort: fromTemplate.agyEffort || current.agyEffort,
+    codexModel: keep(fromTemplate.codexModel, current.codexModel),
+    codexEffort: fromTemplate.codexEffort || current.codexEffort,
     contextWindow: keep(fromTemplate.contextWindow, current.contextWindow),
     baseURL: keep(fromTemplate.baseURL, current.baseURL),
     model: keep(fromTemplate.model, current.model),
@@ -199,6 +218,10 @@ export function driverInput(d: DriverDraft): DriverConfigInput {
     if (d.provider === "agy") {
       if (d.agyModel.trim()) cfg.agy_model = d.agyModel.trim();
       if (d.agyEffort) cfg.agy_effort = d.agyEffort;
+    }
+    if (d.provider === "codex") {
+      if (d.codexModel.trim()) cfg.codex_model = d.codexModel.trim();
+      if (d.codexEffort) cfg.codex_effort = d.codexEffort;
     }
     return cfg;
   }
@@ -264,6 +287,8 @@ export function DriverFields({
       draft.piPackages.trim() ||
       draft.agyModel.trim() ||
       draft.agyEffort ||
+      draft.codexModel.trim() ||
+      draft.codexEffort ||
       draft.contextWindow.trim(),
   );
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
@@ -411,6 +436,31 @@ export function DriverFields({
                     value={draft.agyEffort}
                     onChange={(v) => set({ agyEffort: v as "" | AgyEffort })}
                     options={AGY_EFFORT_OPTIONS}
+                  />
+                </div>
+              )}
+              {draft.provider === "codex" && (
+                <div className="space-y-3 pt-2 border-t border-line">
+                  <p className="text-footnote text-fg-3 leading-snug">
+                    Optional Codex overrides. Leave empty to follow the host ~/.codex/config.toml default.
+                  </p>
+                  <Field
+                    label="codex model"
+                    optional
+                    leading={<Bot />}
+                    value={draft.codexModel}
+                    onChange={(e) => set({ codexModel: e.target.value })}
+                    placeholder="gpt-5.4"
+                    hint="Model name passed to codex app-server (changing it starts a fresh session)."
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <Select
+                    label="codex effort"
+                    optional
+                    value={draft.codexEffort}
+                    onChange={(v) => set({ codexEffort: v as "" | CodexEffort })}
+                    options={CODEX_EFFORT_OPTIONS}
                   />
                 </div>
               )}

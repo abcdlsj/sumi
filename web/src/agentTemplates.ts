@@ -38,6 +38,10 @@ function sanitizeDriverConfig(kind: DriverKind, raw?: DriverConfigView): Omit<Dr
       if (raw.agy_model?.trim()) out.agy_model = raw.agy_model.trim();
       if (raw.agy_effort) out.agy_effort = raw.agy_effort;
     }
+    if (raw.provider === "codex") {
+      if (raw.codex_model?.trim()) out.codex_model = raw.codex_model.trim();
+      if (raw.codex_effort) out.codex_effort = raw.codex_effort;
+    }
     return out;
   }
   const out: Omit<DriverConfigView, "api_key_set"> = {};
@@ -174,6 +178,10 @@ export function templateDriverSummary(tpl: Pick<AgentTemplate, "driver_kind" | "
     if (provider === "agy") {
       const detail = [tpl.driver_config.agy_model, tpl.driver_config.agy_effort].filter(Boolean).join(" · ");
       if (detail) return `agy · ${detail}`;
+    }
+    if (provider === "codex") {
+      const detail = [tpl.driver_config.codex_model, tpl.driver_config.codex_effort].filter(Boolean).join(" · ");
+      if (detail) return `codex · ${detail}`;
     }
     return provider;
   }

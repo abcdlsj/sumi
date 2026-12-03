@@ -55,6 +55,15 @@ func TestNormalizeDriverConfig(t *testing.T) {
 			DriverConfig{Provider: "agy", AgyModel: "gemini 4"}, "driver_config.agy_model", DriverConfig{}},
 		{"acp agy invalid effort", DriverACP,
 			DriverConfig{Provider: "agy", AgyEffort: "ultra"}, "driver_config.agy_effort", DriverConfig{}},
+		{"acp codex overrides", DriverACP,
+			DriverConfig{Provider: "codex", CodexModel: " gpt-5.4 ", CodexEffort: " HIGH ", ContextWindow: 272_000}, "",
+			DriverConfig{Provider: "codex", CodexModel: "gpt-5.4", CodexEffort: "high", ContextWindow: 272_000}},
+		{"acp codex override needs codex provider", DriverACP,
+			DriverConfig{Provider: "agy", CodexModel: "gpt-5.4"}, "require provider codex", DriverConfig{}},
+		{"acp codex model whitespace", DriverACP,
+			DriverConfig{Provider: "codex", CodexModel: "gpt 5"}, "driver_config.codex_model", DriverConfig{}},
+		{"acp codex invalid effort", DriverACP,
+			DriverConfig{Provider: "codex", CodexEffort: "ultra"}, "driver_config.codex_effort", DriverConfig{}},
 		{"acp context window per provider", DriverACP,
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}, "",
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}},
@@ -112,6 +121,10 @@ func TestDriverConfigRedactShapes(t *testing.T) {
 	raw, _ = json.Marshal(DriverConfig{Provider: "agy", AgyModel: "gemini-4-hydrogen", AgyEffort: "low", ContextWindow: 200_000}.Redact(DriverACP))
 	if string(raw) != `{"provider":"agy","agy_model":"gemini-4-hydrogen","agy_effort":"low","context_window":200000}` {
 		t.Fatalf("acp agy override view = %s", raw)
+	}
+	raw, _ = json.Marshal(DriverConfig{Provider: "codex", CodexModel: "gpt-5.4", CodexEffort: "high", ContextWindow: 272_000}.Redact(DriverACP))
+	if string(raw) != `{"provider":"codex","codex_model":"gpt-5.4","codex_effort":"high","context_window":272000}` {
+		t.Fatalf("acp codex override view = %s", raw)
 	}
 }
 

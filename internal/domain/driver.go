@@ -30,6 +30,18 @@ func IsValidAgyEffort(effort string) bool {
 	return false
 }
 
+// CodexEfforts lists valid reasoning effort levels accepted by codex app-server.
+var CodexEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+
+func IsValidCodexEffort(effort string) bool {
+	for _, known := range CodexEfforts {
+		if effort == known {
+			return true
+		}
+	}
+	return false
+}
+
 func IsACPProvider(p string) bool {
 	for _, known := range ACPProviders {
 		if p == known {
@@ -81,6 +93,9 @@ type DriverConfig struct {
 	// acp/agy: per-agent model and thinking effort sent via ACP session/set_config_option.
 	AgyModel  string `json:"agy_model,omitempty"`
 	AgyEffort string `json:"agy_effort,omitempty"`
+	// acp/codex: per-agent model and reasoning effort sent via codex app-server thread/turn params.
+	CodexModel  string `json:"codex_model,omitempty"`
+	CodexEffort string `json:"codex_effort,omitempty"`
 	// ContextWindow overrides the runtime's context window in tokens for pi, codex, claude and agy.
 	ContextWindow int `json:"context_window,omitempty"`
 }
@@ -135,6 +150,8 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 		}
 		out.AgyModel = strings.TrimSpace(cfg.AgyModel)
 		out.AgyEffort = strings.ToLower(strings.TrimSpace(cfg.AgyEffort))
+		out.CodexModel = strings.TrimSpace(cfg.CodexModel)
+		out.CodexEffort = strings.ToLower(strings.TrimSpace(cfg.CodexEffort))
 		if cfg.ContextWindow != 0 {
 			lo, hi := MinContextWindow, MaxContextWindow
 			if out.Provider == ACPProviderClaude {
@@ -168,6 +185,17 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			}
 			if out.AgyEffort != "" && !IsValidAgyEffort(out.AgyEffort) {
 				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.agy_effort must be one of low, medium, high, xhigh, max")
+			}
+		}
+		if out.CodexModel != "" || out.CodexEffort != "" {
+			if out.Provider != ACPProviderCodex {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_model and codex_effort require provider codex")
+			}
+			if strings.ContainsAny(out.CodexModel, " \t\n") {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_model must not contain whitespace")
+			}
+			if out.CodexEffort != "" && !IsValidCodexEffort(out.CodexEffort) {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_effort must be one of none, minimal, low, medium, high, xhigh")
 			}
 		}
 		return out, nil
@@ -205,6 +233,7 @@ func (c DriverConfig) Redact(kind DriverKind) DriverConfigView {
 		v.Provider, v.Command = c.Provider, c.Command
 		v.PiProvider, v.PiModel, v.PiPackages = c.PiProvider, c.PiModel, c.PiPackages
 		v.AgyModel, v.AgyEffort = c.AgyModel, c.AgyEffort
+		v.CodexModel, v.CodexEffort = c.CodexModel, c.CodexEffort
 		v.ContextWindow = c.ContextWindow
 	}
 	return v
@@ -225,6 +254,9 @@ type DriverConfigView struct {
 
 	AgyModel  string `json:"agy_model,omitempty"`
 	AgyEffort string `json:"agy_effort,omitempty"`
+
+	CodexModel  string `json:"codex_model,omitempty"`
+	CodexEffort string `json:"codex_effort,omitempty"`
 
 	ContextWindow int `json:"context_window,omitempty"`
 }
@@ -247,8 +279,10 @@ func (v DriverConfigView) MarshalJSON() ([]byte, error) {
 			PiPackages    []string `json:"pi_packages,omitempty"`
 			AgyModel      string   `json:"agy_model,omitempty"`
 			AgyEffort     string   `json:"agy_effort,omitempty"`
+			CodexModel    string   `json:"codex_model,omitempty"`
+			CodexEffort   string   `json:"codex_effort,omitempty"`
 			ContextWindow int      `json:"context_window,omitempty"`
-		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.ContextWindow})
+		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.CodexModel, v.CodexEffort, v.ContextWindow})
 	default:
 		type plain DriverConfigView
 		return json.Marshal(plain(v))

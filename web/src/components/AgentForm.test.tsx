@@ -192,6 +192,35 @@ describe("AgentForm", () => {
     );
   });
 
+  it("configures a Codex agent with model, reasoning effort and context window", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    const codexComputer: Computer = { ...computer, acp_providers: ["pi", "codex"] };
+    render(<AgentForm spaceSlug="s" computers={[codexComputer]} onCreated={() => {}} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: /Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "272000" } });
+    fireEvent.change(screen.getByLabelText(/codex model/), { target: { value: " gpt-5.4 " } });
+    fireEvent.click(screen.getByRole("button", { name: /codex effort/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^High/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          driver_kind: "acp",
+          driver_config: {
+            provider: "codex",
+            codex_model: "gpt-5.4",
+            codex_effort: "high",
+            context_window: 272000,
+          },
+        }),
+      ),
+    );
+  });
+
   it("prefills from an existing agent copy with a unique name and copies driver settings", async () => {
     const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
     render(

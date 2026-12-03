@@ -201,7 +201,16 @@ describe("AgentVisibility", () => {
           driver_config: { provider: "codex", command: ["ak", "bili-codex"] },
         },
       }),
-    ).toEqual({ label: "gpt-5.6-sol", tooltip: "codex · ak bili-codex" });
+    ).toEqual({ label: "gpt-5.6-sol", tooltip: "codex · gpt-5.6-sol · ak bili-codex" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: {
+          ...lin.agent!,
+          driver_config: { provider: "codex", codex_model: "gpt-5.4", codex_effort: "high" },
+        },
+      }),
+    ).toEqual({ label: "gpt-5.4", tooltip: "codex · gpt-5.4 · high" });
     expect(
       agentModelBadge({
         ...lin,
