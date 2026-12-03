@@ -2,6 +2,19 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.6.0] - 2026-12-03
+
+This release migrates CLI agent drivers to the standalone `ryn` SDK (`v0.1.0`), adds in-conversation search (`Cmd+F`), local file preview modal, task unread badges with Mark all read, customizable agent pixel avatars with 256 preset colorways, Codex model/effort overrides, and lower-friction `sumi` CLI task and message workflows.
+
+### Added
+- **Unified `ryn` SDK drivers**: Migrated `codex`, `claude`, `pi`, `agy`, and `acp` CLI drivers to `github.com/abcdlsj/ryn v0.1.0`, surfacing live `runtime_model` in agent UI.
+- **Codex model & effort controls**: Added `codex_model` and `codex_effort` overrides in driver configuration and agent settings UI.
+- **Agent pixel avatars & runtime controls**: Persisted `avatar_seed` with 16 curated presets, 256 colorway combinations, dice shuffle, `Seed` (name-seed) toggle, avatar Save flow, and unified runtime action confirmations.
+- **In-conversation search**: Added `Cmd+F` search bar in conversations with automatic history loading and message jump.
+- **Local file preview modal**: Added standalone preview modal for local files referenced in messages with restored `.md-doc` Markdown typography rhythm.
+- **Task unread indicators**: Surfaced task unread badges, added **Mark all read**, and synchronized space-level unread dots.
+- **CLI ergonomics**: Added `--body-file` and safer literal newline handling for `sumi send`, plus `@me`/`@name` shortcuts, batch operations, and atomic status + comment updates for `sumi task`.
+
 ## [6.5.0] - 2026-12-03
 
 This release adds native Codex `app-server` support, channel rename and visibility controls, a Settings About page, and fixes CJK IME input duplication and lightbox scroll loss.
