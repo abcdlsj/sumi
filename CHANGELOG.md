@@ -4,6 +4,8 @@ All notable user-facing changes to Sumi are documented in this file.
 
 ## [6.5.0] - 2026-12-03
 
+This release adds native Codex `app-server` support, channel rename and visibility controls, a Settings About page, and fixes CJK IME input duplication and lightbox scroll loss.
+
 ### Added
 - Native Codex `app-server` driver support for running Codex agents directly in Sumi.
 - Channel management controls to rename channels and toggle public/private visibility.
@@ -17,6 +19,8 @@ All notable user-facing changes to Sumi are documented in this file.
 - Added `UILaunchScreen` to the iOS app `Info.plist` for proper full-screen display.
 
 ## [6.4.1] - 2026-12-03
+
+This release adds an offline fallback screen, text-selection quote replies, default `Cmd/Ctrl+Enter` sending, and unified computer pairing in the Computers view.
 
 ### Added
 - Offline fallback page in the desktop/web client when the server is unreachable.
