@@ -695,6 +695,49 @@ html.desktop .titlebar-drag textarea {
 .md > h4:first-child {
   margin-top: 0;
 }
+/* Document-mode Markdown preview (file modal & workspace preview): roomier paragraph & section rhythm than chat. */
+.md.md-doc {
+  line-height: 1.65;
+}
+.md.md-doc > * + * {
+  margin-top: 0.85em;
+}
+.md.md-doc h1 {
+  font-size: 1.45em;
+  margin-top: 1.4em;
+  padding-bottom: 0.3em;
+}
+.md.md-doc h2 {
+  font-size: 1.25em;
+  margin-top: 1.3em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--line);
+}
+.md.md-doc h3 {
+  font-size: 1.1em;
+  margin-top: 1.1em;
+}
+.md.md-doc h4 {
+  font-size: 1em;
+  margin-top: 0.95em;
+}
+.md.md-doc > h1:first-child,
+.md.md-doc > h2:first-child,
+.md.md-doc > h3:first-child,
+.md.md-doc > h4:first-child {
+  margin-top: 0;
+}
+.md.md-doc li + li {
+  margin-top: 0.3em;
+}
+.md.md-doc li > p + p {
+  margin-top: 0.5em;
+}
+.md.md-doc hr {
+  margin: 1.25em 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
 /* Tables size to their content inside a hairline card; MessageBody wraps them in .md-table. */
 .md .md-table {
   width: fit-content;

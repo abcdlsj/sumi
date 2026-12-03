@@ -444,7 +444,7 @@ export function AgentWorkspace({
           ) : showingHtmlPreview && fileContent ? (
             <HtmlPreview title={fileName} html={fileContent.content} />
           ) : fileContent && md && viewMode === "preview" ? (
-            <div className="p-4 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
+            <div className="p-4 sm:p-5 text-[length:var(--msg-font-size)] text-fg md md-doc">
               <MessageBody
                 body={fileContent.content}
                 members={boot.members}

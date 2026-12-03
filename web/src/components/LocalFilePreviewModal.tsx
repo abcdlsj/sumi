@@ -193,7 +193,7 @@ export function LocalFilePreviewModal({
               />
             </div>
           ) : file && md && viewMode === "preview" ? (
-            <div className="p-5 sm:p-6 max-w-none">
+            <div className="p-5 sm:p-6 max-w-none text-[length:var(--msg-font-size)] text-fg md md-doc">
               <MessageBody body={file.content} members={[]} />
             </div>
           ) : file ? (
