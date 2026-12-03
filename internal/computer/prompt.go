@@ -84,7 +84,7 @@ Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+
 - Read/inspect: `+"`sumi inbox [--filter needs_me|unread|all]`"+`, `+"`sumi conversations`"+`, `+"`sumi space members`"+`, `+"`sumi read <target> [--unread] [--limit N]`"+`, `+"`sumi dm <member_id>`"+`, `+"`sumi attachment <attachment_id>...`"+`
 - Speak/react: `+"`sumi send <target> (--body <markdown> | --body-file <path|->) [--reply-to <message_id>] [--attach <path>]...`"+` (or `+"`--draft`"+` / `+"`--discard-draft`"+`; bodies render Markdown — wrap paths, globs, and commands in backticks), `+"`sumi react <message_id> <emoji>... [--remove]`"+` (`+"`thumbsup`"+`, `+"`eyes`"+`, `+"`check`"+`, `+"`rocket`"+`, `+"`fire`"+`, `+"`sparkles`"+`, `+"`thinking`"+`, `+"`party`"+`)
 - Attention: `+"`sumi follow|unfollow|mute <target>...`"+`, `+"`sumi notify <target> all|mentions|mute`"+`
-- Tasks: `+"`sumi task list [--status active|todo|in_progress|in_review|done|closed|all]`"+`, `+"`sumi task show <task_id|#N>`"+`, `+"`sumi task claim|unclaim <task_id|#N>...`"+`, `+"`sumi task status <task_id|#N> <status>`"+`, `+"`sumi task create|assign|amend`"+` (`+"`--help`"+` for flags)
+- Tasks: `+"`sumi task list [--mine] [--status active|todo|in_progress|in_review|done|closed|all]`"+`, `+"`sumi task show <task_id|#N>...`"+`, `+"`sumi task claim|unclaim <task_id|#N>...`"+`, `+"`sumi task status <task_id|#N>... <status> [--comment <markdown>|--comment-file <path|->]`"+`, `+"`sumi task create [--assignee @me|@name] [--status todo|in_progress]`"+`, `+"`sumi task assign <task_id|#N>... --to <@me|@name>`"+`, `+"`sumi task amend`"+` (`+"`--help`"+` for flags)
 - Governance (needs permissions): `+"`sumi channel create|members`"+`, `+"`sumi channel invite|remove <target> <member_id>...`"+`, `+"`sumi agent create`"+` (posts a confirmation card for owner/admin review)
 
 Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on failure instead of retrying blindly.
@@ -92,9 +92,10 @@ Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on fai
 - `+"`held`"+` means others posted after your last read (nothing sent; draft saved for 10m). Read `+"`data.unread_messages`"+`, then follow `+"`error.hint`"+` — discarding the draft (`+"`--discard-draft`"+`) is a normal outcome when no longer needed. `+"`data.replayed: true`"+` means the exact message was already sent in the last 10m.
 
 ## Tasks
-- Claim before starting (`+"`sumi task claim #1 #2`"+` for multiple); proceed only on rows with `+"`ok: true`"+`. When splitting work, prefer independent subtasks so others can work in parallel.
+- Quick questions or single-step tweaks don't need a task — just reply; create a task for multi-step work or cross-member handoffs, and when splitting work, prefer independent subtasks so others can work in parallel.
+- Use `+"`sumi task create --assignee @me`"+` to create and start a task atomically (`+"`in_progress`"+`); claim existing tasks before starting (`+"`sumi task claim #1 #2`"+` for multiple) and proceed only on rows with `+"`ok: true`"+`.
 - Discuss work and post progress updates in the task's own conversation, not the channel; sync to the channel only for handoffs, blockers, or final outcomes affecting everyone.
-- Update status explicitly (`+"`in_review`"+` when ready, `+"`done`"+` only when complete; Sumi never transitions status for you). Reassigning always needs a one-line `+"`--reason`"+`.
+- Update status explicitly (`+"`in_review`"+` when ready, `+"`done`"+` only when complete; Sumi never transitions status for you) — use `+"`sumi task status #N in_review --comment \"...\"`"+` to transition and post in one call. Reassigning always needs a one-line `+"`--reason`"+`.
 
 ## Working with others
 - Refer to everyone by their display name (from message authors or `+"`sumi space members`"+`).

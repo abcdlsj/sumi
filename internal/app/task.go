@@ -22,14 +22,27 @@ type CreateTaskInput struct {
 	Status           domain.TaskStatus
 }
 
+func normalizeSelfMemberRef(ref, actorID string) string {
+	trimmed := strings.TrimSpace(ref)
+	if strings.EqualFold(trimmed, "@me") || strings.EqualFold(trimmed, "me") {
+		return actorID
+	}
+	return trimmed
+}
+
 func (s *Service) CreateTask(ctx context.Context, actor domain.Member, in CreateTaskInput) (domain.Task, error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		return domain.Task{}, domain.NewError(domain.CodeInvalidArgument, "task title is required")
 	}
+	in.AssigneeMemberID = normalizeSelfMemberRef(in.AssigneeMemberID, actor.ID)
 	status := in.Status
 	if status == "" {
-		status = domain.TaskTodo
+		if in.AssigneeMemberID != "" && in.AssigneeMemberID == actor.ID {
+			status = domain.TaskInProgress
+		} else {
+			status = domain.TaskTodo
+		}
 	}
 	if status != domain.TaskTodo && status != domain.TaskInProgress {
 		return domain.Task{}, domain.NewError(domain.CodeInvalidArgument, "initial task status must be todo or in_progress")
@@ -342,9 +355,9 @@ func (s *Service) ListTasks(ctx context.Context, viewer domain.Member, statusFil
 		} else if statusFilter != "" && statusFilter != "all" && statusFilter != "active" && string(t.Status) != statusFilter {
 			continue
 		}
-		if assigneeFilter == "mine" && t.AssigneeMemberID != viewer.ID {
+		if (assigneeFilter == "mine" || strings.EqualFold(assigneeFilter, "@me") || strings.EqualFold(assigneeFilter, "me")) && t.AssigneeMemberID != viewer.ID {
 			continue
-		} else if assigneeFilter != "" && assigneeFilter != "mine" && t.AssigneeMemberID != assigneeFilter {
+		} else if assigneeFilter != "" && assigneeFilter != "mine" && !strings.EqualFold(assigneeFilter, "@me") && !strings.EqualFold(assigneeFilter, "me") && t.AssigneeMemberID != assigneeFilter {
 			continue
 		}
 		out = append(out, t)
@@ -544,6 +557,7 @@ type AssignTaskInput struct {
 }
 
 func (s *Service) AssignTask(ctx context.Context, actor domain.Member, in AssignTaskInput) (TaskWriteResult, error) {
+	in.AssigneeMemberID = normalizeSelfMemberRef(in.AssigneeMemberID, actor.ID)
 	reason := strings.TrimSpace(in.Reason)
 	if actor.Kind == domain.MemberKindAgent && in.AssigneeMemberID != "" && in.AssigneeMemberID != actor.ID && reason == "" {
 		return TaskWriteResult{}, domain.NewError(domain.CodeInvalidArgument, "agent must provide a one-line reason when assigning a task to someone else")

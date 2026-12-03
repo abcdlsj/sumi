@@ -31,6 +31,11 @@ type taskRef struct {
 	ConversationID string `json:"conversation_id"`
 }
 
+type memberRef struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+}
+
 // resolveTarget turns a user-facing target into a conversation id.
 func resolveTarget(c *Client, target string) (string, *EnvelopeError) {
 	raw := strings.TrimSpace(target)
@@ -213,6 +218,60 @@ func (c *Client) listTasks() ([]taskRef, *EnvelopeError) {
 	c.tasksCache = parsed.Tasks
 	c.tasksCached = true
 	return parsed.Tasks, nil
+}
+
+// resolveMemberRef resolves `@me`/`me` (passed through as `@me` for server-side actor resolution),
+// `@name` (looked up via GET /space/members), or a bare member id.
+func resolveMemberRef(c *Client, raw string) (string, *EnvelopeError) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if strings.EqualFold(s, "@me") || strings.EqualFold(s, "me") {
+		return "@me", nil
+	}
+	if !strings.HasPrefix(s, "@") {
+		return s, nil
+	}
+	name := strings.TrimSpace(strings.TrimPrefix(s, "@"))
+	if name == "" {
+		return "", localError(codeInvalidArgument, fmt.Errorf("member handle needs a name: `@name` or `@me`"))
+	}
+	members, e := c.listMembers()
+	if e != nil {
+		return "", e
+	}
+	for _, m := range members {
+		if strings.EqualFold(m.DisplayName, name) || m.ID == name {
+			return m.ID, nil
+		}
+	}
+	return "", targetNotFound(fmt.Sprintf("no member @%s in this space", name))
+}
+
+func (c *Client) listMembers() ([]memberRef, *EnvelopeError) {
+	c.membersMu.Lock()
+	defer c.membersMu.Unlock()
+	if c.membersCached {
+		return c.membersCache, nil
+	}
+
+	status, raw, err := c.Do(http.MethodGet, "/space/members", nil)
+	if err != nil {
+		return nil, localError(codeUnavailable, err)
+	}
+	if e, _ := responseError(status, raw); e != nil {
+		return nil, e
+	}
+	var parsed struct {
+		Members []memberRef `json:"members"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, localError(codeInternal, err)
+	}
+	c.membersCache = parsed.Members
+	c.membersCached = true
+	return parsed.Members, nil
 }
 
 func targetNotFound(message string) *EnvelopeError {

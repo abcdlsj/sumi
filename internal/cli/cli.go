@@ -32,12 +32,15 @@ type Client struct {
 	httpClient  *http.Client
 	retryDelays []time.Duration
 
-	convsMu     sync.Mutex
-	convsCached bool
-	convsCache  []conversationRef
-	tasksMu     sync.Mutex
-	tasksCached bool
-	tasksCache  []taskRef
+	convsMu       sync.Mutex
+	convsCached   bool
+	convsCache    []conversationRef
+	tasksMu       sync.Mutex
+	tasksCached   bool
+	tasksCache    []taskRef
+	membersMu     sync.Mutex
+	membersCached bool
+	membersCache  []memberRef
 }
 
 const cliBatchConcurrency = 4
@@ -708,54 +711,109 @@ func Run(args []string, stdout io.Writer) int {
 	}
 	taskCmd := &cobra.Command{Use: "task", Short: "Manage tasks"}
 	taskCmd.AddCommand(&cobra.Command{
-		Use:   "show <task_id|#N>",
-		Short: "Show one task",
-		Args:  cobra.ExactArgs(1),
+		Use:   "show <task_id|#N>...",
+		Short: "Show one or more tasks",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := resolveTaskArg(a[0])
-			if err != nil {
-				return err
-			}
-			return call(http.MethodGet, "/tasks/"+id, nil)
-		},
-	})
-	var taskStatusFilter, taskAssigneeFilter string
-	taskListCmd := &cobra.Command{
-		Use: "list",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return call(http.MethodGet, fmt.Sprintf("/tasks?status=%s&assignee=%s", taskStatusFilter, taskAssigneeFilter), nil)
-		},
-	}
-	taskListCmd.Flags().StringVar(&taskStatusFilter, "status", "active", "status filter")
-	taskListCmd.Flags().StringVar(&taskAssigneeFilter, "assignee", "", "assignee filter")
-	taskCmd.AddCommand(taskListCmd)
-
-	var tcChannel, tcSource, tcTitle, tcDesc, tcAssignee string
-	taskCreateCmd := &cobra.Command{
-		Use: "create",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			channelID := tcChannel
-			if channelID != "" {
-				resolved, err := resolveConv(channelID)
+			if len(a) == 1 {
+				id, err := resolveTaskArg(a[0])
 				if err != nil {
 					return err
 				}
+				return call(http.MethodGet, "/tasks/"+id, nil)
+			}
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			return writeBatch(a, func(raw string) (any, *EnvelopeError) {
+				id, e := resolveTaskID(c, raw)
+				if e != nil {
+					return nil, e
+				}
+				return c.callData(http.MethodGet, "/tasks/"+id, nil)
+			})
+		},
+	})
+	var taskStatusFilter, taskAssigneeFilter string
+	var taskListMine bool
+	taskListCmd := &cobra.Command{
+		Use: "list",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			assignee := strings.TrimSpace(taskAssigneeFilter)
+			if taskListMine {
+				assignee = "mine"
+			} else if assignee != "" {
+				c, err := NewFromEnv()
+				if err != nil {
+					return fail(localError(codeUnauthenticated, err), nil)
+				}
+				resolved, e := resolveMemberRef(c, assignee)
+				if e != nil {
+					return fail(e, nil)
+				}
+				if resolved == "@me" {
+					assignee = "mine"
+				} else {
+					assignee = resolved
+				}
+			}
+			return call(http.MethodGet, fmt.Sprintf("/tasks?status=%s&assignee=%s", url.QueryEscape(taskStatusFilter), url.QueryEscape(assignee)), nil)
+		},
+	}
+	taskListCmd.Flags().StringVar(&taskStatusFilter, "status", "active", "status filter")
+	taskListCmd.Flags().StringVar(&taskAssigneeFilter, "assignee", "", "assignee filter (@me, @name, mine, or member_id)")
+	taskListCmd.Flags().BoolVar(&taskListMine, "mine", false, "only tasks assigned to you (shorthand for --assignee mine)")
+	taskCmd.AddCommand(taskListCmd)
+
+	var tcChannel, tcSource, tcTitle, tcDesc, tcAssignee, tcStatus string
+	taskCreateCmd := &cobra.Command{
+		Use: "create",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			channelID := tcChannel
+			if channelID != "" {
+				resolved, e := resolveTarget(c, channelID)
+				if e != nil {
+					return fail(e, nil)
+				}
 				channelID = resolved
 			}
-			return call(http.MethodPost, "/tasks", map[string]any{
+			assigneeID := tcAssignee
+			if assigneeID != "" {
+				resolved, e := resolveMemberRef(c, assigneeID)
+				if e != nil {
+					return fail(e, nil)
+				}
+				assigneeID = resolved
+			}
+			payload := map[string]any{
 				"channel_id":         channelID,
 				"source_message_id":  tcSource,
 				"title":              tcTitle,
 				"description":        tcDesc,
-				"assignee_member_id": tcAssignee,
-			})
+				"assignee_member_id": assigneeID,
+			}
+			if strings.TrimSpace(tcStatus) != "" {
+				payload["status"] = strings.TrimSpace(tcStatus)
+			}
+			data, e := c.callData(http.MethodPost, "/tasks", payload)
+			if e != nil {
+				return fail(e, data)
+			}
+			writeEnvelope(stdout, true, data, nil)
+			return nil
 		},
 	}
 	taskCreateCmd.Flags().StringVar(&tcChannel, "channel", "", "channel target (#channel) or conversation id")
 	taskCreateCmd.Flags().StringVar(&tcSource, "source", "", "source_message_id")
 	taskCreateCmd.Flags().StringVar(&tcTitle, "title", "", "title")
 	taskCreateCmd.Flags().StringVar(&tcDesc, "description", "", "description")
-	taskCreateCmd.Flags().StringVar(&tcAssignee, "assignee", "", "assignee_member_id")
+	taskCreateCmd.Flags().StringVar(&tcAssignee, "assignee", "", "assignee (@me, @name, or member_id; @me starts in_progress by default)")
+	taskCreateCmd.Flags().StringVar(&tcStatus, "status", "", "initial status (todo|in_progress; defaults to in_progress when --assignee @me)")
 	taskCmd.AddCommand(taskCreateCmd)
 
 	taskAction := func(action string, args []string) error {
@@ -794,36 +852,140 @@ func Run(args []string, stdout io.Writer) int {
 	var assignTo, assignReason string
 	var assignRev int64
 	taskAssignCmd := &cobra.Command{
-		Use:  "assign <task_id|#N>",
-		Args: cobra.ExactArgs(1),
+		Use:   "assign <task_id|#N>...",
+		Short: "Assign one or more tasks to a member (@me, @name, or member_id)",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := resolveTaskArg(a[0])
+			c, err := NewFromEnv()
 			if err != nil {
-				return err
+				return fail(localError(codeUnauthenticated, err), nil)
 			}
-			return call(http.MethodPost, "/tasks/"+id+"/assign", map[string]any{
-				"assignee_member_id": assignTo,
+			toID := assignTo
+			if toID != "" {
+				resolved, e := resolveMemberRef(c, toID)
+				if e != nil {
+					return fail(e, nil)
+				}
+				toID = resolved
+			}
+			payload := map[string]any{
+				"assignee_member_id": toID,
 				"reason":             assignReason,
 				"expected_revision":  assignRev,
+			}
+			if len(a) == 1 {
+				id, e := resolveTaskID(c, a[0])
+				if e != nil {
+					return fail(e, nil)
+				}
+				data, e := c.callData(http.MethodPost, "/tasks/"+id+"/assign", payload)
+				if e != nil {
+					return fail(e, data)
+				}
+				writeEnvelope(stdout, true, data, nil)
+				return nil
+			}
+			return writeBatch(a, func(raw string) (any, *EnvelopeError) {
+				id, e := resolveTaskID(c, raw)
+				if e != nil {
+					return nil, e
+				}
+				return c.callData(http.MethodPost, "/tasks/"+id+"/assign", payload)
 			})
 		},
 	}
-	taskAssignCmd.Flags().StringVar(&assignTo, "to", "", "assignee_member_id")
+	taskAssignCmd.Flags().StringVar(&assignTo, "to", "", "assignee (@me, @name, or member_id)")
 	taskAssignCmd.Flags().StringVar(&assignReason, "reason", "", "handoff reason")
 	taskAssignCmd.Flags().Int64Var(&assignRev, "expected-revision", 0, "expected revision")
 	taskCmd.AddCommand(taskAssignCmd)
 
-	taskCmd.AddCommand(&cobra.Command{
-		Use:  "status <task_id|#N> <status>",
-		Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := resolveTaskArg(a[0])
-			if err != nil {
-				return err
+	var statusComment, statusCommentFile string
+	taskStatusCmd := &cobra.Command{
+		Use:   "status <task_id|#N>... <status>",
+		Short: "Update status for one or more tasks (optionally posting a comment in each task)",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			commentChanged := cmd.Flags().Changed("comment")
+			commentFileChanged := cmd.Flags().Changed("comment-file")
+			if commentChanged && commentFileChanged {
+				return fail(localError(codeInvalidArgument, errors.New("pass either --comment or --comment-file, not both")), nil)
 			}
-			return call(http.MethodPut, "/tasks/"+id+"/status", map[string]any{"status": a[1]})
+			comment := statusComment
+			if commentFileChanged {
+				loaded, err := readSendBody(statusCommentFile, os.Stdin)
+				if err != nil {
+					return fail(localError(codeInvalidArgument, err), nil)
+				}
+				comment = loaded
+			} else if commentChanged {
+				comment = normalizeSendBody(comment)
+			}
+			comment = strings.TrimSpace(comment)
+
+			statusVal := a[len(a)-1]
+			targets := a[:len(a)-1]
+
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+
+			applyOne := func(raw string) (any, *EnvelopeError) {
+				id, e := resolveTaskID(c, raw)
+				if e != nil {
+					return nil, e
+				}
+				data, e := c.callData(http.MethodPut, "/tasks/"+id+"/status", map[string]any{"status": statusVal})
+				if e != nil {
+					return data, e
+				}
+				if comment == "" {
+					return data, nil
+				}
+				convID := ""
+				if m, ok := data.(map[string]any); ok {
+					if tmap, ok := m["task"].(map[string]any); ok {
+						if cid, ok := tmap["conversation_id"].(string); ok {
+							convID = cid
+						}
+					}
+				}
+				if convID == "" {
+					cid, ce := materializeTaskConversation(c, id)
+					if ce != nil {
+						return data, ce
+					}
+					convID = cid
+				}
+				msgData, me := c.callData(http.MethodPost, "/conversations/"+convID+"/messages", map[string]any{
+					"body_markdown": comment,
+				})
+				if me != nil {
+					return map[string]any{"task_result": data, "comment_error": msgData}, me
+				}
+				out := map[string]any{"comment": msgData}
+				if m, ok := data.(map[string]any); ok {
+					for k, v := range m {
+						out[k] = v
+					}
+				}
+				return out, nil
+			}
+
+			if len(targets) == 1 {
+				data, e := applyOne(targets[0])
+				if e != nil {
+					return fail(e, data)
+				}
+				writeEnvelope(stdout, true, data, nil)
+				return nil
+			}
+			return writeBatch(targets, applyOne)
 		},
-	})
+	}
+	taskStatusCmd.Flags().StringVar(&statusComment, "comment", "", "optional markdown update posted to each task conversation after status change")
+	taskStatusCmd.Flags().StringVar(&statusCommentFile, "comment-file", "", "read optional --comment markdown from file path (or - for stdin)")
+	taskCmd.AddCommand(taskStatusCmd)
 
 	var amendTitle, amendDesc string
 	var amendRev int64

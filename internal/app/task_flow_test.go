@@ -317,3 +317,75 @@ func TestTerminalTaskSuppressesFollowingWakesAndInboxNeedsMe(t *testing.T) {
 		t.Fatalf("reopened task must restore needs_me reason=task: items=%+v err=%v", items, err)
 	}
 }
+
+func TestTaskSelfAssignAtomicInProgressAndMeAlias(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, owner, comp := setupTestService(t)
+	agentA, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Nova",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	eng, err := svc.CreateChannel(ctx, owner, CreateChannelInput{
+		Slug:      "eng",
+		Kind:      domain.ConversationPublic,
+		MemberIDs: []string{agentA.ID},
+	})
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	// Creating a task with --assignee @me atomically starts it as in_progress.
+	t1, err := svc.CreateTask(ctx, agentA, CreateTaskInput{
+		ChannelID:        eng.ID,
+		Title:            "Self-assigned task",
+		AssigneeMemberID: "@me",
+	})
+	if err != nil {
+		t.Fatalf("create @me task: %v", err)
+	}
+	if t1.AssigneeMemberID != agentA.ID || t1.Status != domain.TaskInProgress {
+		t.Fatalf("expected atomic assignee=%s status=in_progress, got assignee=%s status=%s", agentA.ID, t1.AssigneeMemberID, t1.Status)
+	}
+
+	// Explicit Status=todo overrides the auto in_progress default.
+	t2, err := svc.CreateTask(ctx, agentA, CreateTaskInput{
+		ChannelID:        eng.ID,
+		Title:            "Queued self task",
+		AssigneeMemberID: "me",
+		Status:           domain.TaskTodo,
+	})
+	if err != nil {
+		t.Fatalf("create @me todo task: %v", err)
+	}
+	if t2.AssigneeMemberID != agentA.ID || t2.Status != domain.TaskTodo {
+		t.Fatalf("expected explicit todo status, got assignee=%s status=%s", t2.AssigneeMemberID, t2.Status)
+	}
+
+	// ListTasks accepts @me as an alias for mine.
+	mine, err := svc.ListTasks(ctx, agentA, "active", "@me")
+	if err != nil || len(mine) != 2 {
+		t.Fatalf("expected 2 tasks for assignee=@me, got len=%d err=%v", len(mine), err)
+	}
+
+	// AssignTask with @me resolves to actor and does not require a handoff reason.
+	t3, err := svc.CreateTask(ctx, owner, CreateTaskInput{ChannelID: eng.ID, Title: "Unassigned"})
+	if err != nil {
+		t.Fatalf("create unassigned: %v", err)
+	}
+	res, err := svc.AssignTask(ctx, agentA, AssignTaskInput{
+		TaskID:           t3.ID,
+		AssigneeMemberID: "@me",
+	})
+	if err != nil {
+		t.Fatalf("assign @me without reason: %v", err)
+	}
+	if res.Task.AssigneeMemberID != agentA.ID {
+		t.Fatalf("expected assignee=%s, got %s", agentA.ID, res.Task.AssigneeMemberID)
+	}
+}
