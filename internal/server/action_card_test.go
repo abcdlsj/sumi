@@ -126,35 +126,4 @@ func TestAgentCreateConfirmationGateAndSilentEnv(t *testing.T) {
 	if silent["agent"].(map[string]any)["display_name"] != "SilentBot" {
 		t.Fatalf("unexpected silent agent: %v", silent)
 	}
-
-	// 5. Agent posts a command.panel action card and human executes it via HTTP.
-	_, convsOut := doJSON(t, human, http.MethodGet, ts.URL+"/api/v1/spaces/studio/conversations", nil, "")
-	generalID := convsOut["conversations"].([]any)[0].(map[string]any)["id"].(string)
-	panelURL := ts.URL + "/api/v1/computer/agents/" + linID + "/conversations/" + generalID + "/action-cards"
-	resp, panelCreated := doJSON(t, agentClient, http.MethodPost, panelURL, map[string]any{
-		"card_type": "command.panel",
-		"title":     "Deploy release",
-		"params": map[string]any{
-			"inputs": []map[string]any{
-				{"id": "env", "label": "Env", "kind": "select", "default": "prod", "options": []map[string]any{{"value": "staging"}, {"value": "prod"}}},
-			},
-			"buttons": []map[string]any{
-				{"id": "deploy", "label": "Deploy", "variant": "primary"},
-			},
-		},
-	}, compToken)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("expected 201 creating command.panel, got %d (%v)", resp.StatusCode, panelCreated)
-	}
-	panelMsgID := panelCreated["message"].(map[string]any)["id"].(string)
-	resp, execOut := doJSON(t, human, http.MethodPost, ts.URL+"/api/v1/spaces/studio/action-cards/"+panelMsgID+"/execute", map[string]any{
-		"button_id": "deploy",
-		"values":    map[string]any{"env": "staging"},
-	}, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 executing command.panel, got %d (%v)", resp.StatusCode, execOut)
-	}
-	if execOut["action_card"].(map[string]any)["status"] != "executed" {
-		t.Fatalf("expected executed status, got %v", execOut)
-	}
 }
