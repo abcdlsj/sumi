@@ -178,6 +178,7 @@ type AgentInfo struct {
 	DriverKind            DriverKind       `json:"driver_kind"`
 	DriverConfig          DriverConfigView `json:"driver_config"`
 	RuntimeState          RuntimeState     `json:"runtime_state"`
+	RuntimeModel          string           `json:"runtime_model,omitempty"`
 	FocusConversationID   string           `json:"focus_conversation_id,omitempty"`
 	LastErrorCode         string           `json:"last_error_code,omitempty"`
 	LastErrorDetail       string           `json:"last_error_detail,omitempty"`

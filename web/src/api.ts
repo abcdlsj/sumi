@@ -69,6 +69,7 @@ export interface AgentInfo {
   driver_kind: DriverKind;
   driver_config?: DriverConfigView;
   runtime_state: RuntimeState;
+  runtime_model?: string;
   focus_conversation_id?: string;
   last_error_code?: string;
   last_error_detail?: string;

@@ -3,6 +3,7 @@ module github.com/abcdlsj/sumi
 go 1.27.4
 
 require (
+	github.com/abcdlsj/ryn v0.0.0
 	github.com/coder/websocket v1.8.15
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
@@ -25,3 +26,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+replace github.com/abcdlsj/ryn => ../ryn

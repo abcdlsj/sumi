@@ -410,6 +410,7 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 					frame.AgentState.ErrorCode,
 					frame.AgentState.ErrorDetail,
 					frame.AgentState.Activity,
+					frame.AgentState.RuntimeModel,
 				)
 			}
 		case protocol.TypeWorkspaceListResult:

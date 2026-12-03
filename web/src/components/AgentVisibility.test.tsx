@@ -192,6 +192,36 @@ describe("AgentVisibility", () => {
         agent: { ...lin.agent!, driver_config: { provider: "codex", command: ["ak", "bili-codex"] } },
       }),
     ).toEqual({ label: "bili-codex", tooltip: "codex · ak bili-codex" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: {
+          ...lin.agent!,
+          runtime_model: "gpt-5.6-sol",
+          driver_config: { provider: "codex", command: ["ak", "bili-codex"] },
+        },
+      }),
+    ).toEqual({ label: "gpt-5.6-sol", tooltip: "codex · ak bili-codex" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: {
+          ...lin.agent!,
+          runtime_model: "claude-opus-4-6",
+          driver_config: { provider: "claude" },
+        },
+      }),
+    ).toEqual({ label: "claude-opus-4-6", tooltip: "claude" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: {
+          ...lin.agent!,
+          runtime_model: "deepseek/deepseek-v4.1-flash",
+          driver_config: { provider: "pi", pi_provider: "commandcode" },
+        },
+      }),
+    ).toEqual({ label: "deepseek-v4.1-flash", tooltip: "pi · commandcode / deepseek/deepseek-v4.1-flash" });
 
     vi.useFakeTimers();
     try {

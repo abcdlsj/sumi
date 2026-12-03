@@ -127,7 +127,7 @@ func (h *Harness) RunTurn(ctx context.Context, in driver.TurnInput) (driver.Turn
 
 		resp, err := h.completeWithRetry(ctx, reqMsgs, tools)
 		if err != nil {
-			return driver.TurnResult{InputTokens: totalIn, OutputTokens: totalOut, ToolCalls: totalTools}, driver.Fail(classifyModelErr(err), err)
+			return driver.TurnResult{Model: h.cfg.Model, InputTokens: totalIn, OutputTokens: totalOut, ToolCalls: totalTools}, driver.Fail(classifyModelErr(err), err)
 		}
 		in.Emit(driver.Activity{})
 		totalIn += resp.InputTokens
@@ -138,6 +138,7 @@ func (h *Harness) RunTurn(ctx context.Context, in driver.TurnInput) (driver.Turn
 		if len(resp.Message.ToolCalls) == 0 {
 			return driver.TurnResult{
 				FinalText:    resp.Message.Content,
+				Model:        h.cfg.Model,
 				InputTokens:  totalIn,
 				OutputTokens: totalOut,
 				ToolCalls:    totalTools,
@@ -159,6 +160,7 @@ func (h *Harness) RunTurn(ctx context.Context, in driver.TurnInput) (driver.Turn
 	}
 
 	return driver.TurnResult{
+		Model:        h.cfg.Model,
 		InputTokens:  totalIn,
 		OutputTokens: totalOut,
 		ToolCalls:    totalTools,

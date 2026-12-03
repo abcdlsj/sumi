@@ -10,10 +10,7 @@ import (
 	"time"
 
 	"github.com/abcdlsj/sumi/internal/domain"
-	agydriver "github.com/abcdlsj/sumi/internal/driver/agy"
-	claudedriver "github.com/abcdlsj/sumi/internal/driver/claude"
-	codexdriver "github.com/abcdlsj/sumi/internal/driver/codex"
-	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
+	"github.com/abcdlsj/sumi/internal/driver/ryndriver"
 	"github.com/abcdlsj/sumi/internal/protocol"
 )
 
@@ -196,20 +193,20 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 	switch spec.DriverConfig.Provider {
 	case domain.ACPProviderAgy:
 		filename = "agy-session.json"
-		coldIdle = agydriver.DefaultColdRecycleIdle
-		coldMin = agydriver.DefaultColdRecycleMinTokens
+		coldIdle = ryndriver.DefaultColdRecycleIdle
+		coldMin = ryndriver.DefaultColdRecycleMinTokens
 	case domain.ACPProviderPi:
 		filename = "pi-session.json"
-		coldIdle = pidriver.DefaultColdRecycleIdle
-		coldMin = pidriver.DefaultColdRecycleMinTokens
+		coldIdle = ryndriver.DefaultColdRecycleIdle
+		coldMin = ryndriver.DefaultColdRecycleMinTokens
 	case domain.ACPProviderClaude:
 		filename = "claude-session.json"
-		coldIdle = claudedriver.DefaultColdRecycleIdle
-		coldMin = claudedriver.DefaultColdRecycleMinTokens
+		coldIdle = ryndriver.DefaultColdRecycleIdle
+		coldMin = ryndriver.DefaultColdRecycleMinTokens
 	case domain.ACPProviderCodex:
 		filename = "codex-session.json"
-		coldIdle = codexdriver.DefaultColdRecycleIdle
-		coldMin = codexdriver.DefaultColdRecycleMinTokens
+		coldIdle = ryndriver.DefaultColdRecycleIdle
+		coldMin = ryndriver.DefaultColdRecycleMinTokens
 	default:
 		return sessionRecycleSnapshot{}
 	}
@@ -244,13 +241,9 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 		if model == "" {
 			model = s.ActiveModel
 		}
-		hardLimit = agydriver.ModelHardRecycleDefault(model)
-	case domain.ACPProviderPi:
-		hardLimit = pidriver.DefaultHardRecycleTokens
-	case domain.ACPProviderClaude:
-		hardLimit = claudedriver.DefaultHardRecycleTokens
-	case domain.ACPProviderCodex:
-		hardLimit = codexdriver.DefaultHardRecycleTokens
+		hardLimit = ryndriver.ModelHardRecycleDefault(model)
+	case domain.ACPProviderPi, domain.ACPProviderClaude, domain.ACPProviderCodex:
+		hardLimit = ryndriver.DefaultHardRecycleTokens
 	}
 	effWindow := minPositive(spec.DriverConfig.ContextWindow, s.LastContextWindow)
 	hardCeiling := capByWindow(effWindow, hardLimit, recycleWindowRatio)

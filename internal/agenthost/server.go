@@ -17,12 +17,8 @@ import (
 
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/driver"
-	"github.com/abcdlsj/sumi/internal/driver/acp"
-	agydriver "github.com/abcdlsj/sumi/internal/driver/agy"
 	"github.com/abcdlsj/sumi/internal/driver/builtin"
-	claudedriver "github.com/abcdlsj/sumi/internal/driver/claude"
-	codexdriver "github.com/abcdlsj/sumi/internal/driver/codex"
-	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
+	"github.com/abcdlsj/sumi/internal/driver/ryndriver"
 	"github.com/abcdlsj/sumi/internal/protocol"
 	"github.com/abcdlsj/sumi/internal/version"
 )
@@ -636,105 +632,42 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			"agy_model=" + cfg.AgyModel,
 			"agy_effort=" + cfg.AgyEffort,
 		}, ";")
-		if cfg.Provider == domain.ACPProviderPi {
-			bin := "pi"
-			var prefixArgs []string
-			if len(cfg.Command) > 0 {
-				bin = cfg.Command[0]
-				prefixArgs = cfg.Command[1:]
-			}
-			if _, err := exec.LookPath(bin); err != nil {
-				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("pi command %q not found on PATH", bin))
-			}
-			runtimeDir := filepath.Join(homeDir, "runtime", domain.ACPProviderPi)
-			return pidriver.New(pidriver.Config{
-				Binary:           bin,
-				PrefixArgs:       prefixArgs,
-				SessionDir:       filepath.Join(runtimeDir, "sessions"),
-				SessionFile:      filepath.Join(homeDir, "pi-session.json"),
-				SystemPromptFile: filepath.Join(runtimeDir, "SYSTEM.md"),
-				SettingsFile:     filepath.Join(runtimeDir, "settings.json"),
-				Fingerprint:      fingerprint,
-			}), nil
+		var bins []string
+		if len(cfg.Command) > 0 {
+			bins = []string{cfg.Command[0]}
+		} else {
+			bins = ryndriver.ProviderBinaries(cfg.Provider)
 		}
-		if cfg.Provider == domain.ACPProviderClaude {
-			bin := "claude"
-			var prefixArgs []string
-			if len(cfg.Command) > 0 {
-				bin = cfg.Command[0]
-				prefixArgs = cfg.Command[1:]
-			}
-			if _, err := exec.LookPath(bin); err != nil {
-				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("claude command %q not found on PATH", bin))
-			}
-			return claudedriver.New(claudedriver.Config{
-				Binary:           bin,
-				PrefixArgs:       prefixArgs,
-				SessionFile:      filepath.Join(homeDir, "claude-session.json"),
-				SystemPromptFile: filepath.Join(homeDir, "runtime", domain.ACPProviderClaude, "SYSTEM.md"),
-				Fingerprint:      fingerprint,
-				ContextWindow:    cfg.ContextWindow,
-			}), nil
-		}
-		if cfg.Provider == domain.ACPProviderCodex {
-			bin := "codex"
-			var prefixArgs []string
-			if len(cfg.Command) > 0 {
-				bin = cfg.Command[0]
-				prefixArgs = cfg.Command[1:]
-			}
-			if _, err := exec.LookPath(bin); err != nil {
-				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("codex command %q not found on PATH", bin))
-			}
-			return codexdriver.New(codexdriver.Config{
-				Binary:        bin,
-				PrefixArgs:    prefixArgs,
-				SessionFile:   filepath.Join(homeDir, "codex-session.json"),
-				Fingerprint:   fingerprint,
-				ContextWindow: cfg.ContextWindow,
-			}), nil
-		}
-		if cfg.Provider == domain.ACPProviderAgy {
-			bin := "agy"
-			var prefixArgs []string
-			if len(cfg.Command) > 0 {
-				bin = cfg.Command[0]
-				prefixArgs = cfg.Command[1:]
-			}
-			if _, err := exec.LookPath(bin); err != nil {
-				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("agy command %q not found on PATH", bin))
-			}
-			return agydriver.New(agydriver.Config{
-				Binary:        bin,
-				PrefixArgs:    prefixArgs,
-				RuntimeDir:    filepath.Join(homeDir, "runtime", domain.ACPProviderAgy),
-				SessionFile:   filepath.Join(homeDir, "agy-session.json"),
-				Fingerprint:   fingerprint,
-				Model:         cfg.AgyModel,
-				Effort:        cfg.AgyEffort,
-				ContextWindow: cfg.ContextWindow,
-			}), nil
-		}
-		acfg := acp.Config{
-			Provider:    cfg.Provider,
-			Command:     cfg.Command,
-			SessionFile: filepath.Join(homeDir, "acp-session.json"),
-			Fingerprint: fingerprint,
-		}
-		argv, err := acfg.ResolvedCommand()
-		if err != nil {
-			return nil, driver.Fail(domain.AgentErrDriverConfigInvalid, err)
-		}
-		bins := []string{argv[0]}
-		if len(cfg.Command) == 0 {
-			bins = acp.ProviderBinaries(cfg.Provider)
+		if len(bins) == 0 {
+			return nil, driver.Fail(domain.AgentErrDriverConfigInvalid, errors.New("acp driver requires provider or command"))
 		}
 		for _, bin := range bins {
 			if _, err := exec.LookPath(bin); err != nil {
-				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("acp command %q not found on PATH", bin))
+				label := cfg.Provider
+				if label == "" {
+					label = "acp"
+				}
+				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("%s command %q not found on PATH", label, bin))
 			}
 		}
-		return acp.New(acfg), nil
+		var afterOpen func() error
+		if cfg.Provider == domain.ACPProviderPi || cfg.Provider == domain.ACPProviderCodex {
+			cfgCopy := cfg
+			afterOpen = func() error {
+				return ryndriver.PrepareIsolation(homeDir, cfgCopy)
+			}
+		}
+		return ryndriver.New(ryndriver.Config{
+			Provider:      cfg.Provider,
+			Command:       cfg.Command,
+			HomeDir:       homeDir,
+			SessionFile:   ryndriver.SessionStateFile(homeDir, cfg.Provider),
+			Fingerprint:   fingerprint,
+			Model:         cfg.AgyModel,
+			Effort:        cfg.AgyEffort,
+			ContextWindow: cfg.ContextWindow,
+			AfterOpen:     afterOpen,
+		}), nil
 	default:
 		return nil, driver.Fail(domain.AgentErrDriverConfigInvalid, fmt.Errorf("unsupported driver kind %q", spec.DriverKind))
 	}

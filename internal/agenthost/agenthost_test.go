@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abcdlsj/ryn"
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/driver"
-	"github.com/abcdlsj/sumi/internal/driver/acp"
-	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
+	"github.com/abcdlsj/sumi/internal/driver/ryndriver"
 	"github.com/abcdlsj/sumi/internal/protocol"
 )
 
@@ -280,8 +280,9 @@ func TestDefaultDriverBuilderRoutesPiToNativeRPC(t *testing.T) {
 		t.Fatalf("build pi driver: %v", err)
 	}
 	defer drv.Close()
-	if _, ok := drv.(*pidriver.Driver); !ok {
-		t.Fatalf("expected *pi.Driver for provider=pi, got %T", drv)
+	rd, ok := drv.(*ryndriver.Driver)
+	if !ok || rd.Provider() != ryn.ProviderPi {
+		t.Fatalf("expected *ryndriver.Driver(pi) for provider=pi, got %T", drv)
 	}
 
 	piWrappedSpec := protocol.AssignedAgentSpec{
@@ -296,8 +297,9 @@ func TestDefaultDriverBuilderRoutesPiToNativeRPC(t *testing.T) {
 		t.Fatalf("build wrapped pi driver: %v", err)
 	}
 	defer drvWrapped.Close()
-	if _, ok := drvWrapped.(*pidriver.Driver); !ok {
-		t.Fatalf("expected *pi.Driver for provider=pi with wrapper command, got %T", drvWrapped)
+	rdWrapped, ok := drvWrapped.(*ryndriver.Driver)
+	if !ok || rdWrapped.Provider() != ryn.ProviderPi {
+		t.Fatalf("expected *ryndriver.Driver(pi) for provider=pi with wrapper command, got %T", drvWrapped)
 	}
 
 	customSpec := protocol.AssignedAgentSpec{
@@ -312,8 +314,9 @@ func TestDefaultDriverBuilderRoutesPiToNativeRPC(t *testing.T) {
 		t.Fatalf("build custom acp driver: %v", err)
 	}
 	defer drv2.Close()
-	if _, ok := drv2.(*acp.Driver); !ok {
-		t.Fatalf("expected *acp.Driver for custom command, got %T", drv2)
+	rd2, ok := drv2.(*ryndriver.Driver)
+	if !ok || rd2.Provider() != ryn.ProviderACP {
+		t.Fatalf("expected *ryndriver.Driver(acp) for custom command, got %T", drv2)
 	}
 }
 

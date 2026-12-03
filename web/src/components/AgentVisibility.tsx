@@ -240,31 +240,38 @@ export function AgentReadReceipts({
 export function agentModelBadge(member: Member): { label: string; tooltip: string } | null {
   if (member.kind !== "agent" || !member.agent) return null;
   const cfg = member.agent.driver_config;
+  const runtimeModel = member.agent.runtime_model?.trim() || "";
   if (member.agent.driver_kind === "builtin") {
-    const model = cfg?.model?.trim();
+    const model = runtimeModel || cfg?.model?.trim();
     return {
       label: model || "Model API",
       tooltip: model ? `Model API · ${model}` : "Model API",
     };
   }
   const provider = cfg?.provider?.trim() || "acp";
+  const cmd = cfg?.command?.filter(Boolean) ?? [];
   if (provider === "agy") {
-    const model = cfg?.agy_model?.trim();
+    const model = runtimeModel || cfg?.agy_model?.trim();
     return {
       label: model || "agy",
-      tooltip: ["agy", model, cfg?.agy_effort?.trim()].filter(Boolean).join(" · "),
+      tooltip: ["agy", model, cfg?.agy_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
     };
   }
   if (provider === "pi") {
-    const rawModel = cfg?.pi_model?.trim() || "";
+    const rawModel = runtimeModel || cfg?.pi_model?.trim() || "";
     const shortModel = rawModel.includes("/") ? rawModel.slice(rawModel.lastIndexOf("/") + 1) : rawModel;
     const detail = [cfg?.pi_provider?.trim(), rawModel].filter(Boolean).join(" / ");
     return {
       label: shortModel || "pi",
-      tooltip: ["pi", detail].filter(Boolean).join(" · "),
+      tooltip: ["pi", detail, cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
     };
   }
-  const cmd = cfg?.command?.filter(Boolean) ?? [];
+  if (runtimeModel) {
+    return {
+      label: runtimeModel,
+      tooltip: cmd.length > 0 ? `${provider} · ${cmd.join(" ")}` : provider,
+    };
+  }
   if (cmd.length >= 2 && cmd[0] === "ak") {
     return {
       label: cmd[1],

@@ -449,6 +449,7 @@ export function Workbench({
               const focusID = typeof p.focus_conversation_id === "string" && p.focus_conversation_id ? p.focus_conversation_id : undefined;
               const errCode = typeof p.error_code === "string" && p.error_code ? p.error_code : undefined;
               const errDetail = typeof p.error_detail === "string" && p.error_detail ? p.error_detail : undefined;
+              const runtimeModel = typeof p.runtime_model === "string" && p.runtime_model ? p.runtime_model : undefined;
               const activity = p.activity && typeof p.activity === "object" ? (p.activity as NonNullable<Member["agent"]>["activity"]) : undefined;
               return {
                 ...prev,
@@ -459,6 +460,7 @@ export function Workbench({
                         agent: {
                           ...m.agent,
                           runtime_state: runtimeState as NonNullable<Member["agent"]>["runtime_state"],
+                          runtime_model: runtimeModel ?? m.agent.runtime_model,
                           focus_conversation_id: focusID,
                           last_error_code: errCode,
                           last_error_detail: errDetail,

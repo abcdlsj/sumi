@@ -151,7 +151,7 @@ func TestAgentRuntimeErrorDetailBoundedAndCleared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create agent: %v", err)
 	}
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeError, "", domain.AgentErrModelAuthFailed, strings.Repeat("x", 1000), nil); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeError, "", domain.AgentErrModelAuthFailed, strings.Repeat("x", 1000), nil, ""); err != nil {
 		t.Fatalf("report error: %v", err)
 	}
 	m, err := svc.GetMember(ctx, space.ID, lin.ID)
@@ -162,7 +162,7 @@ func TestAgentRuntimeErrorDetailBoundedAndCleared(t *testing.T) {
 		t.Fatalf("unexpected error fields %q len=%d", m.Agent.LastErrorCode, len(m.Agent.LastErrorDetail))
 	}
 	// Non-error states clear code and detail even if a stale code is sent.
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "stale", "stale", nil); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "stale", "stale", nil, ""); err != nil {
 		t.Fatalf("report idle: %v", err)
 	}
 	m, _ = svc.GetMember(ctx, space.ID, lin.ID)
@@ -201,19 +201,26 @@ func TestAgentActivityIsEphemeralAndOnlyWhileWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "", "", "", &domain.AgentActivity{Tool: "execute", StalledSeconds: 700}); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "", "", "", &domain.AgentActivity{Tool: "execute", StalledSeconds: 700}, "gpt-5.6-sol"); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := svc.GetMember(ctx, space.ID, lin.ID)
 	if a := m.Agent.Activity; a == nil || a.Tool != "execute" || a.StalledSeconds != 700 {
 		t.Fatalf("working agent must expose activity: %+v", a)
 	}
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", &domain.AgentActivity{Tool: "execute"}); err != nil {
+	if m.Agent.RuntimeModel != "gpt-5.6-sol" {
+		t.Fatalf("expected runtime_model gpt-5.6-sol, got %q", m.Agent.RuntimeModel)
+	}
+	// Subsequent empty runtime_model must preserve the last observed runtime_model.
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", &domain.AgentActivity{Tool: "execute"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	m, _ = svc.GetMember(ctx, space.ID, lin.ID)
 	if m.Agent.Activity != nil {
 		t.Fatalf("idle agent must not expose activity: %+v", m.Agent.Activity)
+	}
+	if m.Agent.RuntimeModel != "gpt-5.6-sol" {
+		t.Fatalf("expected runtime_model preserved across idle transition, got %q", m.Agent.RuntimeModel)
 	}
 }
 

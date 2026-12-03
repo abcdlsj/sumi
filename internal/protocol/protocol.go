@@ -112,6 +112,7 @@ type AgentStateFrame struct {
 	DaemonSessionID     string              `json:"daemon_session_id"`
 	AgentMemberID       string              `json:"agent_member_id"`
 	RuntimeState        domain.RuntimeState `json:"runtime_state"`
+	RuntimeModel        string              `json:"runtime_model,omitempty"`
 	FocusConversationID string              `json:"focus_conversation_id,omitempty"`
 	ErrorCode           string              `json:"error_code,omitempty"`
 	ErrorDetail         string              `json:"error_detail,omitempty"`

@@ -24,7 +24,7 @@ import (
 	"github.com/abcdlsj/sumi/internal/datadir"
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/driver"
-	"github.com/abcdlsj/sumi/internal/driver/acp"
+	"github.com/abcdlsj/sumi/internal/driver/ryndriver"
 	"github.com/abcdlsj/sumi/internal/protocol"
 	"github.com/abcdlsj/sumi/internal/version"
 )
@@ -56,6 +56,7 @@ type hostedAgent struct {
 	drv            driver.SessionDriver
 	failCode       string
 	failDetail     string
+	runtimeModel   string
 	busy           bool
 	loopDone       chan struct{}
 	dirty          bool
@@ -404,7 +405,7 @@ func detectACPProviders() []string {
 	out := make([]string, 0, len(domain.ACPProviders))
 	for _, p := range domain.ACPProviders {
 		ok := true
-		for _, bin := range acp.ProviderBinaries(p) {
+		for _, bin := range ryndriver.ProviderBinaries(p) {
 			if _, err := exec.LookPath(bin); err != nil {
 				ok = false
 				break
@@ -822,6 +823,19 @@ func (d *Daemon) reportAgentState(agentID string, state domain.RuntimeState, foc
 	d.reportAgentStateWith(agentID, state, focusConvID, errCode, errDetail, nil)
 }
 
+func (d *Daemon) agentRuntimeModel(agentID string) string {
+	d.mu.RLock()
+	ag := d.agents[agentID]
+	d.mu.RUnlock()
+	if ag == nil {
+		return ""
+	}
+	ag.mu.Lock()
+	m := ag.runtimeModel
+	ag.mu.Unlock()
+	return m
+}
+
 func (d *Daemon) reportAgentStateWith(agentID string, state domain.RuntimeState, focusConvID, errCode, errDetail string, activity *domain.AgentActivity) {
 	if activity != nil && !d.serverHas(protocol.CapAgentActivity) {
 		return
@@ -832,6 +846,7 @@ func (d *Daemon) reportAgentStateWith(agentID string, state domain.RuntimeState,
 			DaemonSessionID:     d.daemonSessionID,
 			AgentMemberID:       agentID,
 			RuntimeState:        state,
+			RuntimeModel:        d.agentRuntimeModel(agentID),
 			FocusConversationID: focusConvID,
 			ErrorCode:           errCode,
 			ErrorDetail:         errDetail,

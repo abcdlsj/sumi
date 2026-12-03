@@ -1,0 +1,698 @@
+// Package ryndriver adapts github.com/abcdlsj/ryn Sessions to sumi's driver interfaces
+// (SessionDriver, Steerer, GracefulCloser) and context-hygiene lifecycle semantics.
+package ryndriver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/abcdlsj/ryn"
+	agydriver "github.com/abcdlsj/ryn/adapter/agy"
+	_ "github.com/abcdlsj/ryn/adapter/all"
+	"github.com/abcdlsj/ryn/session"
+	"github.com/abcdlsj/sumi/internal/domain"
+	"github.com/abcdlsj/sumi/internal/driver"
+)
+
+const (
+	// DefaultHardRecycleTokens forces a clean session recycle when context grows past this ceiling.
+	DefaultHardRecycleTokens = 400_000
+	// DefaultColdRecycleIdle and DefaultColdRecycleMinTokens recycle large idle sessions once
+	// the upstream prompt cache has cooled down.
+	DefaultColdRecycleIdle      = 60 * time.Minute
+	DefaultColdRecycleMinTokens = 64_000
+
+	recycleWindowRatio = 0.85
+)
+
+// ModelHardRecycleDefault returns the recommended turn-end session recycle ceiling for an agy model slug.
+func ModelHardRecycleDefault(model string) int {
+	return agydriver.ModelHardRecycleDefault(model)
+}
+
+// ResolveProvider maps a sumi ACP provider string to a ryn.Provider.
+func ResolveProvider(provider string) ryn.Provider {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case domain.ACPProviderPi:
+		return ryn.ProviderPi
+	case domain.ACPProviderClaude:
+		return ryn.ProviderClaude
+	case domain.ACPProviderCodex:
+		return ryn.ProviderCodex
+	case domain.ACPProviderAgy:
+		return ryn.ProviderAgy
+	default:
+		return ryn.ProviderACP
+	}
+}
+
+// ProviderBinaries returns the default CLI binary names required on PATH for a known provider.
+func ProviderBinaries(provider string) []string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case domain.ACPProviderPi:
+		return []string{"pi"}
+	case domain.ACPProviderClaude:
+		return []string{"claude"}
+	case domain.ACPProviderCodex:
+		return []string{"codex"}
+	case domain.ACPProviderAgy:
+		return []string{"agy"}
+	default:
+		return nil
+	}
+}
+
+// SessionStateFile returns the path of the persisted hygiene/session state JSON for a provider.
+func SessionStateFile(homeDir, provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case domain.ACPProviderPi:
+		return filepath.Join(homeDir, "pi-session.json")
+	case domain.ACPProviderClaude:
+		return filepath.Join(homeDir, "claude-session.json")
+	case domain.ACPProviderCodex:
+		return filepath.Join(homeDir, "codex-session.json")
+	case domain.ACPProviderAgy:
+		return filepath.Join(homeDir, "agy-session.json")
+	default:
+		return filepath.Join(homeDir, "acp-session.json")
+	}
+}
+
+// Config configures a ryndriver.Driver wrapping a ryn.Session.
+type Config struct {
+	Provider      string
+	Command       []string
+	HomeDir       string
+	SessionFile   string
+	Fingerprint   string
+	Model         string
+	Effort        string
+	ContextWindow int
+
+	// Optional recycle policy overrides; zero uses defaults, negative disables.
+	HardRecycleTokens    int
+	ColdRecycleIdle      time.Duration
+	ColdRecycleMinTokens int
+
+	// AfterOpen, if set, runs right after ryn.Open and before the first RunTurn spawns the child.
+	// Used to reapply provider-specific isolated settings (e.g., pi_provider/pi_model/context_window).
+	AfterOpen func() error
+
+	// OpenFunc overrides ryn.Open for unit testing.
+	OpenFunc func(ctx context.Context, cfg ryn.Config) (ryn.Session, error)
+}
+
+type persistedState struct {
+	SessionID         string `json:"session_id,omitempty"`
+	Fingerprint       string `json:"fingerprint,omitempty"`
+	ActiveModel       string `json:"active_model,omitempty"`
+	LastActiveAt      string `json:"last_active_at,omitempty"`
+	LastContextTokens int    `json:"last_context_tokens,omitempty"`
+	LastContextWindow int    `json:"last_context_window,omitempty"`
+}
+
+// Driver implements driver.SessionDriver, driver.Steerer, and driver.GracefulCloser via ryn.
+type Driver struct {
+	cfg      Config
+	provider ryn.Provider
+	storeKey string
+	now      func() time.Time
+
+	turnMu sync.Mutex
+
+	mu                sync.Mutex
+	sess              ryn.Session
+	store             *session.FileStore
+	workDir           string
+	inTurn            bool
+	turnCount         int
+	sessionID         string
+	activeModel       string
+	lastContextTokens int
+	lastContextWindow int
+	lastActiveAt      time.Time
+}
+
+// New constructs a new Driver backed by github.com/abcdlsj/ryn.
+func New(cfg Config) *Driver {
+	p := ResolveProvider(cfg.Provider)
+	if cfg.SessionFile == "" && cfg.HomeDir != "" {
+		cfg.SessionFile = SessionStateFile(cfg.HomeDir, string(p))
+	}
+	d := &Driver{
+		cfg:      cfg,
+		provider: p,
+		storeKey: string(p),
+		now:      time.Now,
+	}
+	d.loadPersistedLocked()
+	return d
+}
+
+// Provider returns the resolved ryn.Provider.
+func (d *Driver) Provider() ryn.Provider {
+	return d.provider
+}
+
+// ContextTokens returns the last observed context token count for this session.
+func (d *Driver) ContextTokens() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastContextTokens
+}
+
+// ContextWindow returns the effective context window in tokens (0 if unknown).
+func (d *Driver) ContextWindow() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+}
+
+// ActiveModel returns the most recently observed effective model slug.
+func (d *Driver) ActiveModel() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.activeModel
+}
+
+// ShouldRecycle reports whether the session's current context usage exceeds its hard recycle ceiling.
+func (d *Driver) ShouldRecycle() bool {
+	d.mu.Lock()
+	tokens := d.lastContextTokens
+	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+	model := d.resolvedModelLocked()
+	d.mu.Unlock()
+	return shouldHardRecycle(tokens, effWindow, d.hardLimitForModel(model))
+}
+
+// Compact triggers explicit context compaction on providers that support it (e.g., pi).
+func (d *Driver) Compact(ctx context.Context) error {
+	d.mu.Lock()
+	sess := d.sess
+	d.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	if !sess.Capabilities().Compact {
+		return nil
+	}
+	_, err := sess.Compact(ctx)
+	return mapError(err)
+}
+
+// RunTurn executes one turn against the underlying ryn.Session.
+func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnResult, error) {
+	if err := driver.EnsureWorkDir(in.WorkDir); err != nil {
+		return driver.TurnResult{}, driver.Fail(domain.AgentErrDriverStartFailed, err)
+	}
+
+	d.turnMu.Lock()
+	defer d.turnMu.Unlock()
+
+	sess, isFresh, err := d.ensureSession(ctx, in)
+	if err != nil {
+		return driver.TurnResult{}, mapError(err)
+	}
+
+	prompt := in.UserPrompt
+	if isFresh && in.StartupContext != "" {
+		prompt = in.StartupContext + "\n\n" + prompt
+	}
+
+	d.mu.Lock()
+	d.inTurn = true
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		d.inTurn = false
+		d.mu.Unlock()
+	}()
+
+	var toolCalls int
+	res, err := sess.RunTurn(ctx, ryn.Turn{
+		SystemPrompt: in.SystemPrompt,
+		Prompt:       prompt,
+		OnEvent: func(ev ryn.Event) {
+			switch ev.Type {
+			case ryn.EventToolStarted:
+				toolCalls++
+				in.Emit(driver.Activity{
+					ToolCallID: ev.ToolCallID,
+					Tool:       ev.ToolName,
+				})
+			case ryn.EventToolEnded:
+				in.Emit(driver.Activity{
+					ToolCallID: ev.ToolCallID,
+					Tool:       ev.ToolName,
+					Done:       true,
+				})
+			case ryn.EventTextDelta, ryn.EventReasoningDelta, ryn.EventToolUpdated, ryn.EventUsage:
+				in.Emit(driver.Activity{})
+			}
+		},
+	})
+	if err != nil {
+		if res != nil && strings.TrimSpace(res.Model) != "" {
+			d.mu.Lock()
+			d.activeModel = strings.TrimSpace(res.Model)
+			d.mu.Unlock()
+		}
+		return driver.TurnResult{}, mapError(err)
+	}
+
+	if toolCalls == 0 && res.Metrics.ToolCalls > 0 {
+		toolCalls = int(res.Metrics.ToolCalls)
+	}
+	ctxTokens := int(res.Usage.InputTokens + res.Usage.CachedInputTokens)
+	ctxWindow := int(res.Usage.ContextWindowTokens)
+	model := strings.TrimSpace(res.Model)
+
+	out := driver.TurnResult{
+		FinalText:    res.Text,
+		Model:        model,
+		InputTokens:  ctxTokens,
+		OutputTokens: int(res.Usage.OutputTokens),
+		ToolCalls:    toolCalls,
+	}
+
+	d.mu.Lock()
+	d.turnCount++
+	if res.SessionID != "" {
+		d.sessionID = res.SessionID
+	}
+	if model != "" {
+		d.activeModel = model
+	}
+	if ctxTokens > 0 {
+		d.lastContextTokens = ctxTokens
+	}
+	if ctxWindow > 0 {
+		d.lastContextWindow = ctxWindow
+	}
+	d.lastActiveAt = d.now().UTC()
+	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+	hardLimit := d.hardLimitForModel(d.resolvedModelLocked())
+	needRecycle := shouldHardRecycle(d.lastContextTokens, effWindow, hardLimit)
+	if !needRecycle {
+		d.savePersistedLocked()
+	}
+	d.mu.Unlock()
+
+	if needRecycle {
+		_ = d.resetSessionInternal()
+	}
+
+	return out, nil
+}
+
+// Steer injects a mid-turn notice into an active turn when supported by the provider.
+func (d *Driver) Steer(ctx context.Context, message string) error {
+	d.mu.Lock()
+	sess := d.sess
+	inTurn := d.inTurn
+	d.mu.Unlock()
+
+	if sess == nil || !inTurn {
+		return driver.ErrTurnNotActive
+	}
+	if !sess.Capabilities().Steer {
+		return driver.ErrSteerUnsupported
+	}
+	res, err := sess.Steer(ctx, message)
+	if err != nil {
+		switch ryn.CodeOf(err) {
+		case ryn.ErrNoActiveTurn:
+			return driver.ErrTurnNotActive
+		case ryn.ErrUnsupportedCapability:
+			return driver.ErrSteerUnsupported
+		default:
+			return mapError(err)
+		}
+	}
+	if res.Status == ryn.ControlRejected {
+		return driver.ErrTurnNotActive
+	}
+	return nil
+}
+
+// ResetSession closes any active ryn.Session and clears persisted session state so the next turn starts fresh.
+func (d *Driver) ResetSession() error {
+	d.turnMu.Lock()
+	defer d.turnMu.Unlock()
+	return d.resetSessionInternal()
+}
+
+func (d *Driver) resetSessionInternal() error {
+	d.mu.Lock()
+	sess := d.sess
+	store := d.store
+	d.sess = nil
+	d.workDir = ""
+	d.turnCount = 0
+	d.sessionID = ""
+	d.lastContextTokens = 0
+	d.lastContextWindow = 0
+	d.lastActiveAt = time.Time{}
+	d.mu.Unlock()
+
+	var firstErr error
+	if sess != nil {
+		if err := sess.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if store != nil {
+		_ = store.Delete(d.storeKey)
+	}
+	if d.cfg.SessionFile != "" {
+		_ = os.Remove(d.cfg.SessionFile)
+		_ = os.Remove(rynStorePath(d.cfg.SessionFile))
+	}
+	return firstErr
+}
+
+// GracefulClose gives the underlying ryn.Session a bounded window to flush state before termination.
+func (d *Driver) GracefulClose(timeoutSeconds int) error {
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = 2
+	}
+	d.mu.Lock()
+	sess := d.sess
+	d.sess = nil
+	d.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+	defer cancel()
+	return sess.GracefulClose(ctx)
+}
+
+// Close terminates the underlying ryn.Session while keeping persisted session state intact for resume.
+func (d *Driver) Close() error {
+	d.mu.Lock()
+	sess := d.sess
+	d.sess = nil
+	d.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.Close()
+}
+
+func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Session, bool, error) {
+	d.mu.Lock()
+	now := d.now().UTC()
+	coldRecycle := d.shouldColdRecycleLocked(now)
+	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+	hardRecycle := shouldHardRecycle(d.lastContextTokens, effWindow, d.hardLimitForModel(d.resolvedModelLocked()))
+	workDirChanged := d.sess != nil && d.workDir != "" && d.workDir != in.WorkDir
+	existing := d.sess
+	d.mu.Unlock()
+
+	if coldRecycle || hardRecycle {
+		_ = d.resetSessionInternal()
+		existing = nil
+	} else if workDirChanged {
+		_ = d.Close()
+		existing = nil
+	}
+
+	if existing != nil {
+		return existing, false, nil
+	}
+
+	var fileStore *session.FileStore
+	var hasPersistedRecord bool
+	if d.cfg.SessionFile != "" {
+		st, err := session.NewFileStore(rynStorePath(d.cfg.SessionFile))
+		if err != nil {
+			return nil, false, err
+		}
+		fileStore = st
+		if rec, ok, getErr := st.Get(d.storeKey); getErr == nil && ok && rec != nil && rec.ProviderSessionID != "" {
+			hasPersistedRecord = true
+		}
+	}
+
+	envMap := sliceToEnvMap(in.Env)
+	if d.provider == ryn.ProviderClaude && d.cfg.ContextWindow > 0 {
+		envMap["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(d.cfg.ContextWindow)
+	}
+	if d.provider == ryn.ProviderAgy && d.cfg.ContextWindow > 0 {
+		if _, exists := envMap[agydriver.AutoCompactEnv]; !exists {
+			model := d.cfg.Model
+			autoLimit := capByWindow(d.cfg.ContextWindow, agydriver.ModelAutoCompactDefault(model), 0.75)
+			if autoLimit > 0 {
+				envMap[agydriver.AutoCompactEnv] = strconv.Itoa(autoLimit)
+			}
+		}
+	}
+
+	isoCfg := ryn.InheritHost()
+	if d.provider != ryn.ProviderACP && d.cfg.HomeDir != "" {
+		isoCfg = ryn.Isolated(filepath.Join(d.cfg.HomeDir, "runtime"))
+	}
+
+	effort := normalizeEffort(d.cfg.Effort)
+	openCfg := ryn.Config{
+		Provider:  d.provider,
+		Command:   append([]string(nil), d.cfg.Command...),
+		WorkDir:   in.WorkDir,
+		Model:     d.cfg.Model,
+		Effort:    effort,
+		Env:       envMap,
+		Isolation: isoCfg,
+	}
+	if fileStore != nil {
+		openCfg.SessionStore = fileStore
+		openCfg.SessionKey = d.storeKey
+	}
+
+	openFn := d.cfg.OpenFunc
+	if openFn == nil {
+		openFn = ryn.Open
+	}
+	sess, err := openFn(ctx, openCfg)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if d.cfg.AfterOpen != nil {
+		if err := d.cfg.AfterOpen(); err != nil {
+			_ = sess.Close()
+			return nil, false, err
+		}
+	}
+
+	d.mu.Lock()
+	d.sess = sess
+	d.store = fileStore
+	d.workDir = in.WorkDir
+	isFresh := !hasPersistedRecord && d.turnCount == 0
+	d.mu.Unlock()
+
+	return sess, isFresh, nil
+}
+
+func (d *Driver) loadPersistedLocked() {
+	if d.cfg.SessionFile == "" {
+		return
+	}
+	raw, err := os.ReadFile(d.cfg.SessionFile)
+	if err != nil {
+		return
+	}
+	var st persistedState
+	if json.Unmarshal(raw, &st) != nil {
+		return
+	}
+	if d.cfg.Fingerprint != "" && st.Fingerprint != "" && st.Fingerprint != d.cfg.Fingerprint {
+		_ = os.Remove(d.cfg.SessionFile)
+		_ = os.Remove(rynStorePath(d.cfg.SessionFile))
+		return
+	}
+	d.sessionID = st.SessionID
+	d.activeModel = st.ActiveModel
+	d.lastContextTokens = st.LastContextTokens
+	d.lastContextWindow = st.LastContextWindow
+	if st.LastActiveAt != "" {
+		if t, err := time.Parse(time.RFC3339Nano, st.LastActiveAt); err == nil {
+			d.lastActiveAt = t
+		}
+	}
+}
+
+func (d *Driver) savePersistedLocked() {
+	if d.cfg.SessionFile == "" {
+		return
+	}
+	st := persistedState{
+		SessionID:         d.sessionID,
+		Fingerprint:       d.cfg.Fingerprint,
+		ActiveModel:       d.activeModel,
+		LastContextTokens: d.lastContextTokens,
+		LastContextWindow: d.lastContextWindow,
+	}
+	if !d.lastActiveAt.IsZero() {
+		st.LastActiveAt = d.lastActiveAt.UTC().Format(time.RFC3339Nano)
+	}
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return
+	}
+	raw = append(raw, '\n')
+	_ = os.MkdirAll(filepath.Dir(d.cfg.SessionFile), 0o700)
+	tmp := d.cfg.SessionFile + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Rename(tmp, d.cfg.SessionFile)
+	}
+}
+
+func (d *Driver) resolvedModelLocked() string {
+	if d.cfg.Model != "" {
+		return d.cfg.Model
+	}
+	return d.activeModel
+}
+
+func (d *Driver) hardLimitForModel(model string) int {
+	if d.cfg.HardRecycleTokens < 0 {
+		return 0
+	}
+	if d.cfg.HardRecycleTokens > 0 {
+		return d.cfg.HardRecycleTokens
+	}
+	if d.provider == ryn.ProviderAgy {
+		return agydriver.ModelHardRecycleDefault(model)
+	}
+	return DefaultHardRecycleTokens
+}
+
+func (d *Driver) shouldColdRecycleLocked(now time.Time) bool {
+	if d.lastActiveAt.IsZero() || d.lastContextTokens <= 0 {
+		return false
+	}
+	idle := d.cfg.ColdRecycleIdle
+	if idle < 0 {
+		return false
+	}
+	if idle == 0 {
+		idle = DefaultColdRecycleIdle
+	}
+	minTokens := d.cfg.ColdRecycleMinTokens
+	if minTokens < 0 {
+		return false
+	}
+	if minTokens == 0 {
+		minTokens = DefaultColdRecycleMinTokens
+	}
+	return d.lastContextTokens > minTokens && now.Sub(d.lastActiveAt) >= idle
+}
+
+func rynStorePath(sessionFile string) string {
+	if strings.HasSuffix(sessionFile, ".json") {
+		return strings.TrimSuffix(sessionFile, ".json") + ".ryn.json"
+	}
+	return sessionFile + ".ryn.json"
+}
+
+func normalizeEffort(effort string) string {
+	e := strings.ToLower(strings.TrimSpace(effort))
+	// ryn validates low|medium|high|xhigh; map sumi's "max" to "xhigh".
+	if e == "max" {
+		return "xhigh"
+	}
+	return e
+}
+
+func sliceToEnvMap(env []string) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func minPositive(a, b int) int {
+	switch {
+	case a > 0 && b > 0:
+		return min(a, b)
+	case a > 0:
+		return a
+	case b > 0:
+		return b
+	default:
+		return 0
+	}
+}
+
+func capByWindow(window, limit int, ratio float64) int {
+	if limit <= 0 {
+		return 0
+	}
+	if window > 0 {
+		if c := int(float64(window) * ratio); c > 0 && c < limit {
+			return c
+		}
+	}
+	return limit
+}
+
+func shouldHardRecycle(tokens, window, limit int) bool {
+	if tokens <= 0 || limit <= 0 {
+		return false
+	}
+	ceiling := capByWindow(window, limit, recycleWindowRatio)
+	return ceiling > 0 && tokens > ceiling
+}
+
+func mapError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var f *driver.Failure
+	if errors.As(err, &f) {
+		return err
+	}
+	switch ryn.CodeOf(err) {
+	case ryn.ErrInvalidConfig, ryn.ErrUnsupportedCapability, ryn.ErrModelMismatch:
+		return driver.Fail(domain.AgentErrDriverConfigInvalid, err)
+	case ryn.ErrBinaryNotFound, ryn.ErrWorkDirInvalid, ryn.ErrProcessStartFailed:
+		return driver.Fail(domain.AgentErrDriverStartFailed, err)
+	case ryn.ErrBudgetExceeded:
+		return driver.Fail(domain.AgentErrTurnBudgetExceeded, err)
+	case ryn.ErrAuthOrUpstream:
+		msg := strings.ToLower(err.Error())
+		var re *ryn.Error
+		if errors.As(err, &re) {
+			msg = strings.ToLower(re.Message)
+			if re.Cause != nil {
+				msg += " " + strings.ToLower(re.Cause.Error())
+			}
+		}
+		if strings.Contains(msg, "401") ||
+			strings.Contains(msg, "403") ||
+			strings.Contains(msg, "unauthorized") ||
+			strings.Contains(msg, "authentication") ||
+			strings.Contains(msg, "api key") ||
+			strings.Contains(msg, "api_key") ||
+			strings.Contains(msg, "login") ||
+			strings.Contains(msg, "credential") {
+			return driver.Fail(domain.AgentErrModelAuthFailed, err)
+		}
+		return driver.Fail(domain.AgentErrModelUnreachable, err)
+	default:
+		return driver.Fail(domain.AgentErrTurnFailed, fmt.Errorf("%w", err))
+	}
+}

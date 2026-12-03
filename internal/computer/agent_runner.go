@@ -119,6 +119,7 @@ func (d *Daemon) provisionAgent(spec protocol.AssignedAgentSpec) *hostedAgent {
 	ag.spec, ag.drv, ag.failCode, ag.failDetail = spec, drv, code, detail
 	ag.stopRequested = false
 	if specChanged {
+		ag.runtimeModel = ""
 		ag.pendingRetry = nil
 		ag.resetWakeGuardLocked()
 		ag.hygiene.reset()
@@ -983,6 +984,9 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		ag.focusLatestSeq = 0
 		ag.activeTelemetry = nil
 		ag.stopSteerTimerLocked()
+		if m := strings.TrimSpace(turnRes.Model); m != "" {
+			ag.runtimeModel = m
+		}
 		stopped := ag.stopRequested || errors.Is(cause, errTurnStopped)
 		ag.stopRequested = false
 		replaced := ag.drv != drv
@@ -1166,7 +1170,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	ag.stopSteerTimerLocked()
 	ag.mu.Unlock()
 
-	_, runErr := hc.WaitTurn(turnCtx, turnID, tracker.Observe)
+	waitRes, runErr := hc.WaitTurn(turnCtx, turnID, tracker.Observe)
 	cause := context.Cause(turnCtx)
 	if errors.Is(cause, errTurnStalled) {
 		runErr = driver.Fail(domain.AgentErrTurnStalled, errTurnStalled)
@@ -1179,6 +1183,9 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	ag.cancelTurn = nil
 	ag.activeTurnID = ""
 	ag.stopSteerTimerLocked()
+	if m := strings.TrimSpace(waitRes.Model); m != "" {
+		ag.runtimeModel = m
+	}
 	stopped := ag.stopRequested || errors.Is(cause, errTurnStopped)
 	ag.stopRequested = false
 	ag.mu.Unlock()
