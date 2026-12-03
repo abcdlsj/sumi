@@ -21,6 +21,7 @@ import (
 	agydriver "github.com/abcdlsj/sumi/internal/driver/agy"
 	"github.com/abcdlsj/sumi/internal/driver/builtin"
 	claudedriver "github.com/abcdlsj/sumi/internal/driver/claude"
+	codexdriver "github.com/abcdlsj/sumi/internal/driver/codex"
 	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
 	"github.com/abcdlsj/sumi/internal/protocol"
 	"github.com/abcdlsj/sumi/internal/version"
@@ -673,6 +674,24 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 				SystemPromptFile: filepath.Join(homeDir, "runtime", domain.ACPProviderClaude, "SYSTEM.md"),
 				Fingerprint:      fingerprint,
 				ContextWindow:    cfg.ContextWindow,
+			}), nil
+		}
+		if cfg.Provider == domain.ACPProviderCodex {
+			bin := "codex"
+			var prefixArgs []string
+			if len(cfg.Command) > 0 {
+				bin = cfg.Command[0]
+				prefixArgs = cfg.Command[1:]
+			}
+			if _, err := exec.LookPath(bin); err != nil {
+				return nil, driver.Fail(domain.AgentErrDriverStartFailed, fmt.Errorf("codex command %q not found on PATH", bin))
+			}
+			return codexdriver.New(codexdriver.Config{
+				Binary:        bin,
+				PrefixArgs:    prefixArgs,
+				SessionFile:   filepath.Join(homeDir, "codex-session.json"),
+				Fingerprint:   fingerprint,
+				ContextWindow: cfg.ContextWindow,
 			}), nil
 		}
 		if cfg.Provider == domain.ACPProviderAgy {

@@ -25,7 +25,7 @@ import { Button, Field, Modal, Select, TextArea, useToast } from "./ui";
 
 const PROVIDERS: { id: ACPProvider; name: string; desc: string }[] = [
   { id: "pi", name: "pi", desc: "Pi coding agent, uses your pi login" },
-  { id: "codex", name: "Codex", desc: "OpenAI Codex CLI via ACP" },
+  { id: "codex", name: "Codex", desc: "OpenAI Codex CLI" },
   { id: "claude", name: "Claude Code", desc: "Claude Code CLI, driven natively" },
   { id: "agy", name: "Antigravity", desc: "Google Antigravity CLI via ACP" },
 ];
@@ -347,18 +347,22 @@ export function DriverFields({
                     ? "/path/to/pi"
                     : draft.provider === "claude"
                       ? "/path/to/claude"
-                      : draft.provider === "agy"
-                        ? "/path/to/agy"
-                        : "npx -y my-acp-agent --stdio"
+                      : draft.provider === "codex"
+                        ? "/path/to/codex"
+                        : draft.provider === "agy"
+                          ? "/path/to/agy"
+                          : "npx -y my-acp-agent --stdio"
                 }
                 hint={
                   draft.provider === "pi"
                     ? "Overrides the default pi launcher command; Sumi appends --mode rpc and isolation flags."
                     : draft.provider === "claude"
                       ? "Overrides the default claude launcher command; Sumi appends -p stream-json and isolation flags."
-                      : draft.provider === "agy"
-                        ? "Overrides the default agy launcher command; Sumi appends acp and isolation flags."
-                        : "Overrides the default ACP launcher command. Leave empty to use the provider default."
+                      : draft.provider === "codex"
+                        ? "Overrides the default codex launcher command; Sumi appends app-server --stdio."
+                        : draft.provider === "agy"
+                          ? "Overrides the default agy launcher command; Sumi appends acp and isolation flags."
+                          : "Overrides the default ACP launcher command. Leave empty to use the provider default."
                 }
                 error={errors.command}
                 autoComplete="off"

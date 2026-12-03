@@ -12,6 +12,7 @@ import (
 	"github.com/abcdlsj/sumi/internal/domain"
 	agydriver "github.com/abcdlsj/sumi/internal/driver/agy"
 	claudedriver "github.com/abcdlsj/sumi/internal/driver/claude"
+	codexdriver "github.com/abcdlsj/sumi/internal/driver/codex"
 	pidriver "github.com/abcdlsj/sumi/internal/driver/pi"
 	"github.com/abcdlsj/sumi/internal/protocol"
 )
@@ -205,6 +206,10 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 		filename = "claude-session.json"
 		coldIdle = claudedriver.DefaultColdRecycleIdle
 		coldMin = claudedriver.DefaultColdRecycleMinTokens
+	case domain.ACPProviderCodex:
+		filename = "codex-session.json"
+		coldIdle = codexdriver.DefaultColdRecycleIdle
+		coldMin = codexdriver.DefaultColdRecycleMinTokens
 	default:
 		return sessionRecycleSnapshot{}
 	}
@@ -244,6 +249,8 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 		hardLimit = pidriver.DefaultHardRecycleTokens
 	case domain.ACPProviderClaude:
 		hardLimit = claudedriver.DefaultHardRecycleTokens
+	case domain.ACPProviderCodex:
+		hardLimit = codexdriver.DefaultHardRecycleTokens
 	}
 	effWindow := minPositive(spec.DriverConfig.ContextWindow, s.LastContextWindow)
 	hardCeiling := capByWindow(effWindow, hardLimit, recycleWindowRatio)

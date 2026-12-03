@@ -30,7 +30,7 @@ const (
 )
 
 type Config struct {
-	Provider string   `json:"provider"` // "codex"; pi and claude have native drivers
+	Provider string   `json:"provider"` // custom ACP command; pi, claude, codex and agy have native drivers
 	Command  []string `json:"command,omitempty"`
 	// SessionFile persists the active sessionId so a restarted daemon resumes it via session/load.
 	SessionFile string `json:"-"`
@@ -44,12 +44,7 @@ func (c Config) ResolvedCommand() ([]string, error) {
 	if len(c.Command) > 0 {
 		return c.Command, nil
 	}
-	switch c.Provider {
-	case domain.ACPProviderCodex:
-		return []string{"npx", "-y", "@zed-industries/codex-acp@0.16.0"}, nil
-	default:
-		return nil, fmt.Errorf("unsupported acp provider %q", c.Provider)
-	}
+	return nil, fmt.Errorf("unsupported acp provider %q", c.Provider)
 }
 
 // ProviderBinaries lists the executables a provider's default runtime needs on PATH.
@@ -60,7 +55,7 @@ func ProviderBinaries(provider string) []string {
 	case domain.ACPProviderClaude:
 		return []string{"claude"}
 	case domain.ACPProviderCodex:
-		return []string{"codex", "npx"}
+		return []string{"codex"}
 	case domain.ACPProviderAgy:
 		return []string{"agy"}
 	default:

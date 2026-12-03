@@ -308,6 +308,8 @@ func (d *Daemon) agentEnv(ag *hostedAgent, kind domain.DriverKind, provider stri
 			case domain.ACPProviderPi:
 				env = setEnv(env, "PI_CODING_AGENT_DIR", runtimeDir)
 			case domain.ACPProviderCodex:
+				env = unsetEnv(env, "CODEX_SANDBOX")
+				env = unsetEnv(env, "CODEX_CI")
 				env = setEnv(env, "CODEX_HOME", runtimeDir)
 			case domain.ACPProviderClaude:
 				env = unsetEnv(env, "CLAUDECODE")
