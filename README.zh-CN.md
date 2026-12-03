@@ -172,6 +172,10 @@ make app                                         # 构建 Web UI、bin/sumi、Su
 
 所有本地状态均存放在 `~/.sumi`（`sumi.db`、`objects/`、`computer/`、`releases/`、`backups/`、`run/`、`desktop.json`），可通过 `DATA_DIR=...` 覆盖。
 
+> **macOS 代码签名与 TCC 权限建议**：ad-hoc 签名会把录屏等 macOS TCC 权限绑定到二进制 `CDHash`，每次重新构建或升级都会触发重新授权。建议本地构建与更新统一使用同一张代码签名证书：
+> - `scripts/package-macos-app.sh` 遵循固定优先级：`APPLE_SIGNING_IDENTITY`（设为 `-` 强制 ad-hoc）→ 非 CI 本机 `~/Library/Keychains/login.keychain-db` 中的 `"abcdlsj Local Dev"` → ad-hoc `-`。
+> - 已安装的 `/Applications/Sumi.app` 用本机钥匙串证书签过一次后（`codesign --force --deep --sign "<证书名>" /Applications/Sumi.app`），后续走 Sumi 应用内自动更新会自动沿用同一证书续签，权限不丢失。可通过 `codesign -dr - /Applications/Sumi.app` 验收（应显示 `identifier "com.sumi.desktop" and certificate ...`，而非 `cdhash`）。
+
 ### iPhone 移动端（iOS 16+）
 
 ```sh

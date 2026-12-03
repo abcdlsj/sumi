@@ -56,9 +56,31 @@ cp "$root/desktop/Info.plist" "$staging/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$staging/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$staging/Contents/Info.plist"
 cp "$root/desktop/AppIcon.icns" "$staging/Contents/Resources/AppIcon.icns"
-# Ad-hoc signing keeps the bundle launchable on the build machine; release signing
-# would replace this with a Developer ID identity plus notarization.
-codesign --force --deep --sign - "$staging"
+# Signing identity precedence:
+#   1. Explicit APPLE_SIGNING_IDENTITY ("-" forces ad-hoc signing).
+#   2. Non-CI local builds auto-detect "abcdlsj Local Dev" in login.keychain-db
+#      so macOS TCC permissions persist across rebuilds and in-app updates.
+#   3. Fallback to ad-hoc signing ("-").
+keychain="${HOME}/Library/Keychains/login.keychain-db"
+sign_id="${APPLE_SIGNING_IDENTITY:-}"
+sign_args=(--force --deep)
+
+if [ -z "$sign_id" ] && [ -z "${CI:-}" ] && [ -f "$keychain" ]; then
+  if /usr/bin/security find-identity -v -p codesigning "$keychain" 2>/dev/null | grep -Fq '"abcdlsj Local Dev"'; then
+    sign_id="abcdlsj Local Dev"
+  fi
+fi
+
+if [ -n "$sign_id" ] && [ "$sign_id" != "-" ]; then
+  if [ -f "$keychain" ] && /usr/bin/security find-identity -v -p codesigning "$keychain" 2>/dev/null | grep -Fq "\"${sign_id}\""; then
+    sign_args+=(--keychain "$keychain")
+  fi
+  echo "signing bundle with identity: $sign_id" >&2
+  /usr/bin/codesign "${sign_args[@]}" --sign "$sign_id" "$staging"
+else
+  echo "signing bundle with ad-hoc identity (-)" >&2
+  /usr/bin/codesign "${sign_args[@]}" --sign - "$staging"
+fi
 
 rm -rf "$out"
 mv "$staging" "$out"

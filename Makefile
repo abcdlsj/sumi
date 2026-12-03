@@ -85,7 +85,7 @@ build: web-assets bin ## Build Web UI and the sumi binary with embedded UI
 
 .PHONY: desktop
 # Wails keeps its own module under desktop/, so the shell builds independently of the server module.
-# Stage into a fresh bundle and ad-hoc sign before swapping so running instances never hit
+# Stage into a fresh bundle and sign before swapping so running instances never hit
 # macOS Taskgated Invalid Signature from in-place Mach-O overwrites.
 DESKTOP_GOARCH ?= $(shell $(GO) env GOARCH)
 desktop: web-assets ## Build the Wails v3 desktop shell into bin/Sumi.app

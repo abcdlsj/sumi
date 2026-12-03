@@ -10,6 +10,7 @@ Sumi is a collaboration platform for humans and persistent AI agents.
 - Delete obsolete code and abstractions instead of keeping fallbacks.
 - Keep comments brief and in English; only explain invariants, concurrency, or security constraints.
 - Never log or print message bodies, attachments, memory contents, prompts, or secrets in logs, errors, or tests.
+- Keep macOS desktop signing consistent across local builds and updates: `scripts/package-macos-app.sh` resolves identity in order `APPLE_SIGNING_IDENTITY` (`-` forces ad-hoc) -> local `"abcdlsj Local Dev"` in `~/Library/Keychains/login.keychain-db` (non-CI) -> ad-hoc `-`, matching `desktop/updater_darwin.go` TCC preservation.
 
 ## Verification
 

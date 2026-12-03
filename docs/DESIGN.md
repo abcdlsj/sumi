@@ -188,7 +188,7 @@ flowchart TD
 
 2. **原子替换、TCC 签名保活与后台零中断**
    - 确认重启后，桌面壳经本机回环控制桥（`/desktop/update/*`，同 Origin + Bearer Token 鉴权）落盘一次性 `update-handoff.json`（`0600` 原子重命名，120s TTL），以独立会话（`Setsid`）拉起 `apply.sh` 助手并执行 `rt.detach()` 与优雅退出——后台 `sumi server`、`sumi computer` 与所有 `agent-host` 持续运行不被打断。
-   - `apply.sh` 等待旧进程退出后清除 `com.apple.quarantine`，若当前安装由本机钥匙串证书（如本地开发签名）签名且新包为 ad-hoc 签名，则自动沿用原证书重签以保住 macOS TCC 权限；随后在目标同卷暂存并以双 `mv` 原子替换 `Sumi.app`（失败自动回滚）并重新拉起。新 `Sumi.app` 启动时自动通过 §4.2 的 FD 交接与热接管无缝升级本地 `sumi server`（刷盘 SQLite WAL）与 `sumi computer`。
+   - `apply.sh` 等待旧进程退出后清除 `com.apple.quarantine`，若当前安装由本机钥匙串证书（如本地开发签名）签名且新包为 ad-hoc 签名，则自动沿用原证书重签以保住 macOS TCC 权限；随后在目标同卷暂存并以双 `mv` 原子替换 `Sumi.app`（失败自动回滚）并重新拉起。本地打包脚本 `scripts/package-macos-app.sh` 遵循同一套签名优先级（`APPLE_SIGNING_IDENTITY` → 非 CI 本机 `login.keychain-db` 中的 `"abcdlsj Local Dev"` → ad-hoc `-`），使本地构建与应用内自更新始终保持同一签名身份。新 `Sumi.app` 启动时自动通过 §4.2 的 FD 交接与热接管无缝升级本地 `sumi server`（刷盘 SQLite WAL）与 `sumi computer`。
 
 3. **无打断交互与零数据丢失交接**
    - 前端仅在桌面壳内且存在可用/进行中更新时渲染极简 `UpdatePill`（浏览器或空闲态完全隐藏）。点击更新后实行智能重启门禁：仅当下载校验在短窗口（8s）内完成、近 2s 无键盘输入且无上传等阻塞项时自动触发提交重启；否则停留于就绪态等待用户点击。

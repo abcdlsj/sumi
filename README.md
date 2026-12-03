@@ -172,6 +172,10 @@ Common `make` targets (`make help` lists all):
 
 Local state lives in `~/.sumi` (`sumi.db`, `objects/`, `computer/`, `releases/`, `backups/`, `run/`, `desktop.json`); override with `DATA_DIR=...`.
 
+> **macOS code signing & TCC permissions**: Ad-hoc signatures bind macOS permissions (such as Screen Recording) to the binary `CDHash`, so every rebuild or update resets them. Use one consistent local code-signing certificate across builds and updates:
+> - `scripts/package-macos-app.sh` resolves the signing identity in order: `APPLE_SIGNING_IDENTITY` (set `-` to force ad-hoc) → local `"abcdlsj Local Dev"` in `~/Library/Keychains/login.keychain-db` (non-CI) → ad-hoc `-`.
+> - For an existing `/Applications/Sumi.app`, sign once with your keychain certificate (`codesign --force --deep --sign "<Your Cert>" /Applications/Sumi.app`); Sumi's in-app auto-updater automatically preserves that same identity on subsequent updates. Verify with `codesign -dr - /Applications/Sumi.app` (should show `identifier "com.sumi.desktop" and certificate ...`, not `cdhash`).
+
 ### iPhone Remote Client (iOS 16+)
 
 ```sh
