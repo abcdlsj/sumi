@@ -310,6 +310,10 @@ export function useOlderMessages({
   }, [older, latest]);
 
   const hasMore = hasOlder ?? Boolean(latestHasMore);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const hasMoreRef = useRef(hasMore);
+  hasMoreRef.current = hasMore;
 
   const loadEarlier = useCallback(async () => {
     if (!convID || loading || !hasMore) return;
@@ -331,11 +335,57 @@ export function useOlderMessages({
     }
   }, [spaceSlug, convID, loading, hasMore, messages, scrollRef]);
 
+  /** Loads older pages until `targetSeq` is in the loaded window (bounded to 12 pages). */
+  const ensureSeqLoaded = useCallback(
+    async (targetSeq: number) => {
+      if (!convID || targetSeq <= 0) return;
+      const cur = messagesRef.current;
+      if (!cur || cur.length === 0 || cur[0].seq <= targetSeq || !hasMoreRef.current) return;
+      const requestConvID = convID;
+      let cursorSeq = cur[0].seq;
+      let more: boolean = hasMoreRef.current;
+      const fetched: Message[] = [];
+      setLoading(true);
+      try {
+        for (let i = 0; i < 12 && more && cursorSeq > targetSeq; i++) {
+          const page = await api.listMessages(spaceSlug, requestConvID, false, { beforeSeq: cursorSeq });
+          if (activeConvRef.current !== requestConvID) return;
+          if (page.messages.length === 0) {
+            more = false;
+            break;
+          }
+          fetched.unshift(...page.messages);
+          cursorSeq = page.messages[0].seq;
+          more = Boolean(page.has_more);
+        }
+        if (activeConvRef.current !== requestConvID) return;
+        if (fetched.length > 0) {
+          if (scrollRef.current) pendingHeight.current = scrollRef.current.scrollHeight;
+          setOlder((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            const uniqueFetched: Message[] = [];
+            for (const m of fetched) {
+              if (!seen.has(m.id)) {
+                seen.add(m.id);
+                uniqueFetched.push(m);
+              }
+            }
+            return [...uniqueFetched, ...prev];
+          });
+          setHasOlder(more);
+        }
+      } finally {
+        if (activeConvRef.current === requestConvID) setLoading(false);
+      }
+    },
+    [spaceSlug, convID, scrollRef],
+  );
+
   const patchMessage = useCallback((messageID: string, patch: (m: Message) => Message) => {
     setOlder((prev) => (prev.some((m) => m.id === messageID) ? prev.map((m) => (m.id === messageID ? patch(m) : m)) : prev));
   }, []);
 
-  return { messages, hasMore, loading, loadEarlier, patchMessage };
+  return { messages, hasMore, loading, loadEarlier, ensureSeqLoaded, patchMessage };
 }
 
 export function LoadEarlierButton({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {

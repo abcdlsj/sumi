@@ -615,6 +615,13 @@ export function Workbench({
         setDialog((d) => (d === "jump" ? null : "jump"));
         return;
       }
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        if (mainView.kind === "conversation" && !dialog) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent("sumi:open-conv-search"));
+          return;
+        }
+      }
       if (mod && (e.key.toLowerCase() === "b" || e.key === "\\")) {
         e.preventDefault();
         setSidebarCollapsed((v) => !v);
@@ -663,7 +670,13 @@ export function Workbench({
         setDetail(null);
       }
     };
-    const onOpenSearch = () => setDialog("jump");
+    const onOpenSearch = () => {
+      if (mainView.kind === "conversation" && !dialog) {
+        window.dispatchEvent(new CustomEvent("sumi:open-conv-search"));
+        return;
+      }
+      setDialog("jump");
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("sumi:open-search", onOpenSearch);
     return () => {

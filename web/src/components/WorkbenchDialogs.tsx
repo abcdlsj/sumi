@@ -476,7 +476,8 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
     {
       title: "Navigation",
       rows: [
-        { label: "Command palette & message search", keys: `${mod} K` },
+        { label: "Command palette & global search", keys: `${mod} K` },
+        { label: "Search in conversation", keys: `${mod} F` },
         { label: "Next / previous unread conversation", keys: mac ? "⌥ ⇧ ↓ / ↑" : "Alt Shift ↓ / ↑" },
         { label: "Toggle sidebar", keys: `${mod} B` },
         { label: "Back / forward in history", keys: mac ? "⌘ [ / ⌘ ]" : "Alt ← / Alt →" },

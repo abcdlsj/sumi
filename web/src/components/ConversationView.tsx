@@ -21,6 +21,7 @@ import {
   PanelRight,
   Pencil,
   RefreshCw,
+  Search,
   SendHorizontal,
   Sparkles,
   Square,
@@ -29,13 +30,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel } from "../api";
+import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { useIsMobile } from "../mobile";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
+import { ConversationSearchBar } from "./ConversationSearchBar";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
 import { agentFocus, agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
@@ -1120,6 +1122,9 @@ export function ConversationView({
   const [reactionPickerMsgID, setReactionPickerMsgID] = useState<string | null>(null);
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
   const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0);
+  const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -1185,17 +1190,43 @@ export function ConversationView({
   useEffect(() => {
     setCreatingTaskOnMsg(null);
     setReactionPickerMsgID(null);
+    setSearchOpen(false);
+    setLocalJump(null);
   }, [conv.id]);
 
   useEffect(() => {
-    if (!focusMessageID || !messages) return;
-    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${focusMessageID}"]`);
+    const onOpenConvSearch = () => {
+      setSearchOpen(true);
+      setSearchFocusNonce((n) => n + 1);
+    };
+    window.addEventListener("sumi:open-conv-search", onOpenConvSearch);
+    return () => window.removeEventListener("sumi:open-conv-search", onOpenConvSearch);
+  }, []);
+
+  const handleJumpToSearchHit = useCallback(
+    (hit: SearchHit) => {
+      void (async () => {
+        if (hit.seq > 0) {
+          await history.ensureSeqLoaded(hit.seq);
+        }
+        setLocalJump((prev) => ({ id: hit.message_id, nonce: (prev?.nonce ?? 0) + 1 }));
+      })();
+    },
+    [history.ensureSeqLoaded],
+  );
+
+  const activeJumpID = localJump?.id ?? focusMessageID;
+  const activeJumpNonce = localJump?.nonce ?? 0;
+
+  useEffect(() => {
+    if (!activeJumpID || !messages) return;
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${activeJumpID}"]`);
     if (!el) return;
     el.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    setHighlightedMsgID(focusMessageID);
-    const timer = window.setTimeout(() => setHighlightedMsgID((cur) => (cur === focusMessageID ? null : cur)), 2000);
+    setHighlightedMsgID(activeJumpID);
+    const timer = window.setTimeout(() => setHighlightedMsgID((cur) => (cur === activeJumpID ? null : cur)), 2000);
     return () => window.clearTimeout(timer);
-  }, [focusMessageID, messages, scrollRef]);
+  }, [activeJumpID, activeJumpNonce, messages, scrollRef]);
 
   const peer = conv.kind === "dm" ? boot.members.find((m) => m.id === conv.peer_member_id) : undefined;
   const title = conv.kind === "dm" ? conv.peer_display_name ?? "Direct message" : conv.slug ?? "";
@@ -1376,6 +1407,19 @@ export function ConversationView({
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <IconButton
+            label={`Search in conversation (${isMacPlatform() ? "⌘F" : "Ctrl+F"})`}
+            active={searchOpen}
+            aria-expanded={searchOpen}
+            onClick={() => {
+              setSearchOpen((v) => {
+                if (!v) setSearchFocusNonce((n) => n + 1);
+                return !v;
+              });
+            }}
+          >
+            <Search />
+          </IconButton>
           {conv.kind !== "dm" && !isArchived && (
             <Menu
               trigger={(open, toggle) => {
@@ -1584,6 +1628,16 @@ export function ConversationView({
           )}
         </div>
       </header>
+      <ConversationSearchBar
+        spaceSlug={spaceSlug}
+        convID={conv.id}
+        placeholder={conv.kind === "dm" ? `Search in ${title}…` : `Search in #${title}…`}
+        open={searchOpen}
+        focusNonce={searchFocusNonce}
+        compact={Boolean(onMobileBack)}
+        onClose={() => setSearchOpen(false)}
+        onJumpToHit={handleJumpToSearchHit}
+      />
 
       <div className="relative flex-1 min-h-0">
         <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto scroll-thin">
