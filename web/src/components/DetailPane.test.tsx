@@ -665,6 +665,23 @@ describe("AgentDetail activity", () => {
     await waitFor(() => expect(retire).toHaveBeenCalledWith("s", lin.id));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  it("shuffles an existing agent's avatar via the dice button and persists avatar_seed", async () => {
+    const updateProfile = vi.spyOn(api, "updateAgentProfile").mockResolvedValue({ agent: lin });
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={roster} target={{ kind: "agent", memberID: lin.id }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle avatar" }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith("s", lin.id, {
+        avatar_seed: expect.stringMatching(/^preset:/),
+      }),
+    );
+  });
 });
 
 describe("HumanDetail and thread @mentions", () => {

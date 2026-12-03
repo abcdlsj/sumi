@@ -4,7 +4,7 @@ import { clearAgentTemplatesForTests, listAgentTemplates, saveAgentTemplate, sug
 import { api, type Computer, type Member } from "../api";
 import { applySpellCheck, clearPreferencesForTests, writeSpellCheck } from "../preferences";
 import { AgentForm } from "./AgentForm";
-import { agentSprite } from "./Avatar";
+import { agentSprite, AVATAR_PRESETS, pickRandomAvatarPreset } from "./Avatar";
 
 const computer: Computer = {
   id: "c1",
@@ -211,9 +211,10 @@ describe("AgentForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith("s", {
+      expect(create).toHaveBeenCalledWith("s", expect.objectContaining({
         display_name: "Lin_3",
         role_text: "Backend reviewer",
+        avatar_seed: expect.stringMatching(/^preset:/),
         computer_id: "c1",
         driver_kind: "acp",
         driver_config: {
@@ -222,7 +223,7 @@ describe("AgentForm", () => {
           pi_model: "gpt-5-mini",
           pi_packages: ["npm:custom-pi"],
         },
-      }),
+      })),
     );
   });
 
@@ -453,5 +454,49 @@ describe("agentSprite", () => {
       hues.add(hue);
     }
     expect(hues.size).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("curated avatar presets and dice shuffle", () => {
+  it("defines 16 strictly horizontally symmetric 8x8 presets", () => {
+    expect(AVATAR_PRESETS.length).toBe(16);
+    const seeds = new Set<string>();
+    for (const p of AVATAR_PRESETS) {
+      expect(p.seed).toMatch(/^preset:[a-z0-9-]+$/);
+      expect(seeds.has(p.seed)).toBe(false);
+      seeds.add(p.seed);
+      expect(p.rows.length).toBe(8);
+      for (const row of p.rows) {
+        expect(row.length).toBe(8);
+        expect(row).toBe([...row].reverse().join(""));
+      }
+    }
+    for (const p of AVATAR_PRESETS) {
+      expect(pickRandomAvatarPreset(p.seed)).not.toBe(p.seed);
+    }
+  });
+
+  it("shuffles the preview avatar via the dice button and persists that exact seed on submit", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    render(<AgentForm spaceSlug="s" computers={[computer]} onCreated={() => {}} />);
+
+    const initialAvatar = screen.getByRole("img", { name: /avatar$/i });
+    const initialSeed = initialAvatar.getAttribute("data-avatar-seed");
+    expect(initialSeed).toMatch(/^preset:/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle avatar" }));
+    const nextSeed = screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed");
+    expect(nextSeed).toMatch(/^preset:/);
+    expect(nextSeed).not.toBe(initialSeed);
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          avatar_seed: nextSeed,
+        }),
+      ),
+    );
   });
 });

@@ -201,6 +201,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, actor
 	var body struct {
 		DisplayName          string              `json:"display_name"`
 		RoleText             string              `json:"role_text"`
+		AvatarSeed           string              `json:"avatar_seed"`
 		ComputerID           string              `json:"computer_id"`
 		DriverKind           domain.DriverKind   `json:"driver_kind"`
 		DriverConfig         domain.DriverConfig `json:"driver_config"`
@@ -214,6 +215,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, actor
 	agent, err := s.svc.CreateAgent(r.Context(), actor, app.CreateAgentInput{
 		DisplayName:          body.DisplayName,
 		RoleText:             body.RoleText,
+		AvatarSeed:           body.AvatarSeed,
 		ComputerID:           body.ComputerID,
 		DriverKind:           body.DriverKind,
 		DriverConfig:         body.DriverConfig,
@@ -304,12 +306,13 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	var body struct {
 		DisplayName *string `json:"display_name"`
 		RoleText    *string `json:"role_text"`
+		AvatarSeed  *string `json:"avatar_seed"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
 		return
 	}
-	agent, err := s.svc.UpdateAgentProfile(r.Context(), actor, chi.URLParam(r, "agentID"), body.DisplayName, body.RoleText)
+	agent, err := s.svc.UpdateAgentProfile(r.Context(), actor, chi.URLParam(r, "agentID"), body.DisplayName, body.RoleText, body.AvatarSeed)
 	if err != nil {
 		writeError(w, err)
 		return

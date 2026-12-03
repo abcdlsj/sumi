@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bookmark, Bot, ChevronRight, Cpu, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Terminal, X } from "lucide-react";
+import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Terminal, X } from "lucide-react";
 import {
   suggestCopyName,
   templateDriverSummary,
@@ -20,7 +20,7 @@ import {
   type Member,
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
-import { MemberAvatar, PixelAvatar } from "./Avatar";
+import { MemberAvatar, pickRandomAvatarPreset, PixelAvatar } from "./Avatar";
 import { Button, Field, Modal, Select, TextArea, useToast } from "./ui";
 
 const PROVIDERS: { id: ACPProvider; name: string; desc: string }[] = [
@@ -662,6 +662,7 @@ export function AgentForm({
     return "Lin";
   });
   const [nameTouched, setNameTouched] = useState(() => Boolean(proposalParams?.display_name));
+  const [avatarSeed, setAvatarSeed] = useState<string>(() => pickRandomAvatarPreset());
   const [role, setRole] = useState(() =>
     proposalParams?.role_text !== undefined
       ? proposalParams.role_text
@@ -787,6 +788,7 @@ export function AgentForm({
       const res = await api.createAgent(spaceSlug, {
         display_name: name,
         role_text: role.trim(),
+        avatar_seed: avatarSeed,
         computer_id: computerID,
         driver_kind: draft.kind,
         driver_config: driverInput(draft),
@@ -894,7 +896,18 @@ export function AgentForm({
 
       <div className="flex items-start gap-3">
         <div className="pt-2.5 shrink-0">
-          <PixelAvatar seed={name || "agent"} size="xl" />
+          <div className="relative inline-flex shrink-0">
+            <PixelAvatar seed={avatarSeed} size="xl" label={`${name || "Agent"} avatar`} />
+            <button
+              type="button"
+              title="Shuffle avatar"
+              aria-label="Shuffle avatar"
+              onClick={() => setAvatarSeed((cur) => pickRandomAvatarPreset(cur))}
+              className="absolute -right-1.5 -bottom-1.5 size-6 rounded-chip bg-card border-[1.5px] border-[var(--avatar-edge)] text-fg-2 hover:text-fg hover:bg-subtle flex items-center justify-center shadow-xs transition-[transform,background-color,color] active:scale-90 cursor-pointer"
+            >
+              <Dices className="size-3.5" />
+            </button>
+          </div>
         </div>
         <div className="flex-1 min-w-0">
           <Field

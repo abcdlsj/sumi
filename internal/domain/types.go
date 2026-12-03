@@ -218,6 +218,7 @@ type Member struct {
 type AgentInfo struct {
 	ComputerID            string           `json:"computer_id,omitempty"`
 	RoleText              string           `json:"role_text"`
+	AvatarSeed            string           `json:"avatar_seed,omitempty"`
 	DriverKind            DriverKind       `json:"driver_kind"`
 	DriverConfig          DriverConfigView `json:"driver_config"`
 	RuntimeState          RuntimeState     `json:"runtime_state"`
@@ -448,11 +449,23 @@ var (
 	displayNameRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 	slugRe        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	channelSlugRe = regexp.MustCompile(`^[a-z0-9]+([_-][a-z0-9]+)*$`)
+	avatarSeedRe  = regexp.MustCompile(`^[a-zA-Z0-9:_-]{1,64}$`)
 )
 
 func ValidateDisplayName(name string) error {
 	if !displayNameRe.MatchString(name) || strings.EqualFold(name, "all") {
 		return NewError(CodeInvalidArgument, "display_name must be 1-32 alphanumeric/underscore characters and not 'all'")
+	}
+	return nil
+}
+
+// ValidateAvatarSeed accepts empty (client falls back to member.id) or a short token such as "preset:sprout".
+func ValidateAvatarSeed(seed string) error {
+	if seed == "" {
+		return nil
+	}
+	if !avatarSeedRe.MatchString(seed) {
+		return NewError(CodeInvalidArgument, "avatar_seed must be 1-64 alphanumeric, colon, hyphen, or underscore characters")
 	}
 	return nil
 }

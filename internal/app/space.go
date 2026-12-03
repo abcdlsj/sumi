@@ -164,7 +164,7 @@ func (s *Service) ResolveHumanMemberInSpace(ctx context.Context, userID, spaceSl
 func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Member, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT m.id, m.space_id, m.kind, m.display_name, m.access_level, m.created_at, m.retired_at,
-		        a.computer_id, a.role_text, a.driver_kind, a.driver_config_json, a.runtime_state,
+		        a.computer_id, a.role_text, a.avatar_seed, a.driver_kind, a.driver_config_json, a.runtime_state,
 		        a.focus_conversation_id, a.last_error_code, a.last_error_detail, a.runtime_state_updated_at, a.runtime_model
 		 FROM members m
 		 LEFT JOIN agents a ON a.member_id = m.id
@@ -182,10 +182,10 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 	for rows.Next() {
 		var m domain.Member
 		var kind, access, createdAt string
-		var retiredAt, compID, roleText, driverKind, driverCfg, rtState, focusConv, errCode, errDetail, rtUpdated, rtModel sql.NullString
+		var retiredAt, compID, roleText, avatarSeed, driverKind, driverCfg, rtState, focusConv, errCode, errDetail, rtUpdated, rtModel sql.NullString
 		if err := rows.Scan(
 			&m.ID, &m.SpaceID, &kind, &m.DisplayName, &access, &createdAt, &retiredAt,
-			&compID, &roleText, &driverKind, &driverCfg, &rtState, &focusConv, &errCode, &errDetail, &rtUpdated, &rtModel,
+			&compID, &roleText, &avatarSeed, &driverKind, &driverCfg, &rtState, &focusConv, &errCode, &errDetail, &rtUpdated, &rtModel,
 		); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan member", err)
 		}
@@ -196,6 +196,7 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 			info := &domain.AgentInfo{
 				ComputerID:          compID.String,
 				RoleText:            roleText.String,
+				AvatarSeed:          avatarSeed.String,
 				DriverKind:          domain.DriverKind(driverKind.String),
 				DriverConfig:        domain.ParseDriverConfig(driverCfg.String).Redact(domain.DriverKind(driverKind.String)),
 				RuntimeState:        domain.RuntimeState(rtState.String),

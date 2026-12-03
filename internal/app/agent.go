@@ -23,6 +23,7 @@ var defaultAgentPermissions = []domain.Permission{
 type CreateAgentInput struct {
 	DisplayName          string // Empty means auto-assign from the Agent name pool.
 	RoleText             string
+	AvatarSeed           string // Optional curated preset or custom seed; empty falls back to member.id on clients.
 	ComputerID           string
 	DriverKind           domain.DriverKind
 	DriverConfig         domain.DriverConfig
@@ -44,6 +45,10 @@ func (s *Service) CreateAgent(ctx context.Context, actor domain.Member, in Creat
 		if err := domain.ValidateDisplayName(in.DisplayName); err != nil {
 			return domain.Member{}, err
 		}
+	}
+	in.AvatarSeed = strings.TrimSpace(in.AvatarSeed)
+	if err := domain.ValidateAvatarSeed(in.AvatarSeed); err != nil {
+		return domain.Member{}, err
 	}
 	cfg, err := domain.NormalizeDriverConfig(in.DriverKind, in.DriverConfig)
 	if err != nil {
@@ -89,9 +94,9 @@ func (s *Service) CreateAgent(ctx context.Context, actor domain.Member, in Creat
 			return domain.WrapError(domain.CodeInternal, "insert agent member", err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO agents (member_id, space_id, computer_id, role_text, driver_kind, driver_config_json, runtime_state, runtime_state_updated_at, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			memberID, actor.SpaceID, in.ComputerID, in.RoleText, string(in.DriverKind), string(cfgJSON), string(rtState), store.FormatTime(now), store.FormatTime(now),
+			`INSERT INTO agents (member_id, space_id, computer_id, role_text, avatar_seed, driver_kind, driver_config_json, runtime_state, runtime_state_updated_at, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			memberID, actor.SpaceID, in.ComputerID, in.RoleText, in.AvatarSeed, string(in.DriverKind), string(cfgJSON), string(rtState), store.FormatTime(now), store.FormatTime(now),
 		); err != nil {
 			return domain.WrapError(domain.CodeInternal, "insert agent", err)
 		}
@@ -187,6 +192,7 @@ func (s *Service) CreateAgent(ctx context.Context, actor domain.Member, in Creat
 			Agent: &domain.AgentInfo{
 				ComputerID:   in.ComputerID,
 				RoleText:     in.RoleText,
+				AvatarSeed:   in.AvatarSeed,
 				DriverKind:   in.DriverKind,
 				DriverConfig: cfg.Redact(in.DriverKind),
 				RuntimeState: rtState,
@@ -289,8 +295,9 @@ func (s *Service) UpdateAgentDriver(ctx context.Context, actor domain.Member, ag
 	return s.GetMember(ctx, actor.SpaceID, agentMemberID)
 }
 
-// UpdateAgentProfile updates an Agent's display_name and/or role_text and re-provisions its Computer.
-func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, agentMemberID string, displayName, roleText *string) (domain.Member, error) {
+// UpdateAgentProfile updates an Agent's display_name, role_text, and/or avatar_seed.
+// It re-provisions the hosting Computer when display_name or role_text changes.
+func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, agentMemberID string, displayName, roleText, avatarSeed *string) (domain.Member, error) {
 	ok, err := hasPermission(ctx, s.store.ReadDB(), actor, domain.PermAgentCreate)
 	if err != nil {
 		return domain.Member{}, err
@@ -298,8 +305,8 @@ func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, a
 	if !ok {
 		return domain.Member{}, domain.NewError(domain.CodePermissionDenied, "missing agent.create permission")
 	}
-	if displayName == nil && roleText == nil {
-		return domain.Member{}, domain.NewError(domain.CodeInvalidArgument, "display_name or role_text is required")
+	if displayName == nil && roleText == nil && avatarSeed == nil {
+		return domain.Member{}, domain.NewError(domain.CodeInvalidArgument, "display_name, role_text, or avatar_seed is required")
 	}
 	var newName string
 	if displayName != nil {
@@ -308,10 +315,18 @@ func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, a
 			return domain.Member{}, err
 		}
 	}
+	var newAvatarSeed string
+	if avatarSeed != nil {
+		newAvatarSeed = strings.TrimSpace(*avatarSeed)
+		if err := domain.ValidateAvatarSeed(newAvatarSeed); err != nil {
+			return domain.Member{}, err
+		}
+	}
 
 	var spec protocol.AssignedAgentSpec
 	var computerID, compStatus string
 	var events []domain.SpaceEvent
+	reprovision := false
 	err = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		var compID, status sql.NullString
 		var dk, cfgJSON string
@@ -342,6 +357,7 @@ func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, a
 				return domain.WrapError(domain.CodeInternal, "update agent name", err)
 			}
 			spec.DisplayName = newName
+			reprovision = true
 		}
 		if roleText != nil {
 			trimmed := strings.TrimSpace(*roleText)
@@ -351,6 +367,14 @@ func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, a
 				return domain.WrapError(domain.CodeInternal, "update agent role", err)
 			}
 			spec.RoleText = trimmed
+			reprovision = true
+		}
+		if avatarSeed != nil {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE agents SET avatar_seed = ? WHERE member_id = ?`, newAvatarSeed, agentMemberID,
+			); err != nil {
+				return domain.WrapError(domain.CodeInternal, "update agent avatar_seed", err)
+			}
 		}
 
 		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "agent.updated", map[string]any{
@@ -366,7 +390,7 @@ func (s *Service) UpdateAgentProfile(ctx context.Context, actor domain.Member, a
 		return domain.Member{}, err
 	}
 	s.dispatchPostCommit(events, nil)
-	if computerID != "" && compStatus == "online" {
+	if reprovision && computerID != "" && compStatus == "online" {
 		s.notifier.SendControl(computerID, protocol.AgentControlFrame{
 			AgentMemberID: agentMemberID,
 			Action:        "provision",

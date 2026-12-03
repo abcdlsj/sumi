@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Dices, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
@@ -8,7 +8,7 @@ import { useIsMobile } from "../mobile";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
-import { agentFocus, MemberAvatar, StatusDot, stateLabel } from "./Avatar";
+import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
 import { AttachmentDraftRow, AttachmentPicker, MessageAttachments, useAttachmentDraft } from "./Attachments";
 import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraft, validateDriver, type DriverDraft } from "./AgentForm";
 import { AgentWorkspace } from "./AgentWorkspace";
@@ -1504,6 +1504,8 @@ function AgentDetail({
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
+  const [optimisticAvatar, setOptimisticAvatar] = useState<{ memberID: string; seed: string } | null>(null);
+  const [shufflingAvatar, setShufflingAvatar] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"reset_memory" | "retire" | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
@@ -1556,7 +1558,25 @@ function AgentDetail({
     toast(`Saved template “${saved.name}”`, "success");
   }
 
+  async function shuffleAvatar() {
+    if (shufflingAvatar) return;
+    const current = (optimisticAvatar?.memberID === member!.id ? optimisticAvatar.seed : undefined) ?? ag.avatar_seed;
+    const next = pickRandomAvatarPreset(current);
+    setOptimisticAvatar({ memberID: member!.id, seed: next });
+    setShufflingAvatar(true);
+    try {
+      await api.updateAgentProfile(spaceSlug, member!.id, { avatar_seed: next });
+      await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    } catch (err) {
+      setOptimisticAvatar(null);
+      toast(err instanceof Error ? err.message : "Failed to update avatar", "error");
+    } finally {
+      setShufflingAvatar(false);
+    }
+  }
+
   const stateTone = st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral";
+  const displayedAvatarSeed = (optimisticAvatar?.memberID === member.id ? optimisticAvatar.seed : undefined) ?? ag.avatar_seed;
 
   return (
     <>
@@ -1706,7 +1726,29 @@ function AgentDetail({
       ) : (
         <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
         <div className="px-5 py-5 flex items-center gap-3.5">
-          <MemberAvatar id={member.id} name={member.display_name} kind="agent" size="xl" state={st} ring="var(--panel)" />
+          <div className="relative inline-flex shrink-0">
+            <MemberAvatar
+              id={member.id}
+              name={member.display_name}
+              kind="agent"
+              size="xl"
+              state={st}
+              ring="var(--panel)"
+              avatarSeed={displayedAvatarSeed}
+            />
+            {canGovern && (
+              <button
+                type="button"
+                title="Shuffle avatar"
+                aria-label="Shuffle avatar"
+                disabled={shufflingAvatar}
+                onClick={() => void shuffleAvatar()}
+                className="absolute -right-1.5 -top-1.5 size-5 rounded-chip bg-card border-[1.5px] border-[var(--avatar-edge)] text-fg-3 hover:text-fg hover:bg-subtle flex items-center justify-center shadow-xs transition-[transform,background-color,color] active:scale-90 disabled:opacity-50 cursor-pointer"
+              >
+                <Dices className="size-3" />
+              </button>
+            )}
+          </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 min-w-0">
               <div className="font-display text-headline font-semibold text-fg truncate">{member.display_name}</div>

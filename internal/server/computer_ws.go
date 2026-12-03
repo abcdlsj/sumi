@@ -493,6 +493,7 @@ func (s *Server) handleAgentCreateAgent(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		DisplayName          string              `json:"display_name"`
 		RoleText             string              `json:"role_text"`
+		AvatarSeed           string              `json:"avatar_seed"`
 		ComputerID           string              `json:"computer_id"`
 		DriverKind           domain.DriverKind   `json:"driver_kind"`
 		DriverConfig         domain.DriverConfig `json:"driver_config"`
@@ -508,6 +509,7 @@ func (s *Server) handleAgentCreateAgent(w http.ResponseWriter, r *http.Request) 
 	in := app.CreateAgentInput{
 		DisplayName:          body.DisplayName,
 		RoleText:             body.RoleText,
+		AvatarSeed:           body.AvatarSeed,
 		ComputerID:           body.ComputerID,
 		DriverKind:           body.DriverKind,
 		DriverConfig:         body.DriverConfig,

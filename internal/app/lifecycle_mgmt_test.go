@@ -244,12 +244,16 @@ func TestRetireAgentUpdateProfileAndResetMemory(t *testing.T) {
 	ag, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
 		DisplayName:  "Coordinator",
 		RoleText:     "Old role",
+		AvatarSeed:   "preset:sprout",
 		ComputerID:   comp.ID,
 		DriverKind:   domain.DriverBuiltin,
 		DriverConfig: testBuiltinConfig,
 	})
 	if err != nil {
 		t.Fatalf("create agent: %v", err)
+	}
+	if ag.Agent == nil || ag.Agent.AvatarSeed != "preset:sprout" {
+		t.Fatalf("expected initial avatar_seed preset:sprout, got %+v", ag.Agent)
 	}
 	if err := svc.SetMemberPermission(ctx, owner, ag.ID, domain.PermAgentCreate, true); err != nil {
 		t.Fatalf("grant perm: %v", err)
@@ -261,15 +265,35 @@ func TestRetireAgentUpdateProfileAndResetMemory(t *testing.T) {
 	spy.mu.Unlock()
 	newName := "F"
 	newRole := "Warren orchestrator"
-	updated, err := svc.UpdateAgentProfile(ctx, owner, ag.ID, &newName, &newRole)
+	updated, err := svc.UpdateAgentProfile(ctx, owner, ag.ID, &newName, &newRole, nil)
 	if err != nil {
 		t.Fatalf("UpdateAgentProfile: %v", err)
 	}
-	if updated.DisplayName != "F" || updated.Agent == nil || updated.Agent.RoleText != "Warren orchestrator" {
+	if updated.DisplayName != "F" || updated.Agent == nil || updated.Agent.RoleText != "Warren orchestrator" || updated.Agent.AvatarSeed != "preset:sprout" {
 		t.Fatalf("unexpected updated agent: %+v", updated)
 	}
 	if len(spy.controls) != 1 || spy.controls[0].Action != "provision" || spy.controls[0].Spec.DisplayName != "F" {
 		t.Fatalf("expected provision frame after profile update, got %+v", spy.controls)
+	}
+
+	// Update avatar_seed alone persists without re-provisioning the hosting Computer.
+	spy.mu.Lock()
+	spy.controls = nil
+	spy.mu.Unlock()
+	newAvatar := "preset:mochi"
+	updatedAvatar, err := svc.UpdateAgentProfile(ctx, owner, ag.ID, nil, nil, &newAvatar)
+	if err != nil {
+		t.Fatalf("UpdateAgentProfile avatar_seed: %v", err)
+	}
+	if updatedAvatar.Agent == nil || updatedAvatar.Agent.AvatarSeed != "preset:mochi" {
+		t.Fatalf("expected updated avatar_seed preset:mochi, got %+v", updatedAvatar.Agent)
+	}
+	if len(spy.controls) != 0 {
+		t.Fatalf("expected no provision frame when only avatar_seed changes, got %+v", spy.controls)
+	}
+	badAvatar := "bad seed with spaces!"
+	if _, err := svc.UpdateAgentProfile(ctx, owner, ag.ID, nil, nil, &badAvatar); err == nil {
+		t.Fatalf("expected error for invalid avatar_seed")
 	}
 
 	// reset_memory is accepted by ControlAgent.

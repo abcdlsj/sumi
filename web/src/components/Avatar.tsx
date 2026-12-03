@@ -1,5 +1,298 @@
-import { useMemo } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { BootstrapData, Member, MemberKind, RuntimeState } from "../api";
+
+type PresetTone = "." | "B" | "S" | "H" | "E";
+
+export interface AvatarPreset {
+  seed: string;
+  name: string;
+  palette: Record<PresetTone, string>;
+  rows: readonly string[];
+}
+
+/** Curated 8x8 horizontally symmetric pixel creatures, selectable via dice shuffle. */
+export const AVATAR_PRESETS: readonly AvatarPreset[] = [
+  {
+    seed: "preset:sprout",
+    name: "Sprout",
+    palette: { ".": "#3d4822", B: "#c9e265", S: "#a7c442", H: "#e6f5a3", E: "#171515" },
+    rows: [
+      "........",
+      "..B..B..",
+      "..B..B..",
+      "..BBBB..",
+      ".BEBBEB.",
+      ".BBBBBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:ember",
+    name: "Ember",
+    palette: { ".": "#4a2318", B: "#ff7a45", S: "#d95626", H: "#ffd8be", E: "#171515" },
+    rows: [
+      "........",
+      ".B....B.",
+      ".BH..HB.",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      "..BHHB..",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:mochi",
+    name: "Mochi",
+    palette: { ".": "#32243d", B: "#f7dcb9", S: "#d9b791", H: "#f29485", E: "#171515" },
+    rows: [
+      "........",
+      ".B....B.",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      ".HBBBBH.",
+      ".BBBBBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:pip",
+    name: "Pip",
+    palette: { ".": "#1c2d4a", B: "#72d6ff", S: "#49aee0", H: "#ffe066", E: "#171515" },
+    rows: [
+      "........",
+      "...HH...",
+      "...BB...",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      ".BBBBBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:moss",
+    name: "Moss",
+    palette: { ".": "#193b32", B: "#6ee3b4", S: "#46b88c", H: "#c8fae4", E: "#171515" },
+    rows: [
+      "........",
+      ".BB..BB.",
+      ".BE..EB.",
+      ".BBBBBB.",
+      ".BHHHHB.",
+      ".BBBBBB.",
+      ".S....S.",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:yuzu",
+    name: "Yuzu",
+    palette: { ".": "#473517", B: "#ffd147", S: "#e0a922", H: "#f06a2f", E: "#171515" },
+    rows: [
+      "........",
+      "...BB...",
+      "..BBBB..",
+      ".BEBBEB.",
+      ".BBHHBB.",
+      "..BBBB..",
+      "..H..H..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:octo",
+    name: "Octo",
+    palette: { ".": "#1e273d", B: "#a69eff", S: "#7c72e6", H: "#d4d0ff", E: "#171515" },
+    rows: [
+      "........",
+      "..BBBB..",
+      ".BBHHBB.",
+      ".BEBBEB.",
+      ".BBBBBB.",
+      ".BBBBBB.",
+      ".S.SS.S.",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:peko",
+    name: "Peko",
+    palette: { ".": "#462230", B: "#ff9ebb", S: "#db7495", H: "#ffe0ea", E: "#171515" },
+    rows: [
+      "........",
+      ".BB..BB.",
+      ".B.BB.B.",
+      "..BBBB..",
+      ".BEBBEB.",
+      ".BBHHBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:kumo",
+    name: "Kumo",
+    palette: { ".": "#232633", B: "#f2f0e8", S: "#c7c3b7", H: "#ff8c73", E: "#171515" },
+    rows: [
+      "........",
+      "..BBBB..",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      ".HBBBBH.",
+      ".BBBBBB.",
+      ".S.SS.S.",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:taro",
+    name: "Taro",
+    palette: { ".": "#331e3d", B: "#c89eff", S: "#9c6fe0", H: "#ffd866", E: "#171515" },
+    rows: [
+      "........",
+      ".H....H.",
+      "..BBBB..",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      ".BBBBBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:fern",
+    name: "Fern",
+    palette: { ".": "#223626", B: "#8fd175", S: "#5da348", H: "#f2e5bd", E: "#171515" },
+    rows: [
+      "........",
+      ".S.SS.S.",
+      ".BBBBBB.",
+      ".BHHHHB.",
+      ".BEHHEB.",
+      ".BHHHHB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:spark",
+    name: "Spark",
+    palette: { ".": "#1b2947", B: "#f5ec64", S: "#d4c435", H: "#ff7a45", E: "#171515" },
+    rows: [
+      "........",
+      ".S....S.",
+      "..BBBB..",
+      ".BEBBEB.",
+      ".HBBBBH.",
+      "..BBBB..",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:coral",
+    name: "Coral",
+    palette: { ".": "#471e22", B: "#ff6b6b", S: "#d44646", H: "#ffad87", E: "#171515" },
+    rows: [
+      "........",
+      ".H....H.",
+      ".H.BB.H.",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      "..BBBB..",
+      ".S.SS.S.",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:pebble",
+    name: "Pebble",
+    palette: { ".": "#2d2c29", B: "#ded5c8", S: "#aba193", H: "#ff7a45", E: "#171515" },
+    rows: [
+      "........",
+      "...HH...",
+      ".BBBBBB.",
+      "SBEBBEBS",
+      ".BBBBBB.",
+      ".BBSSBB.",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:axol",
+    name: "Axol",
+    palette: { ".": "#16383b", B: "#6be8d5", S: "#41baa8", H: "#ff8fa3", E: "#171515" },
+    rows: [
+      "........",
+      "........",
+      "H.BBBB.H",
+      ".BEBBEB.",
+      "HBBBBBBH",
+      "..BBBB..",
+      "..S..S..",
+      "........",
+    ],
+  },
+  {
+    seed: "preset:acorn",
+    name: "Acorn",
+    palette: { ".": "#3b281c", B: "#e8ad72", S: "#9c5c30", H: "#c47d43", E: "#171515" },
+    rows: [
+      "...SS...",
+      ".SHHHHS.",
+      ".SSSSSS.",
+      ".BBBBBB.",
+      ".BEBBEB.",
+      "..BBBB..",
+      "...SS...",
+      "........",
+    ],
+  },
+];
+
+const AVATAR_PRESET_MAP = new Map<string, AvatarPreset>(AVATAR_PRESETS.map((p) => [p.seed, p]));
+
+const PRESET_FG_TONES: readonly Exclude<PresetTone, ".">[] = ["B", "S", "H", "E"];
+
+function presetPaths(preset: AvatarPreset): { bg: string; paths: { fill: string; d: string }[] } {
+  const paths = PRESET_FG_TONES.map((tone) => {
+    let d = "";
+    preset.rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (row[x] === tone) d += `M${x} ${y}h1v1h-1z`;
+      }
+    });
+    return { fill: preset.palette[tone], d };
+  }).filter((p) => p.d);
+  return { bg: preset.palette["."], paths };
+}
+
+/** Picks a curated preset seed at random, avoiding `excludeSeed` so every dice click visibly changes the creature. */
+export function pickRandomAvatarPreset(excludeSeed?: string): string {
+  const pool = excludeSeed ? AVATAR_PRESETS.filter((p) => p.seed !== excludeSeed) : AVATAR_PRESETS;
+  const list = pool.length > 0 ? pool : AVATAR_PRESETS;
+  return list[Math.floor(Math.random() * list.length)].seed;
+}
+
+const AvatarSeedContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** Broadcasts each agent's persisted `avatar_seed` so every MemberAvatar resolves it without prop drilling. */
+export function AvatarSeedProvider({ members, children }: { members: Member[]; children: ReactNode }) {
+  const map = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const member of members) {
+      if (member.kind === "agent" && member.agent?.avatar_seed) {
+        m.set(member.id, member.agent.avatar_seed);
+      }
+    }
+    return m;
+  }, [members]);
+  return <AvatarSeedContext.Provider value={map}>{children}</AvatarSeedContext.Provider>;
+}
 
 function fnv(seed: string): number {
   let h = 2166136261;
@@ -96,21 +389,47 @@ function spritePaths(cells: SpriteCell[][]): { fill: string; d: string }[] {
 
 export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?: AvatarSize; label?: string }) {
   const px = SIZES[size];
-  const { paths, hue } = useMemo(() => {
+  const preset = AVATAR_PRESET_MAP.get(seed);
+  const rendered = useMemo(() => {
+    if (preset) {
+      const { bg, paths } = presetPaths(preset);
+      return { kind: "preset" as const, bg, paths };
+    }
     const sprite = agentSprite(seed);
-    return { paths: spritePaths(sprite.cells), hue: sprite.hue };
-  }, [seed]);
+    return { kind: "procedural" as const, paths: spritePaths(sprite.cells), hue: sprite.hue };
+  }, [preset, seed]);
+
+  if (rendered.kind === "preset") {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        data-avatar-seed={seed}
+        className="avatar-tile"
+        style={{ width: px, height: px, background: rendered.bg }}
+      >
+        <svg viewBox="0 0 8 8" aria-hidden shapeRendering="crispEdges" className="block size-full">
+          <rect x="0" y="0" width="8" height="8" fill={rendered.bg} />
+          {rendered.paths.map((p) => (
+            <path key={p.fill} d={p.d} fill={p.fill} />
+          ))}
+        </svg>
+      </span>
+    );
+  }
+
   // Yellows and greens read brighter at equal lightness, so darken them in light mode.
-  const l = hue >= 30 && hue <= 110 ? "40%" : "50%";
+  const l = rendered.hue >= 30 && rendered.hue <= 110 ? "40%" : "50%";
   return (
     <span
       role="img"
       aria-label={label}
+      data-avatar-seed={seed}
       className="avatar-tile agent-sprite"
-      style={{ width: px, height: px, ["--sprite-h" as string]: hue, ["--sprite-l" as string]: l }}
+      style={{ width: px, height: px, ["--sprite-h" as string]: rendered.hue, ["--sprite-l" as string]: l }}
     >
       <svg viewBox="0 0 8 8" aria-hidden shapeRendering="crispEdges" className="block size-full">
-        {paths.map((p) => (
+        {rendered.paths.map((p) => (
           <path key={p.fill} d={p.d} fill={p.fill} />
         ))}
       </svg>
@@ -197,6 +516,7 @@ export function MemberAvatar({
   size = "md",
   state,
   ring,
+  avatarSeed,
 }: {
   id: string;
   name: string;
@@ -204,8 +524,11 @@ export function MemberAvatar({
   size?: AvatarSize;
   state?: RuntimeState;
   ring?: string;
+  avatarSeed?: string;
 }) {
-  const avatar = kind === "agent" ? <PixelAvatar seed={id} size={size} label={`${name} (agent)`} /> : <HumanAvatar seed={id} name={name} size={size} />;
+  const seedMap = useContext(AvatarSeedContext);
+  const resolvedSeed = kind === "agent" ? avatarSeed || seedMap.get(id) || id : id;
+  const avatar = kind === "agent" ? <PixelAvatar seed={resolvedSeed} size={size} label={`${name} (agent)`} /> : <HumanAvatar seed={id} name={name} size={size} />;
   if (kind !== "agent" || state === undefined) return avatar;
   const [dot, offset] = DOT_PLACEMENT[size];
   return (

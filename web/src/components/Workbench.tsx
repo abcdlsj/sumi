@@ -52,7 +52,7 @@ import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
 import { AgentForm } from "./AgentForm";
-import { agentStatusText, MemberAvatar } from "./Avatar";
+import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, type DetailTarget } from "./DetailPane";
@@ -1046,6 +1046,7 @@ export function Workbench({
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
 
   return (
+    <AvatarSeedProvider members={boot.members}>
     <div
       className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe" : "h-full grid bg-bg"}
       style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detail ? panes.detail : 0}px` }}
@@ -2366,6 +2367,7 @@ export function Workbench({
           document.body,
         )}
     </div>
+    </AvatarSeedProvider>
   );
 }
 

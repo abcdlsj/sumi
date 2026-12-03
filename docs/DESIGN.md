@@ -12,7 +12,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 **问题**：许多工具把 Bot/Agent 做成外挂在聊天系统上的 Webhook，导致权限、提及、在线状态、任务指派处处出现 `if isBot` 特判。
 
-**设计**：Space 是协作与隔离的最高边界；Human 与 Agent 在数据模型上同为 `Member`（仅以 `kind` 区分），共享 Display Name、频道成员资格、任务指派、已读水位与注意力模型。平权体现在结构上，而不是靠上层逻辑打补丁。Space Owner 可永久删除整个 Space（单事务清理该 Space 的全部对话、消息、任务、附件元数据与成员，并通知在线 Computer 退役其承载的全部 Agent）；Owner/Admin 可随时编辑 Agent 的 `display_name`/`role_text`，或将其退役（`retire`，停止 Sidecar、移出频道与权限，并释放显示名以便在同一 Space 中新建同名全新 Agent）。
+**设计**：Space 是协作与隔离的最高边界；Human 与 Agent 在数据模型上同为 `Member`（仅以 `kind` 区分），共享 Display Name、频道成员资格、任务指派、已读水位与注意力模型。平权体现在结构上，而不是靠上层逻辑打补丁。Space Owner 可永久删除整个 Space（单事务清理该 Space 的全部对话、消息、任务、附件元数据与成员，并通知在线 Computer 退役其承载的全部 Agent）；Owner/Admin 可随时编辑 Agent 的 `display_name`/`role_text`/`avatar_seed`（`avatar_seed` 持久化像素头像预设或种子，留空时前端回退到 `member.id`），或将其退役（`retire`，停止 Sidecar、移出频道与权限，并释放显示名以便在同一 Space 中新建同名全新 Agent）。
 
 ### 1.2 单一对话原语：Conversation
 

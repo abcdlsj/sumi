@@ -354,13 +354,14 @@ describe("Workbench", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Create agent" }));
     await waitFor(() =>
-      expect(createSpy).toHaveBeenCalledWith("studio", {
+      expect(createSpy).toHaveBeenCalledWith("studio", expect.objectContaining({
         display_name: "Lin_2",
         role_text: "Backend engineer",
+        avatar_seed: expect.stringMatching(/^preset:/),
         computer_id: "c-1",
         driver_kind: "acp",
         driver_config: { provider: "pi" },
-      }),
+      })),
     );
   });
 

@@ -66,6 +66,7 @@ export type DriverConfigInput =
 export interface AgentInfo {
   computer_id?: string;
   role_text: string;
+  avatar_seed?: string;
   driver_kind: DriverKind;
   driver_config?: DriverConfigView;
   runtime_state: RuntimeState;
@@ -675,6 +676,7 @@ export const api = {
     payload: {
       display_name: string;
       role_text: string;
+      avatar_seed?: string;
       computer_id: string;
       driver_kind: DriverKind;
       driver_config: DriverConfigInput;
@@ -699,7 +701,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updateAgentProfile: (spaceSlug: string, agentID: string, payload: { display_name?: string; role_text?: string }) =>
+  updateAgentProfile: (spaceSlug: string, agentID: string, payload: { display_name?: string; role_text?: string; avatar_seed?: string }) =>
     request<{ agent: Member }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
