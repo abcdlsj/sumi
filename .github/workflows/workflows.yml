@@ -1,0 +1,53 @@
+name: workflows
+
+# Cheap static checks for the workflow files themselves. Sumi has no other
+# push-to-main CI, so a malformed `.github/workflows/*.yml` would otherwise only
+# be discovered when a release tag fails to start.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ACTIONLINT_VERSION: 1.7.12
+
+jobs:
+  lint:
+    name: Lint workflow files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse every workflow with a YAML parser
+        run: |
+          ruby -ryaml -e '
+            Dir[".github/workflows/*.yml"].sort.each do |f|
+              YAML.load_file(f, aliases: true)
+              puts "ok #{f}"
+            end
+          '
+
+      - name: Install actionlint
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$tarball" "${base}/${tarball}"
+          curl -sSfL -o checksums.txt "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          # Keep the real filename: `sha256sum -c` looks it up verbatim.
+          grep " ${tarball}\$" checksums.txt | sha256sum -c -
+          tar -xzf "$tarball" actionlint
+          ./actionlint -version
+
+      # `-shellcheck=` disables the shellcheck pass (shellcheck is not installed
+      # here); without it actionlint reports a spurious failure before linting.
+      - name: Run actionlint
+        run: ./actionlint -shellcheck= -color
