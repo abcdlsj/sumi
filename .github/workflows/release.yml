@@ -204,6 +204,54 @@ jobs:
           pattern: sumi-*
           path: dist
           merge-multiple: true
+      # Release notes are the single source of truth for both the GitHub release body
+      # and the in-app updater prompt (latest.json `notes`). Same convention as Zoet/Quiet/Beck/Kip:
+      #   1. the `## [<version>]` section of CHANGELOG.md, else
+      #   2. GitHub's auto-generated notes for the tag (never empty).
+      - name: Build release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - "$TAG" <<'PY' > changelog-section.md
+          import pathlib, re, sys
+
+          tag = sys.argv[1]
+          ver = tag.lstrip("v")
+          changelog = pathlib.Path("CHANGELOG.md")
+          if not changelog.exists():
+              sys.exit(0)
+
+          text = changelog.read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^##\s+\[?v?{re.escape(ver)}\]?(?:\s+-.*)?\s*$",
+              re.MULTILINE,
+          )
+          match = pattern.search(text)
+          if not match:
+              sys.exit(0)
+
+          start = match.end()
+          next_heading = re.search(r"^##\s+", text[start:], re.MULTILINE)
+          body = text[start : start + next_heading.start()] if next_heading else text[start:]
+          print(body.strip())
+          PY
+
+          if [ -s changelog-section.md ]; then
+            echo "Using CHANGELOG.md section for ${TAG}"
+            cat changelog-section.md > release-notes.md
+          else
+            echo "No CHANGELOG.md section for ${TAG}; falling back to GitHub generated notes"
+            gh api "repos/$GH_REPO/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              --jq '.body' > release-notes.md || true
+          fi
+
+          echo "--- release notes ---"
+          cat release-notes.md
+
       - name: Generate signed update manifest
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -218,6 +266,7 @@ jobs:
             --bundle-id com.sumi.desktop \
             --bundle-name Sumi.app \
             --min-os 11.0 \
+            --notes-file release-notes.md \
             --out-dir dist \
             --asset "darwin-aarch64=dist/Sumi-${version}-aarch64-apple-darwin.app.zip" \
             --asset "darwin-x86_64=dist/Sumi-${version}-x86_64-apple-darwin.app.zip"
@@ -230,7 +279,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
-          gh release create "$tag" dist/* \
-            --verify-tag \
-            --title "${tag#v}" \
-            --generate-notes
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Re-run of the same tag: keep assets fresh but resync the body from CHANGELOG.
+            gh release edit "$tag" --title "${tag#v}" --notes-file release-notes.md
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* \
+              --verify-tag \
+              --title "${tag#v}" \
+              --notes-file release-notes.md
+          fi
