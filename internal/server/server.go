@@ -213,6 +213,7 @@ func (s *Server) registerRoutes() {
 	r.Get("/api/v1/computer/pairings/{pairingID}", s.handlePollPairing)
 	r.Route("/api/v1/computer/agents/{agentID}", func(r chi.Router) {
 		r.Get("/inbox", s.asAgent(s.handleListInbox))
+		r.Get("/search", s.asAgent(s.handleSearchMessages))
 		r.Post("/attachments", s.handleAgentUploadAttachment)
 		r.Get("/attachments/{attachmentID}", s.handleAgentDownloadAttachment)
 		r.Get("/conversations", s.asAgent(s.handleAgentConversations))

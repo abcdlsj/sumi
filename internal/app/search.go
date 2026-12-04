@@ -37,6 +37,19 @@ type SearchHit struct {
 	CreatedAt            time.Time               `json:"created_at"`
 }
 
+type ArtifactSearchHit struct {
+	ArtifactID  string    `json:"artifact_id"`
+	Slug        string    `json:"slug"`
+	Title       string    `json:"title"`
+	Summary     string    `json:"summary,omitempty"`
+	ChannelID   string    `json:"channel_id,omitempty"`
+	ChannelSlug string    `json:"channel_slug,omitempty"`
+	Version     int       `json:"version"`
+	Pinned      bool      `json:"pinned"`
+	Snippet     string    `json:"snippet"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 // SearchMessages searches text messages visible to the viewer within the space.
 // Visibility mirrors canAccessConversation so private channels and other members' DMs are never exposed.
 func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in SearchMessagesInput) ([]SearchHit, error) {
@@ -134,6 +147,93 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 	}
 	if err := rows.Err(); err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "iterate search hits", err)
+	}
+	return hits, nil
+}
+
+// SearchArtifacts searches Space artifacts visible to the viewer.
+// Visibility mirrors canAccessArtifactTx so private channel artifacts are never exposed.
+func (s *Service) SearchArtifacts(ctx context.Context, viewer domain.Member, query, channelID string, limit int) ([]ArtifactSearchHit, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return []ArtifactSearchHit{}, nil
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+
+	var chFilter string
+	if strings.TrimSpace(channelID) != "" {
+		c, err := canAccessConversation(ctx, s.store.ReadDB(), viewer, strings.TrimSpace(channelID))
+		if err != nil {
+			return nil, err
+		}
+		chFilter = c.ID
+	}
+
+	lowerQ := strings.ToLower(q)
+	args := []any{viewer.ID, viewer.SpaceID, string(viewer.Kind)}
+	chClause := ""
+	if chFilter != "" {
+		chClause = " AND a.channel_id = ?"
+		args = append(args, chFilter)
+	}
+	args = append(args, lowerQ, lowerQ, lowerQ, lowerQ, limit)
+
+	rows, err := s.store.ReadDB().QueryContext(ctx,
+		`SELECT a.id, a.slug, a.title, a.summary, COALESCE(a.channel_id, ''), COALESCE(c.slug, ''),
+		        a.current_version, a.pinned, a.body_markdown, a.updated_at
+		 FROM artifacts a
+		 LEFT JOIN conversations c ON c.id = a.channel_id
+		 LEFT JOIN conversation_members cm ON cm.conversation_id = a.channel_id AND cm.member_id = ?
+		 WHERE a.space_id = ?
+		   AND (
+		       a.channel_id IS NULL
+		       OR (c.kind = 'public' AND ? = 'human')
+		       OR cm.member_id IS NOT NULL
+		   )`+chClause+`
+		   AND (
+		       instr(lower(a.title), ?) > 0
+		       OR instr(lower(a.slug), ?) > 0
+		       OR instr(lower(a.summary), ?) > 0
+		       OR instr(lower(a.body_markdown), ?) > 0
+		   )
+		 ORDER BY a.pinned DESC, a.updated_at DESC
+		 LIMIT ?`,
+		args...,
+	)
+	if err != nil {
+		return nil, domain.WrapError(domain.CodeInternal, "search artifacts", err)
+	}
+	defer rows.Close()
+
+	hits := make([]ArtifactSearchHit, 0)
+	for rows.Next() {
+		var h ArtifactSearchHit
+		var pinnedInt int
+		var body, updatedAt string
+		if err := rows.Scan(
+			&h.ArtifactID, &h.Slug, &h.Title, &h.Summary, &h.ChannelID, &h.ChannelSlug,
+			&h.Version, &pinnedInt, &body, &updatedAt,
+		); err != nil {
+			return nil, domain.WrapError(domain.CodeInternal, "scan artifact search hit", err)
+		}
+		h.Pinned = pinnedInt == 1
+		h.UpdatedAt = store.ParseTime(updatedAt)
+		switch {
+		case strings.Contains(strings.ToLower(body), lowerQ):
+			h.Snippet = searchSnippet(body, q, 140)
+		case strings.Contains(strings.ToLower(h.Summary), lowerQ):
+			h.Snippet = searchSnippet(h.Summary, q, 140)
+		case h.Summary != "":
+			h.Snippet = searchSnippet(h.Summary, q, 140)
+		default:
+			h.Snippet = searchSnippet(h.Title, q, 140)
+		}
+		hits = append(hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, domain.WrapError(domain.CodeInternal, "iterate artifact search hits", err)
 	}
 	return hits, nil
 }

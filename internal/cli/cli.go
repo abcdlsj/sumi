@@ -1187,6 +1187,7 @@ func Run(args []string, stdout io.Writer) int {
 	})
 	root.AddCommand(chCmd)
 	root.AddCommand(newArtifactCommand(stdout, fail))
+	root.AddCommand(newSearchCommand(stdout, fail))
 
 	// Local bootstrap: sign in, ensure Space, pair this machine, write desktop config.
 	var pairOpts pair.Options

@@ -226,3 +226,81 @@ func TestAgentReadProgressAndReadEvent(t *testing.T) {
 	default:
 	}
 }
+
+func TestSearchArtifactsAndAgentVisibility(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Lin",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create lin: %v", err)
+	}
+
+	priv, err := svc.CreateChannel(ctx, owner, CreateChannelInput{
+		Slug: "vault",
+		Kind: domain.ConversationPrivate,
+	})
+	if err != nil {
+		t.Fatalf("create private channel: %v", err)
+	}
+
+	spaceArt, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Title:        "Release Runbook",
+		Slug:         "release-runbook",
+		BodyMarkdown: "Always check SentinelToken before cutting a release.",
+		Pinned:       true,
+	})
+	if err != nil {
+		t.Fatalf("create space artifact: %v", err)
+	}
+	privArt, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Title:        "Secret Vault Notes",
+		Slug:         "vault-notes",
+		ChannelID:    priv.ID,
+		BodyMarkdown: "Internal SentinelToken rotation steps.",
+	})
+	if err != nil {
+		t.Fatalf("create private artifact: %v", err)
+	}
+
+	// Owner sees both artifacts.
+	ownerHits, err := svc.SearchArtifacts(ctx, owner, "sentineltoken", "", 20)
+	if err != nil {
+		t.Fatalf("owner search artifacts: %v", err)
+	}
+	if len(ownerHits) != 2 {
+		t.Fatalf("expected 2 artifact hits for owner, got %d", len(ownerHits))
+	}
+
+	// Agent not in private channel sees only the space-wide artifact.
+	linHits, err := svc.SearchArtifacts(ctx, lin, "sentineltoken", "", 20)
+	if err != nil {
+		t.Fatalf("lin search artifacts: %v", err)
+	}
+	if len(linHits) != 1 || linHits[0].ArtifactID != spaceArt.ID {
+		t.Fatalf("expected only space artifact for lin, got %+v", linHits)
+	}
+
+	// Scoping to inaccessible private channel fails.
+	if _, err := svc.SearchArtifacts(ctx, lin, "sentineltoken", priv.ID, 20); err == nil {
+		t.Fatalf("expected error when lin searches private channel artifacts")
+	}
+
+	// Once invited to private channel, agent can see the private artifact too.
+	if err := svc.InviteToChannel(ctx, owner, priv.ID, lin.ID); err != nil {
+		t.Fatalf("invite lin: %v", err)
+	}
+	linHitsAfter, err := svc.SearchArtifacts(ctx, lin, "sentineltoken", priv.ID, 20)
+	if err != nil {
+		t.Fatalf("lin search private channel artifacts after invite: %v", err)
+	}
+	if len(linHitsAfter) != 1 || linHitsAfter[0].ArtifactID != privArt.ID {
+		t.Fatalf("expected private artifact after invite, got %+v", linHitsAfter)
+	}
+}

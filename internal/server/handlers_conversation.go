@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -349,16 +350,40 @@ func (s *Server) handleSetConversationPinned(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleSearchMessages(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	hits, err := s.svc.SearchMessages(r.Context(), actor, app.SearchMessagesInput{
-		Query:          r.URL.Query().Get("q"),
-		ConversationID: r.URL.Query().Get("conversation_id"),
-		Limit:          limit,
-	})
-	if err != nil {
-		writeError(w, err)
+	query := r.URL.Query().Get("q")
+	convID := strings.TrimSpace(r.URL.Query().Get("conversation_id"))
+	scope := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("scope")))
+	if scope == "" {
+		scope = "all"
+	}
+	if scope != "all" && scope != "messages" && scope != "artifacts" {
+		writeError(w, domain.NewError(domain.CodeInvalidArgument, "scope must be one of: all, messages, artifacts"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
+
+	hits := make([]app.SearchHit, 0)
+	artifacts := make([]app.ArtifactSearchHit, 0)
+	if scope == "all" || scope == "messages" {
+		var err error
+		hits, err = s.svc.SearchMessages(r.Context(), actor, app.SearchMessagesInput{
+			Query:          query,
+			ConversationID: convID,
+			Limit:          limit,
+		})
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	if scope == "all" || scope == "artifacts" {
+		var err error
+		artifacts, err = s.svc.SearchArtifacts(r.Context(), actor, query, convID, limit)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hits": hits, "artifacts": artifacts})
 }
 
 func (s *Server) handleListInbox(w http.ResponseWriter, r *http.Request, actor domain.Member) {
