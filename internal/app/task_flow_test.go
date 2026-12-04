@@ -316,6 +316,16 @@ func TestTerminalTaskSuppressesFollowingWakesAndInboxNeedsMe(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Reason != "task" {
 		t.Fatalf("reopened task must restore needs_me reason=task: items=%+v err=%v", items, err)
 	}
+	if items[0].TaskStatus != domain.TaskInProgress || items[0].TaskAssigneeName != "Cato" {
+		t.Fatalf("inbox task item must include status and assignee: %+v", items[0])
+	}
+	if res.Task == nil || res.Task.Status != domain.TaskInProgress || res.Task.AssigneeName != "Cato" || res.Task.Number != task.Number {
+		t.Fatalf("SendMessage on task must include task summary: %+v", res.Task)
+	}
+	reopenedPage, err := svc.ListMessages(ctx, agentB, ListMessagesInput{ConversationID: taskConvID, UnreadOnly: true, MarkRead: true})
+	if err != nil || reopenedPage.Task == nil || reopenedPage.Task.Status != domain.TaskInProgress || reopenedPage.Task.AssigneeName != "Cato" {
+		t.Fatalf("ListMessages on task must include task summary: page=%+v err=%v", reopenedPage.Task, err)
+	}
 }
 
 func TestTaskSelfAssignAtomicInProgressAndMeAlias(t *testing.T) {

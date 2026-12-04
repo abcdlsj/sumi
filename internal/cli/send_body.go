@@ -23,6 +23,28 @@ func readSendBody(path string, stdin io.Reader) (string, error) {
 	return string(raw), nil
 }
 
+// readNonTTYStdin reads message markdown from stdin when stdin is piped or a heredoc
+// (not an interactive TTY / character device like /dev/tty or /dev/null).
+func readNonTTYStdin(stdin io.Reader) (string, bool, error) {
+	if stdin == nil {
+		return "", false, nil
+	}
+	if f, ok := stdin.(*os.File); ok {
+		fi, err := f.Stat()
+		if err != nil {
+			return "", false, nil
+		}
+		if fi.Mode()&os.ModeCharDevice != 0 {
+			return "", false, nil
+		}
+	}
+	raw, err := io.ReadAll(stdin)
+	if err != nil {
+		return "", true, fmt.Errorf("read message body from stdin: %w", err)
+	}
+	return string(raw), true, nil
+}
+
 // normalizeSendBody conservatively restores literal "\n" sequences (often passed
 // unintentionally via shell quotes in --body) into real newlines when the message
 // contains no actual newlines and exhibits clear multiline/markdown structure

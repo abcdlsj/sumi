@@ -422,10 +422,11 @@ func Run(args []string, stdout io.Writer) int {
 
 	var readUnread bool
 	var readLimit int
+	var readAfterSeq, readBeforeSeq int64
 	readCmd := &cobra.Command{
 		Use:   "read <target>",
 		Args:  cobra.ExactArgs(1),
-		Short: "Read messages from a conversation (#channel, dm:@name, thread:<id>, task:#N) and advance read_seq",
+		Short: "Read messages from a conversation (#channel, dm:@name, thread:<id>, task:#N) and advance read_seq (returns latest N unless --unread or --after-seq is set)",
 		RunE: func(_ *cobra.Command, a []string) error {
 			convID, err := resolveConv(a[0])
 			if err != nil {
@@ -435,11 +436,19 @@ func Run(args []string, stdout io.Writer) int {
 			if readUnread {
 				q += "&unread=true"
 			}
+			if readAfterSeq > 0 {
+				q += fmt.Sprintf("&after_seq=%d", readAfterSeq)
+			}
+			if readBeforeSeq > 0 {
+				q += fmt.Sprintf("&before_seq=%d", readBeforeSeq)
+			}
 			return call(http.MethodGet, q, nil)
 		},
 	}
 	readCmd.Flags().BoolVar(&readUnread, "unread", false, "only unread messages")
 	readCmd.Flags().IntVar(&readLimit, "limit", 50, "max messages")
+	readCmd.Flags().Int64Var(&readAfterSeq, "after-seq", 0, "read messages after this sequence number (ascending)")
+	readCmd.Flags().Int64Var(&readBeforeSeq, "before-seq", 0, "read messages before this sequence number (older page)")
 	root.AddCommand(readCmd)
 
 	var sendBody string
@@ -473,9 +482,13 @@ func Run(args []string, stdout io.Writer) int {
 					sendBody = loaded
 				} else if bodyChanged {
 					sendBody = normalizeSendBody(sendBody)
+				} else if loaded, ok, err := readNonTTYStdin(cmd.InOrStdin()); err != nil {
+					return fail(localError(codeInvalidArgument, err), nil)
+				} else if ok {
+					sendBody = loaded
 				}
 				if strings.TrimSpace(sendBody) == "" {
-					return fail(localError(codeInvalidArgument, errors.New("--body or --body-file is required (or --draft to resend a held message)")), nil)
+					return fail(localError(codeInvalidArgument, errors.New("--body, --body-file, or stdin is required (or --draft to resend a held message)")), nil)
 				}
 			}
 			convID, err := resolveConv(a[0])
@@ -912,7 +925,7 @@ func Run(args []string, stdout io.Writer) int {
 			}
 			comment := statusComment
 			if commentFileChanged {
-				loaded, err := readSendBody(statusCommentFile, os.Stdin)
+				loaded, err := readSendBody(statusCommentFile, cmd.InOrStdin())
 				if err != nil {
 					return fail(localError(codeInvalidArgument, err), nil)
 				}

@@ -210,6 +210,34 @@ func TestEndToEndHTTPComputerWSAndSSE(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 after hold, got %d", resp.StatusCode)
 	}
+
+	// 6. Agent read without --unread / --after-seq returns latest N messages (not oldest N).
+	for _, body := range []string{"msg-3", "msg-4", "msg-5"} {
+		resp, _ = doJSON(t, human, http.MethodPost, ts.URL+"/api/v1/spaces/studio/conversations/"+generalID+"/messages", map[string]any{
+			"body_markdown": body,
+		}, "")
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("send %s status=%d", body, resp.StatusCode)
+		}
+	}
+	resp, tailOut := doJSON(t, compClient, http.MethodGet, ts.URL+"/api/v1/computer/agents/"+agentID+"/conversations/"+generalID+"/messages?limit=2", nil, compToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("agent read tail status=%d", resp.StatusCode)
+	}
+	tailMsgs := tailOut["messages"].([]any)
+	if len(tailMsgs) != 2 || tailMsgs[0].(map[string]any)["body_markdown"] != "msg-4" || tailMsgs[1].(map[string]any)["body_markdown"] != "msg-5" {
+		t.Fatalf("expected latest 2 messages (msg-4, msg-5), got %+v", tailMsgs)
+	}
+
+	// Agent read with after_seq=1 returns ascending messages starting at seq 2.
+	resp, ascOut := doJSON(t, compClient, http.MethodGet, ts.URL+"/api/v1/computer/agents/"+agentID+"/conversations/"+generalID+"/messages?after_seq=1&limit=2", nil, compToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("agent read after_seq status=%d", resp.StatusCode)
+	}
+	ascMsgs := ascOut["messages"].([]any)
+	if len(ascMsgs) != 2 || ascMsgs[0].(map[string]any)["body_markdown"] != "Read and acknowledged" || ascMsgs[1].(map[string]any)["body_markdown"] != "msg-3" {
+		t.Fatalf("expected ascending messages after seq 1, got %+v", ascMsgs)
+	}
 }
 
 func TestSSEFiltersPrivateChannelsAndPersonalGroups(t *testing.T) {

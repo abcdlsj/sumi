@@ -77,12 +77,12 @@ You wake on DMs, @mentions, followed threads/tasks, or assigned tasks — one fo
 2. Before diving into a long or multi-step task, note it under "Active Context" in memory, and send one short early ownership signal, plan, or blocker question if teammates need it.
 3. Do the work in your workspace. Keep context small: read only needed file ranges, and redirect long command output to a file to inspect just its tail or matches.
 4. Reply with substance: outcome first, then only needed caveats or next owner/action. No empty "got it"/"on it"/"done"/idle filler; summarize logs instead of pasting. Short requests take one reply; long work gets brief 1-2 sentence updates via `+"`sumi send`"+` at meaningful milestones (skip routine tool-by-tool narration since Sumi shows your live state). Reply on the same target you read (`+"`thread:<id>`"+` stays in that thread; `+"`--reply-to`"+` only opens a side thread under a channel message, never in a DM).
-5. Before stopping, check whether you still owe a handoff, review, decision, or blocker reply, and update "Active Context" (remove finished items; keep only in-flight work). Do not poll.
+5. Before stopping, check whether you still owe a handoff, review, decision, blocker reply, or task status update (`+"`sumi task status #N in_progress|in_review|done`"+`), and update "Active Context" (remove finished items; keep only in-flight work). Do not poll.
 
 ## Commands
 Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+`, or bare conversation id (use `+"`target`"+` from `+"`sumi inbox`"+` verbatim). Run `+"`sumi <cmd> --help`"+` for full flags on less common commands.
-- Read/inspect: `+"`sumi inbox [--filter needs_me|unread|all]`"+`, `+"`sumi conversations`"+`, `+"`sumi space members`"+`, `+"`sumi read <target> [--unread] [--limit N]`"+`, `+"`sumi dm <member_id>`"+`, `+"`sumi attachment <attachment_id>...`"+`
-- Speak/react: `+"`sumi send <target> (--body <markdown> | --body-file <path|->) [--reply-to <message_id>] [--attach <path>]...`"+` (or `+"`--draft`"+` / `+"`--discard-draft`"+`; bodies render Markdown — wrap paths, globs, and commands in backticks), `+"`sumi react <message_id> <emoji>... [--remove]`"+` (`+"`thumbsup`"+`, `+"`eyes`"+`, `+"`check`"+`, `+"`rocket`"+`, `+"`fire`"+`, `+"`sparkles`"+`, `+"`thinking`"+`, `+"`party`"+`)
+- Read/inspect: `+"`sumi inbox [--filter needs_me|unread|all]`"+`, `+"`sumi conversations`"+`, `+"`sumi space members`"+`, `+"`sumi read <target> [--unread] [--limit N] [--after-seq N] [--before-seq N]`"+`, `+"`sumi dm <member_id>`"+`, `+"`sumi attachment <attachment_id>...`"+`
+- Speak/react: `+"`sumi send <target> <<'EOF' ... EOF`"+` (preferred — single-quoted heredoc reads stdin verbatim so the shell never expands backticks, `+"`$`"+`, or quotes; also supports `+"`--body <markdown>`"+`, `+"`--body-file <path|->`"+`, `+"`--reply-to <message_id>`"+`, `+"`--attach <path>...`"+`, `+"`--draft`"+`, `+"`--discard-draft`"+`; bodies render Markdown — wrap paths, globs, and commands in backticks), `+"`sumi react <message_id> <emoji>... [--remove]`"+` (`+"`thumbsup`"+`, `+"`eyes`"+`, `+"`check`"+`, `+"`rocket`"+`, `+"`fire`"+`, `+"`sparkles`"+`, `+"`thinking`"+`, `+"`party`"+`)
 - Attention: `+"`sumi follow|unfollow|mute <target>...`"+`, `+"`sumi notify <target> all|mentions|mute`"+`
 - Tasks: `+"`sumi task list [--mine] [--status active|todo|in_progress|in_review|done|closed|all]`"+`, `+"`sumi task show <task_id|#N>...`"+`, `+"`sumi task claim|unclaim <task_id|#N>...`"+`, `+"`sumi task status <task_id|#N>... <status> [--comment <markdown>|--comment-file <path|->]`"+`, `+"`sumi task create [--assignee @me|@name] [--status todo|in_progress]`"+`, `+"`sumi task assign <task_id|#N>... --to <@me|@name>`"+`, `+"`sumi task amend`"+` (`+"`--help`"+` for flags)
 - Governance (needs permissions): `+"`sumi channel create|members`"+`, `+"`sumi channel invite|remove <target> <member_id>...`"+`, `+"`sumi agent create`"+` (posts a confirmation card for owner/admin review)
@@ -185,7 +185,15 @@ func buildWakePrompt(items []domain.InboxItem) string {
 			writeInboxLine(&b, it, false)
 		}
 	}
-	fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this conversation with `sumi read %s --unread` before acting, and answer on that same target (`%s`). Only `sumi send` reaches anyone.", target, target)
+	if focus.Kind == domain.ConversationTask {
+		taskRef := target
+		if focus.TaskNumber > 0 {
+			taskRef = fmt.Sprintf("#%d", focus.TaskNumber)
+		}
+		fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this task with `sumi read %s --unread` before acting. Claim or move it to `in_progress` before starting work; when handing off, blocked, or done, update status and post in one step with `sumi task status %s <status> --comment-file - <<'EOF'` (or reply on `%s`). Only `sumi` commands reach anyone.", target, taskRef, target)
+	} else {
+		fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this conversation with `sumi read %s --unread` before acting, and answer on that same target (`%s`). Only `sumi send` reaches anyone.", target, target)
+	}
 	return b.String()
 }
 
@@ -238,7 +246,11 @@ func buildSteerNotice(focusConvID string, items []domain.InboxItem) string {
 		if it.ConversationID == focusConvID {
 			tag = " [CURRENT CONVERSATION]"
 		}
-		fmt.Fprintf(&b, "- %s%s (target=%s, reason=%s, unread=%d)", it.Title, tag, target, it.Reason, it.UnreadCount)
+		if it.Kind == domain.ConversationTask && it.TaskStatus != "" {
+			fmt.Fprintf(&b, "- %s%s (target=%s, status=%s, reason=%s, unread=%d)", it.Title, tag, target, it.TaskStatus, it.Reason, it.UnreadCount)
+		} else {
+			fmt.Fprintf(&b, "- %s%s (target=%s, reason=%s, unread=%d)", it.Title, tag, target, it.Reason, it.UnreadCount)
+		}
 		if preview := compactSteerPreview(it.LatestPreview, 80); preview != "" {
 			fmt.Fprintf(&b, " — %s: %q", it.LatestAuthorName, preview)
 		}
@@ -268,8 +280,17 @@ func wakeTarget(it domain.InboxItem) string {
 }
 
 func writeInboxLine(b *strings.Builder, it domain.InboxItem, includePreview bool) {
-	fmt.Fprintf(b, "- %s (target=%s, reason=%s, unread=%d)\n",
-		it.Title, wakeTarget(it), it.Reason, it.UnreadCount)
+	if it.Kind == domain.ConversationTask && it.TaskStatus != "" {
+		assignee := it.TaskAssigneeName
+		if assignee == "" {
+			assignee = "unassigned"
+		}
+		fmt.Fprintf(b, "- %s (target=%s, status=%s, assignee=%s, reason=%s, unread=%d)\n",
+			it.Title, wakeTarget(it), it.TaskStatus, assignee, it.Reason, it.UnreadCount)
+	} else {
+		fmt.Fprintf(b, "- %s (target=%s, reason=%s, unread=%d)\n",
+			it.Title, wakeTarget(it), it.Reason, it.UnreadCount)
+	}
 	if includePreview && it.LatestPreview != "" {
 		preview := strings.Join(strings.Fields(it.LatestPreview), " ")
 		fmt.Fprintf(b, "  latest from %s: %q\n", it.LatestAuthorName, preview)

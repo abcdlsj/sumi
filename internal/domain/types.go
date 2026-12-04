@@ -371,6 +371,9 @@ type InboxItem struct {
 	ParentSlug       string           `json:"parent_slug,omitempty"`
 	TaskNumber       int64            `json:"task_number,omitempty"`
 	TaskID           string           `json:"task_id,omitempty"`
+	TaskStatus       TaskStatus       `json:"task_status,omitempty"`
+	TaskAssigneeID   string           `json:"task_assignee_id,omitempty"`
+	TaskAssigneeName string           `json:"task_assignee_name,omitempty"`
 	UnreadCount      int64            `json:"unread_count"`
 	MentionCount     int64            `json:"mention_count"`
 	NeedsAttention   bool             `json:"needs_attention"`
@@ -381,6 +384,18 @@ type InboxItem struct {
 	LatestAt         time.Time        `json:"latest_at"`
 	Following        bool             `json:"following"`
 	NotifyLevel      NotifyLevel      `json:"notify_level"`
+}
+
+// TaskSummary is a compact snapshot of the Task owning a task conversation,
+// attached to read/send responses so agents always see live task status and assignee.
+type TaskSummary struct {
+	ID               string     `json:"id"`
+	Number           int64      `json:"number"`
+	Title            string     `json:"title"`
+	Status           TaskStatus `json:"status"`
+	AssigneeMemberID string     `json:"assignee_member_id,omitempty"`
+	AssigneeName     string     `json:"assignee_name,omitempty"`
+	Revision         int64      `json:"revision"`
 }
 
 type SpaceEvent struct {

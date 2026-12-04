@@ -463,11 +463,18 @@ func (s *Server) handleAgentConversations(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleAgentReadMessages(w http.ResponseWriter, r *http.Request, agent domain.Member) {
 	afterSeq, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
+	beforeSeq, _ := strconv.ParseInt(r.URL.Query().Get("before_seq"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	unreadOnly := r.URL.Query().Get("unread") == "true"
+	latest := afterSeq == 0 && beforeSeq == 0 && !unreadOnly
+	if raw := r.URL.Query().Get("latest"); raw != "" {
+		latest = raw == "true" || raw == "1"
+	}
 	page, err := s.svc.ListMessages(r.Context(), agent, app.ListMessagesInput{
 		ConversationID: chi.URLParam(r, "convID"),
 		AfterSeq:       afterSeq,
+		BeforeSeq:      beforeSeq,
+		Latest:         latest,
 		UnreadOnly:     unreadOnly,
 		Limit:          limit,
 		MarkRead:       true,

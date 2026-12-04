@@ -170,6 +170,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	}
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.kind, COALESCE(c.slug, ''), COALESCE(pc.slug, ''), COALESCE(t.number, 0), COALESCE(t.id, ''), COALESCE(t.title, ''), COALESCE(t.status, ''),
+		        COALESCE(t.assignee_member_id, ''), COALESCE(tam.display_name, ''),
 		        c.next_seq - 1 AS latest_seq,
 		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
 		        COALESCE(peer.display_name, ''),
@@ -182,6 +183,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		 LEFT JOIN conversation_members cm ON cm.conversation_id = COALESCE(c.parent_conversation_id, c.id) AND cm.member_id = ?
 		 LEFT JOIN conversation_states cs ON cs.conversation_id = c.id AND cs.member_id = ?
 		 LEFT JOIN tasks t ON t.id = c.task_id
+		 LEFT JOIN members tam ON tam.id = t.assignee_member_id
 		 LEFT JOIN conversation_members pcm ON c.kind = 'dm' AND pcm.conversation_id = c.id AND pcm.member_id <> ?
 		 LEFT JOIN members peer ON peer.id = pcm.member_id
 		 LEFT JOIN messages latest ON latest.conversation_id = c.id
@@ -208,12 +210,13 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	}
 	candidates := make([]inboxCandidate, 0)
 	for rows.Next() {
-		var convID, kindStr, slug, parentSlug, taskID, taskTitle, taskStatusStr, notifyStr, peerName string
+		var convID, kindStr, slug, parentSlug, taskID, taskTitle, taskStatusStr, taskAssigneeID, taskAssigneeName, notifyStr, peerName string
 		var latestAuthor, latestBody, latestAction, latestAtStr string
 		var taskNumber, latestSeq, readSeq, doneSeq, unreadCnt, mentionCnt, mentionAllCnt int64
 		var followingInt int
 		if err := rows.Scan(
 			&convID, &kindStr, &slug, &parentSlug, &taskNumber, &taskID, &taskTitle, &taskStatusStr,
+			&taskAssigneeID, &taskAssigneeName,
 			&latestSeq, &readSeq, &doneSeq, &notifyStr, &followingInt, &peerName,
 			&unreadCnt, &mentionCnt, &mentionAllCnt,
 			&latestAuthor, &latestBody, &latestAction, &latestAtStr,
@@ -285,6 +288,9 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 				ParentSlug:       parentSlug,
 				TaskNumber:       taskNumber,
 				TaskID:           taskID,
+				TaskStatus:       domain.TaskStatus(taskStatusStr),
+				TaskAssigneeID:   taskAssigneeID,
+				TaskAssigneeName: taskAssigneeName,
 				UnreadCount:      unreadCnt,
 				MentionCount:     totalMentions,
 				NeedsAttention:   needsAttention,

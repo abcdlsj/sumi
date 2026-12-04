@@ -97,11 +97,66 @@ func TestSystemPromptGuidesLongTaskProgressSync(t *testing.T) {
 		"meaningful milestones",
 		"skip routine tool-by-tool narration",
 		"Before stopping, check whether you still owe",
+		"sumi task status #N in_progress|in_review|done",
+		"sumi send <target> <<'EOF' ... EOF",
 		"post progress updates in the task's own conversation",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("system prompt missing %q", want)
 		}
+	}
+}
+
+func TestWakePromptTaskShowsStatusAssigneeAndGuidance(t *testing.T) {
+	p := buildWakePrompt([]domain.InboxItem{
+		{
+			Title:            "#12 Fix login",
+			Target:           "task:#12",
+			Kind:             domain.ConversationTask,
+			TaskNumber:       12,
+			TaskStatus:       domain.TaskTodo,
+			TaskAssigneeName: "Ink",
+			ConversationID:   "c-task-12",
+			Reason:           "task",
+			UnreadCount:      1,
+			LatestAuthorName: "Owner",
+			LatestPreview:    "please take a look",
+		},
+		{
+			Title:          "#13 Follow up",
+			Target:         "task:#13",
+			Kind:           domain.ConversationTask,
+			TaskNumber:     13,
+			TaskStatus:     domain.TaskInProgress,
+			ConversationID: "c-task-13",
+			Reason:         "task",
+			UnreadCount:    1,
+		},
+	})
+	for _, want := range []string{
+		"(target=task:#12, status=todo, assignee=Ink, reason=task, unread=1)",
+		"(target=task:#13, status=in_progress, assignee=unassigned, reason=task, unread=1)",
+		"Claim or move it to `in_progress` before starting work",
+		"sumi task status #12 <status> --comment-file - <<'EOF'",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("task wake prompt missing %q:\n%s", want, p)
+		}
+	}
+
+	steer := buildSteerNotice("c-other", []domain.InboxItem{
+		{
+			ConversationID: "c-task-12",
+			Target:         "task:#12",
+			Kind:           domain.ConversationTask,
+			Title:          "#12 Fix login",
+			TaskStatus:     domain.TaskTodo,
+			Reason:         "task",
+			UnreadCount:    1,
+		},
+	})
+	if !strings.Contains(steer, "(target=task:#12, status=todo, reason=task, unread=1)") {
+		t.Fatalf("steer notice missing task status:\n%s", steer)
 	}
 }
 

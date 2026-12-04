@@ -56,6 +56,8 @@ type SendMessageResult struct {
 	Replayed bool `json:"replayed,omitempty"`
 	// WokenCount is the number of Agents woken by this message (0 on held/replayed or unwoken channel posts).
 	WokenCount int `json:"woken_count"`
+	// Task carries a compact snapshot of the owning Task when posting to a task conversation.
+	Task *domain.TaskSummary `json:"task,omitempty"`
 }
 
 func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendMessageInput) (SendMessageResult, error) {
@@ -77,11 +79,15 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 	var result SendMessageResult
 	var events []domain.SpaceEvent
 	var wakes []wakeTarget
+	var taskID string
 
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		targetMeta, err := canAccessConversation(ctx, tx, actor, in.ConversationID)
 		if err != nil {
 			return err
+		}
+		if targetMeta.Kind == domain.ConversationTask {
+			taskID = targetMeta.TaskID
 		}
 		if err := checkNotArchived(ctx, tx, targetMeta); err != nil {
 			return err
@@ -360,6 +366,9 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 	}
 	if result.Replayed {
 		s.loadMessageAttachments(ctx, []domain.Message{result.Message})
+	}
+	if taskID != "" {
+		result.Task = s.loadTaskSummary(ctx, taskID)
 	}
 	return result, nil
 }
@@ -745,6 +754,7 @@ type MessagePage struct {
 	Following  bool                `json:"following"`
 	HasMore    bool                `json:"has_more,omitempty"`
 	AgentReads []AgentReadProgress `json:"agent_reads,omitempty"`
+	Task       *domain.TaskSummary `json:"task,omitempty"`
 }
 
 func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in ListMessagesInput) (MessagePage, error) {
@@ -789,7 +799,31 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 		}
 	}
 	agentReads := s.loadAgentReadProgress(ctx, c.ID)
-	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, HasMore: hasMore, AgentReads: agentReads}, nil
+	var taskSummary *domain.TaskSummary
+	if c.Kind == domain.ConversationTask && c.TaskID != "" {
+		taskSummary = s.loadTaskSummary(ctx, c.TaskID)
+	}
+	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary}, nil
+}
+
+func (s *Service) loadTaskSummary(ctx context.Context, taskID string) *domain.TaskSummary {
+	if taskID == "" {
+		return nil
+	}
+	var sum domain.TaskSummary
+	var statusStr string
+	err := s.store.ReadDB().QueryRowContext(ctx,
+		`SELECT t.id, t.number, t.title, t.status, COALESCE(t.assignee_member_id, ''), COALESCE(am.display_name, ''), t.revision
+		 FROM tasks t
+		 LEFT JOIN members am ON am.id = t.assignee_member_id
+		 WHERE t.id = ?`,
+		taskID,
+	).Scan(&sum.ID, &sum.Number, &sum.Title, &statusStr, &sum.AssigneeMemberID, &sum.AssigneeName, &sum.Revision)
+	if err != nil {
+		return nil
+	}
+	sum.Status = domain.TaskStatus(statusStr)
+	return &sum
 }
 
 // loadAttachedTasks populates AttachedTasks for a page of messages in one batch query.
