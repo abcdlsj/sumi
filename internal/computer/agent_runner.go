@@ -214,6 +214,10 @@ func ensureAgentHome(ag *hostedAgent) (bool, error) {
 }
 
 func (d *Daemon) buildAgentDriver(ag *hostedAgent, spec protocol.AssignedAgentSpec) (driver.SessionDriver, string, string) {
+	return d.buildAgentDriverWithOptions(ag, spec, false)
+}
+
+func (d *Daemon) buildAgentDriverWithOptions(ag *hostedAgent, spec protocol.AssignedAgentSpec, forceRespawn bool) (driver.SessionDriver, string, string) {
 	if _, err := ensureAgentHome(ag); err != nil {
 		return nil, domain.AgentErrDriverStartFailed, domain.BoundErrorDetail(err.Error())
 	}
@@ -228,12 +232,17 @@ func (d *Daemon) buildAgentDriver(ag *hostedAgent, spec protocol.AssignedAgentSp
 	if d.cfg.DriverFactory != nil {
 		drv, err = d.cfg.DriverFactory(spec, ag.homeDir)
 	} else if d.cfg.UseSidecar {
-		attachCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		timeout := 10 * time.Second
+		if forceRespawn {
+			timeout = 15 * time.Second
+		}
+		attachCtx, cancel := context.WithTimeout(context.Background(), timeout)
 		hc, st, attachErr := agenthost.AttachOrSpawn(attachCtx, agenthost.AttachOptions{
 			BinaryPath:    d.cfg.SumiBinary,
 			AgentHome:     ag.homeDir,
 			Spec:          spec,
 			ScrubEnvToken: d.cfg.ComputerToken,
+			ForceRespawn:  forceRespawn,
 		})
 		cancel()
 		drv, err = hc, attachErr
@@ -447,15 +456,27 @@ func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFr
 			}
 			d.runAfterTurnStops(ctx, ctrl.AgentMemberID, ag, wasBusy, loopDone, func() {
 				ag.mu.Lock()
-				if !ag.busy && ag.spec.MemberID != "" && (ag.drv == nil || !driverHealthy(ag.drv)) {
+				if !ag.busy && ag.spec.MemberID != "" {
 					old := ag.drv
-					drv, code, detail := d.buildAgentDriver(ag, ag.spec)
-					ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+					// Close non-sidecar drivers before rebuilding so any stuck subprocess is released.
+					// Sidecars are gracefully shut down and replaced via ForceRespawn while preserving
+					// persisted session state.
 					if old != nil {
-						if oldHC, ok := old.(*agenthost.Client); ok && drv != nil {
+						if _, isSidecar := old.(*agenthost.Client); !isSidecar {
+							if gc, ok := old.(driver.GracefulCloser); ok {
+								_ = gc.GracefulClose(2)
+							} else {
+								_ = old.Close()
+							}
+						}
+					}
+					drv, code, detail := d.buildAgentDriverWithOptions(ag, ag.spec, true)
+					ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+					if oldHC, ok := old.(*agenthost.Client); ok {
+						if drv != nil {
 							oldHC.Detach()
 						} else {
-							go func() { _ = old.Close() }()
+							go func() { _ = oldHC.GracefulClose(2) }()
 						}
 					}
 				}

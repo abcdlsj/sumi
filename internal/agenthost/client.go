@@ -62,6 +62,9 @@ type AttachOptions struct {
 	ScrubEnvToken  string
 	ExtraArgs      []string
 	StartupTimeout time.Duration
+	// ForceRespawn shuts down any existing sidecar (gracefully) and spawns a fresh process
+	// even when protocol, spec, and build hash match.
+	ForceRespawn bool
 }
 
 // AttachOrSpawn re-attaches to an already-running compatible sidecar when possible, otherwise
@@ -78,7 +81,7 @@ func AttachOrSpawn(ctx context.Context, opts AttachOptions) (*Client, StatusResp
 	}
 
 	if st, err := client.Status(ctx); err == nil {
-		if st.ProtocolVersion == ProtocolVersion && st.Configured && st.SpecHash == wantHash {
+		if !opts.ForceRespawn && st.ProtocolVersion == ProtocolVersion && st.Configured && st.SpecHash == wantHash {
 			// A busy sidecar is always re-attached so a hot upgrade never interrupts its turn;
 			// an idle one is replaced when it runs a different build than the one we would spawn.
 			if st.Busy || !BuildStale(st.BuildHash, bin) {
@@ -86,8 +89,8 @@ func AttachOrSpawn(ctx context.Context, opts AttachOptions) (*Client, StatusResp
 				return client, st, nil
 			}
 		}
-		// Spec, protocol, or build changed: replace the existing sidecar cleanly and wait for it
-		// to exit before binding the same socket path with a replacement process.
+		// Spec, protocol, build changed, or explicit restart requested: replace the existing
+		// sidecar cleanly and wait for it to exit before binding the same socket path.
 		client.pid = st.PID
 		_ = client.GracefulClose(2)
 		if st.PID > 0 && st.PID != os.Getpid() {

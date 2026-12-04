@@ -126,9 +126,31 @@ func TestSidecarReprovisionKeepsReplacementAliveAndRecoversDeadSidecar(t *testin
 		t.Fatalf("turn after reprovision failed: %v", err)
 	}
 
-	// 3. If the sidecar dies externally, Restart respawns it cleanly.
+	// 3. Explicit Restart on a live/healthy sidecar must still replace it with a fresh process.
+	d.handleControl(context.Background(), protocol.AgentControlFrame{
+		Action:        "restart",
+		AgentMemberID: ag.spec.MemberID,
+	})
+	waitFor(t, func() bool {
+		ag.mu.Lock()
+		defer ag.mu.Unlock()
+		return !ag.busy
+	})
+	ag.mu.Lock()
+	hc2b, _ := ag.drv.(*agenthost.Client)
+	ag.mu.Unlock()
+	if hc2b == nil {
+		t.Fatalf("expected sidecar client after restart on live sidecar")
+	}
+	st2b, err := hc2b.Status(context.Background())
+	if err != nil || st2b.PID == st2.PID {
+		t.Fatalf("restart on live sidecar did not replace process: old=%d new=%+v err=%v", st2.PID, st2b, err)
+	}
+	waitFor(t, func() bool { return syscall.Kill(st2.PID, 0) != nil })
+
+	// 4. If the sidecar dies externally, Restart respawns it cleanly.
 	sockPath := agenthost.SocketPath(ag.homeDir)
-	killSidecarHard(t, st2.PID, sockPath)
+	killSidecarHard(t, st2b.PID, sockPath)
 	d.handleControl(context.Background(), protocol.AgentControlFrame{
 		Action:        "restart",
 		AgentMemberID: ag.spec.MemberID,
@@ -145,7 +167,7 @@ func TestSidecarReprovisionKeepsReplacementAliveAndRecoversDeadSidecar(t *testin
 		t.Fatalf("expected sidecar client after restart")
 	}
 	st3, err := hc3.Status(context.Background())
-	if err != nil || st3.PID == st2.PID {
+	if err != nil || st3.PID == st2b.PID {
 		t.Fatalf("restart did not respawn healthy sidecar: st=%+v err=%v", st3, err)
 	}
 
