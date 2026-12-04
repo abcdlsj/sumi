@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.6.2] - 2026-12-04
+
+This release fixes agent restart to properly respawn the computer sidecar process and updates `ryn` to `v0.1.1` so stuck Pi RPC subprocesses are automatically recycled after failed aborts or prompt errors.
+
+### Fixed
+- **Agent restart sidecar respawn**: Restarting an agent now tears down and respawns its sidecar process cleanly instead of reusing a stale or wedged sidecar instance.
+- **Pi RPC subprocess recovery**: Updated `github.com/abcdlsj/ryn` to `v0.1.1` to recycle stuck `pi --mode rpc` subprocesses after failed aborts or prompt errors.
+
 ## [6.6.1] - 2026-12-03
 
 This release standardizes macOS desktop code-signing identity resolution so local builds and in-app auto-updates preserve macOS TCC permissions consistently.
