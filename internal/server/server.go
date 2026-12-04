@@ -181,6 +181,9 @@ func (s *Server) registerRoutes() {
 		r.Get("/conversations/{convID}/members", s.asHuman(s.handleListConversationMembers))
 		r.Post("/conversations/{convID}/members", s.asHuman(s.handleInviteToChannel))
 		r.Delete("/conversations/{convID}/members/{memberID}", s.asHuman(s.handleRemoveFromChannel))
+		r.Get("/conversations/{convID}/webhooks", s.asHuman(s.handleListChannelWebhooks))
+		r.Post("/conversations/{convID}/webhooks", s.asHuman(s.handleCreateChannelWebhook))
+		r.Delete("/conversations/{convID}/webhooks/{webhookID}", s.asHuman(s.handleDeleteChannelWebhook))
 
 		r.Get("/inbox", s.asHuman(s.handleListInbox))
 		r.Get("/search", s.asHuman(s.handleSearchMessages))
@@ -206,6 +209,9 @@ func (s *Server) registerRoutes() {
 		r.Post("/artifacts/{artifactID}/conversation", s.asHuman(s.handleEnsureArtifactConv))
 		r.Post("/artifacts/{artifactID}/share", s.asHuman(s.handleShareArtifact))
 	})
+
+	// Public incoming channel webhooks (authenticated by high-entropy token)
+	r.Post("/api/v1/webhooks/incoming/{token}", s.handleIncomingWebhook)
 
 	// Computer WebSocket + Computer-brokered Agent APIs
 	r.Get("/ws/computer", s.handleComputerWS)

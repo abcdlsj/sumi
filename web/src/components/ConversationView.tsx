@@ -29,6 +29,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Webhook,
   X,
 } from "lucide-react";
 import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
@@ -39,6 +40,7 @@ import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
+import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
@@ -1137,6 +1139,7 @@ export function ConversationView({
   const [searchFocusNonce, setSearchFocusNonce] = useState(0);
   const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameSlug, setRenameSlug] = useState("");
@@ -1626,6 +1629,18 @@ export function ConversationView({
                     )}
                     {canGovern && (
                       <MenuItem
+                        icon={<Webhook />}
+                        hint={`Post CI, PR, or alert messages into #${conv.slug}`}
+                        onSelect={() => {
+                          close();
+                          setWebhooksOpen(true);
+                        }}
+                      >
+                        Incoming webhooks
+                      </MenuItem>
+                    )}
+                    {canGovern && (
+                      <MenuItem
                         icon={<Archive className="text-danger" />}
                         hint="Make read-only and stop all notifications"
                         onSelect={() => {
@@ -1975,6 +1990,15 @@ export function ConversationView({
           </Button>
         </div>
       </Modal>
+      {isChannel && !isArchived && canGovern && (
+        <ChannelWebhooksModal
+          open={webhooksOpen}
+          onClose={() => setWebhooksOpen(false)}
+          spaceSlug={spaceSlug}
+          convID={conv.id}
+          channelSlug={conv.slug ?? ""}
+        />
+      )}
     </section>
   );
 }

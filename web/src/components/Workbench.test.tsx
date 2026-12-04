@@ -619,7 +619,6 @@ describe("Workbench", () => {
           mention_count: 0,
           notify_level: "mentions",
           following: false,
-          created_at: "2026-11-19T10:00:00Z",
         },
       ],
     };

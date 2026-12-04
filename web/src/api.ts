@@ -140,6 +140,18 @@ export interface Computer {
   created_at: string;
 }
 
+export interface ChannelWebhook {
+  id: string;
+  space_id: string;
+  conversation_id: string;
+  name: string;
+  token_prefix: string;
+  created_by_member_id: string;
+  created_by_display_name?: string;
+  last_used_at?: string;
+  created_at: string;
+}
+
 export interface Conversation {
   id: string;
   space_id: string;
@@ -480,6 +492,15 @@ export const api = {
     }),
   removeFromChannel: (spaceSlug: string, convID: string, memberID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/members/${memberID}`, { method: "DELETE" }),
+  listChannelWebhooks: (spaceSlug: string, convID: string) =>
+    request<{ webhooks: ChannelWebhook[] }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/webhooks`),
+  createChannelWebhook: (spaceSlug: string, convID: string, name: string) =>
+    request<{ webhook: ChannelWebhook; token: string; path: string }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/webhooks`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  deleteChannelWebhook: (spaceSlug: string, convID: string, webhookID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/webhooks/${webhookID}`, { method: "DELETE" }),
   bootstrap: (spaceSlug: string) => request<BootstrapData>(`/api/v1/spaces/${spaceSlug}/bootstrap`),
   listMessages: (
     spaceSlug: string,
