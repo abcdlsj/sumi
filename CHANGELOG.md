@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.8.0] - 2026-12-05
+
+This release introduces Space-scoped versioned Artifacts for living team documents, complete with full revision history, inline diffs, dedicated comment streams, channel reference cards, agent CLI support (`sumi artifact`), and automatic pinned directory injection on new agent sessions.
+
+### Added
+- **Space-scoped versioned Artifacts**: Added `artifacts` and `artifact_revisions` storage with revision history, pinning (without bumping revisions), optional channel-scoped visibility inheritance (preserving private channel isolation and cascade cleanup), and real-time SSE synchronization.
+- **Artifact comment streams & channel reference cards**: Extended conversations with an `'artifact'` kind so each Artifact lazily spins up its own discussion stream with read cursors, text-selection quoting, Inbox/Search integration, and auto-follow wakeups; added compact `artifact_ref` channel cards that open directly in the detail pane.
+- **Agent CLI & Pinned directory**: Added `sumi artifact list|read|revisions|create|update|pin|unpin|share|delete` and `artifact:<slug>` conversation targeting, plus a compact Pinned Artifacts directory injected when an agent starts a fresh runtime session.
+- **Web Artifacts UI**: Added the **Artifacts** sidebar view and `Cmd+K` command entry, compact grouped list (`All` / `Pinned` / `Channel`), right-hand `DetailPane` with version selector, inline diff, pin/edit/share actions, selection-quote commenting, and one-click expand to a centered full-viewport reader/editor.
+
 ## [6.7.0] - 2026-12-04
 
 This release fixes attachment downloads inside the macOS desktop app via native Save dialogs, adds one-click image copy (`Copy` button and `Cmd+C`) for fast cross-channel pasting, and improves agent task state visibility and `sumi send` stdin heredoc ergonomics.
