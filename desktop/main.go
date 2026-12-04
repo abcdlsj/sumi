@@ -252,12 +252,45 @@ func main() {
 		return nil
 	}
 
+	onSaveFile := func(_ context.Context, filename string, data []byte) (bool, error) {
+		if app == nil {
+			return false, nil
+		}
+		dialog := app.Dialog.SaveFile().
+			SetFilename(filename).
+			CanCreateDirectories(true)
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			downloadsDir := filepath.Join(home, "Downloads")
+			if info, statErr := os.Stat(downloadsDir); statErr == nil && info.IsDir() {
+				dialog.SetDirectory(downloadsDir)
+			} else {
+				dialog.SetDirectory(home)
+			}
+		}
+		if window != nil {
+			dialog.AttachToWindow(window)
+		}
+		destPath, err := dialog.PromptForSingleSelection()
+		if err != nil {
+			return false, err
+		}
+		if destPath == "" {
+			return false, nil
+		}
+		if err := os.WriteFile(destPath, data, 0o644); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+
 	ctrl, err = startControlServer(rt, onSwitch, onOpenURL, onHideWindow, onRevealWindow, upd, logger)
 	if err != nil {
 		logger.Warn("Desktop control server unavailable", "error", err.Error())
 	} else {
 		ctrl.setPairHandler(onPair)
 		ctrl.setReconnectHandler(onReconnect)
+		ctrl.setSaveFileHandler(onSaveFile)
+		ctrl.setCopyImageHandler(copyImageToClipboard)
 	}
 
 	var initPairer *pairer

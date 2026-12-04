@@ -604,3 +604,87 @@ func TestControlServerOfflineAndReconnect(t *testing.T) {
 		t.Fatalf("expected 200 on reconnect success, got %d", resp.StatusCode)
 	}
 }
+
+func TestControlServerSaveFileAndCopyImage(t *testing.T) {
+	rt := newRuntime(Config{
+		ServerURL: "http://127.0.0.1:8087",
+		DataDir:   t.TempDir(),
+	}, slog.New(slog.DiscardHandler))
+	defer rt.detach()
+
+	cs, err := startControlServer(
+		rt,
+		func(context.Context, string) (desktopServerState, error) { return desktopServerState{}, nil },
+		func(string) error { return nil },
+		func() error { return nil },
+		func() error { return nil },
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	if err != nil {
+		t.Fatalf("start control server: %v", err)
+	}
+	defer cs.shutdown()
+
+	var savedName string
+	var savedBody []byte
+	cs.setSaveFileHandler(func(_ context.Context, filename string, data []byte) (bool, error) {
+		savedName = filename
+		savedBody = append([]byte(nil), data...)
+		return true, nil
+	})
+
+	req, _ := http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/save-file?filename=../secret/photo.png", strings.NewReader("png-bytes"))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/save-file: %v", err)
+	}
+	var saveResult struct {
+		OK    bool `json:"ok"`
+		Saved bool `json:"saved"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&saveResult); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode save result: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !saveResult.OK || !saveResult.Saved {
+		t.Fatalf("unexpected save response: status=%d result=%+v", resp.StatusCode, saveResult)
+	}
+	if savedName != "photo.png" || string(savedBody) != "png-bytes" {
+		t.Fatalf("unexpected saved payload: name=%q body=%q", savedName, string(savedBody))
+	}
+
+	var copiedBody []byte
+	cs.setCopyImageHandler(func(data []byte) error {
+		copiedBody = append([]byte(nil), data...)
+		return nil
+	})
+
+	// Empty image body is rejected.
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/copy-image", strings.NewReader(""))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/copy-image empty: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty image body, got %d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/copy-image", strings.NewReader("image-bytes"))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/copy-image: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(copiedBody) != "image-bytes" {
+		t.Fatalf("unexpected copy-image response: status=%d body=%q", resp.StatusCode, string(copiedBody))
+	}
+}

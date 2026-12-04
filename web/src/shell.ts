@@ -199,6 +199,106 @@ export async function openDesktopURL(bridge: DesktopBridge, targetUrl: string): 
   }
 }
 
+/** Saves a downloaded file via the desktop shell's native Save dialog. Returns false if cancelled. */
+export async function saveDesktopFile(bridge: DesktopBridge, filename: string, blob: Blob): Promise<boolean> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/save-file?filename=${encodeURIComponent(filename)}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bridge.token}`,
+      "Content-Type": "application/octet-stream",
+    },
+    body: blob,
+  });
+  if (!res.ok) {
+    throw new Error("Unable to save file");
+  }
+  const body = (await res.json().catch(() => ({}))) as { saved?: boolean };
+  return Boolean(body.saved);
+}
+
+/** Downloads a URL using the current session cookies and prompts the desktop Save dialog. */
+export async function downloadDesktopURL(bridge: DesktopBridge, rawURL: string, filename: string): Promise<boolean> {
+  const res = await fetch(rawURL, { credentials: "include" });
+  if (!res.ok) {
+    throw new Error(`Unable to download file (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  return saveDesktopFile(bridge, filename, blob);
+}
+
+/** Writes an image payload directly to the OS clipboard via the desktop shell. */
+export async function copyDesktopImage(bridge: DesktopBridge, blob: Blob): Promise<void> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/copy-image`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bridge.token}`,
+      "Content-Type": blob.type || "application/octet-stream",
+    },
+    body: blob,
+  });
+  if (!res.ok) {
+    throw new Error("Unable to copy image");
+  }
+}
+
+async function convertImageBlobToPNG(blob: Blob): Promise<Blob> {
+  const objectURL = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Unable to decode image"));
+      el.src = objectURL;
+    });
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D context unavailable");
+    ctx.drawImage(img, 0, 0);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((out) => {
+        if (out) resolve(out);
+        else reject(new Error("Unable to encode PNG"));
+      }, "image/png");
+    });
+  } finally {
+    URL.revokeObjectURL(objectURL);
+  }
+}
+
+/**
+ * Copies an image URL to the system clipboard so it can be pasted directly into another
+ * conversation. Uses the native desktop clipboard bridge inside Sumi.app (bypassing WKWebView
+ * clipboard restrictions) and falls back to the Async Clipboard API in standard browsers.
+ */
+export async function copyImageURL(rawURL: string): Promise<void> {
+  const bridge = getDesktopBridge();
+  if (bridge) {
+    const res = await fetch(rawURL, { credentials: "include" });
+    if (!res.ok) {
+      throw new Error(`Unable to load image (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    await copyDesktopImage(bridge, blob);
+    return;
+  }
+
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+    throw new Error("Image clipboard is not supported in this browser");
+  }
+  const pngPromise = fetch(rawURL, { credentials: "include" }).then(async (res) => {
+    if (!res.ok) {
+      throw new Error(`Unable to load image (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    return blob.type === "image/png" ? blob : convertImageBlobToPNG(blob);
+  });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": pngPromise })]);
+}
+
 export async function fetchDesktopUpdateStatus(bridge: DesktopBridge): Promise<DesktopUpdateStatus> {
   const res = await fetch(`${bridge.controlUrl}/desktop/update`, {
     headers: { Authorization: `Bearer ${bridge.token}` },
@@ -292,8 +392,42 @@ export function resolveExternalHref(anchor: HTMLAnchorElement, currentHref: stri
 }
 
 /**
+ * Resolves a `<a download>` element so the desktop shell can fetch the resource and open a
+ * native Save dialog instead of letting WKWebView silently ignore the `download` attribute.
+ */
+export function resolveDownloadAnchor(
+  anchor: HTMLAnchorElement,
+  currentHref: string = window.location.href,
+): { url: string; filename: string } | null {
+  if (!anchor.hasAttribute("download")) return null;
+  const raw = anchor.getAttribute("href")?.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, new URL(currentHref));
+  } catch {
+    return null;
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol !== "http:" && protocol !== "https:" && protocol !== "blob:") {
+    return null;
+  }
+  const attrName = anchor.getAttribute("download")?.trim();
+  const pathName = parsed.pathname.split("/").filter(Boolean).pop() ?? "";
+  let fallback = pathName;
+  try {
+    fallback = decodeURIComponent(pathName);
+  } catch {
+    // Keep raw segment if malformed percent-encoding.
+  }
+  const filename = attrName || fallback || "download";
+  return { url: parsed.href, filename };
+}
+
+/**
  * In the desktop shell, intercepts external anchor clicks (including `target="_blank"`
- * links that WKWebView otherwise drops) and delegates them to the OS default browser.
+ * links that WKWebView otherwise drops) and `<a download>` links (which WKWebView ignores)
+ * and delegates them to the desktop shell.
  */
 export function installExternalLinkHandler(target: Window = window): () => void {
   const handle = (e: MouseEvent, expectedButton: number) => {
@@ -305,6 +439,16 @@ export function installExternalLinkHandler(target: Window = window): () => void 
     if (!el || typeof el.closest !== "function") return;
     const anchor = el.closest("a[href]") as HTMLAnchorElement | null;
     if (!anchor) return;
+    if (expectedButton === 0) {
+      const download = resolveDownloadAnchor(anchor, target.location.href);
+      if (download) {
+        e.preventDefault();
+        void downloadDesktopURL(bridge, download.url, download.filename).catch(() => {
+          // Ignore bridge errors; the desktop shell logs failures locally.
+        });
+        return;
+      }
+    }
     const externalUrl = resolveExternalHref(anchor, target.location.href);
     if (!externalUrl) return;
     e.preventDefault();

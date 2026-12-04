@@ -178,4 +178,39 @@ describe("closing overlays with the window shortcut", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(scroller.scrollTop).toBe(420);
   });
+
+  it("copies an image from both the inline hover action and the lightbox (button and ⌘C)", async () => {
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:54321");
+    sessionStorage.setItem("sumi.desktop.token", "tok-123");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/spaces/studio/attachments/att-1")) {
+        return new Response(new Blob(["png"], { type: "image/png" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    render(<MessageAttachments spaceSlug="studio" attachments={[img1]} />);
+
+    // Inline hover copy button.
+    fireEvent.click(screen.getByRole("button", { name: "Copy diagram.png" }));
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "http://127.0.0.1:54321/desktop/copy-image",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+
+    // Lightbox Copy button and ⌘C shortcut.
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy diagram.png" }));
+    await waitFor(() => expect(within(dialog).getByText("Copied")).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: "c", metaKey: true });
+    await waitFor(() => {
+      const copyCalls = fetchSpy.mock.calls.filter(([input]) => String(input).endsWith("/desktop/copy-image"));
+      expect(copyCalls.length).toBeGreaterThanOrEqual(3);
+    });
+  });
 });

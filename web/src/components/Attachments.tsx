@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
+import { copyImageURL } from "../shell";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { MessageBody } from "./MessageBody";
 
@@ -100,7 +101,13 @@ export function useAttachmentDraft(spaceSlug: string) {
   }
 
   function handlePaste(e: ClipboardEvent) {
-    const files = Array.from(e.clipboardData?.files ?? []);
+    let files = Array.from(e.clipboardData?.files ?? []);
+    if (files.length === 0 && e.clipboardData?.items) {
+      files = Array.from(e.clipboardData.items)
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+    }
     if (files.length === 0) return;
     e.preventDefault();
     void addFiles(files);
@@ -231,6 +238,9 @@ function ImageLightbox({
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +248,33 @@ function ImageLightbox({
   onCloseRef.current = onClose;
   const attachment = images[index] ?? images[0];
   const hasMultiple = images.length > 1;
+  const currentUrl = attachment ? api.attachmentURL(spaceSlug, attachment.id) : "";
+
+  const handleCopyImage = useCallback(() => {
+    if (!currentUrl || copying) return;
+    setCopying(true);
+    void copyImageURL(currentUrl)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1500);
+      })
+      .catch(() => {
+        // Ignore clipboard errors; keep button interactive for retry.
+      })
+      .finally(() => {
+        setCopying(false);
+      });
+  }, [currentUrl, copying]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const resetZoom = () => {
     setScale(1);
@@ -246,6 +283,7 @@ function ImageLightbox({
 
   useEffect(() => {
     resetZoom();
+    setCopied(false);
   }, [index]);
 
   useEffect(() => {
@@ -269,6 +307,12 @@ function ImageLightbox({
         resetZoom();
       } else if (e.key === "+" || e.key === "=") {
         setScale((s) => Math.min(4, Number((s + 0.5).toFixed(2))));
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+        const selectedText = window.getSelection?.()?.toString() ?? "";
+        if (!selectedText) {
+          e.preventDefault();
+          handleCopyImage();
+        }
       } else if (e.key === "-") {
         setScale((s) => {
           const next = Math.max(1, Number((s - 0.5).toFixed(2)));
@@ -279,7 +323,7 @@ function ImageLightbox({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, images.length, scale]);
+  }, [index, images.length, scale, handleCopyImage]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -428,6 +472,22 @@ function ImageLightbox({
               <ZoomIn className="size-3.5" />
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleCopyImage}
+            disabled={copying}
+            aria-label={`Copy ${attachment.name}`}
+            className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 font-medium transition-colors disabled:opacity-50"
+          >
+            {copying ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : copied ? (
+              <Check className="size-3.5 text-work" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            {copied ? "Copied" : "Copy"}
+          </button>
           <a
             href={url}
             download={attachment.name}
@@ -673,7 +733,37 @@ function InlineImage({
   onPreview: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const url = api.attachmentURL(spaceSlug, attachment.id);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopy = () => {
+    if (copying) return;
+    setCopying(true);
+    void copyImageURL(url)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1500);
+      })
+      .catch(() => {
+        // Ignore clipboard errors; keep button interactive for retry.
+      })
+      .finally(() => {
+        setCopying(false);
+      });
+  };
+
   return (
     <div
       className={`group/img relative inline-block border border-line rounded-container overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
@@ -700,6 +790,22 @@ function InlineImage({
           className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
         >
           <Maximize2 className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={handleCopy}
+          disabled={copying}
+          title={copied ? "Copied image" : `Copy ${attachment.name}`}
+          aria-label={`Copy ${attachment.name}`}
+          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center disabled:opacity-50"
+        >
+          {copying ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : copied ? (
+            <Check className="size-3.5 text-work" />
+          ) : (
+            <Copy className="size-3.5" />
+          )}
         </button>
         <a
           href={url}

@@ -50,6 +50,8 @@ type controlServer struct {
 	onOpenURL      func(rawURL string) error
 	onHideWindow   func() error
 	onRevealWindow func() error
+	onSaveFile     func(ctx context.Context, filename string, data []byte) (bool, error)
+	onCopyImage    func(data []byte) error
 	updater        *updaterManager
 	logger         *slog.Logger
 }
@@ -90,6 +92,8 @@ func startControlServer(
 	mux.HandleFunc("/desktop/open-url", cs.handleOpenURL)
 	mux.HandleFunc("/desktop/hide-window", cs.handleHideWindow)
 	mux.HandleFunc("/desktop/reveal-window", cs.handleRevealWindow)
+	mux.HandleFunc("/desktop/save-file", cs.handleSaveFile)
+	mux.HandleFunc("/desktop/copy-image", cs.handleCopyImage)
 	mux.HandleFunc("/desktop/update", cs.handleUpdateStatus)
 	mux.HandleFunc("/desktop/update/check", cs.handleUpdateCheck)
 	mux.HandleFunc("/desktop/update/apply", cs.handleUpdateApply)
@@ -140,6 +144,20 @@ func (c *controlServer) setReconnectHandler(fn func(ctx context.Context) error) 
 		return
 	}
 	c.onReconnect = fn
+}
+
+func (c *controlServer) setSaveFileHandler(fn func(ctx context.Context, filename string, data []byte) (bool, error)) {
+	if c == nil {
+		return
+	}
+	c.onSaveFile = fn
+}
+
+func (c *controlServer) setCopyImageHandler(fn func(data []byte) error) {
+	if c == nil {
+		return
+	}
+	c.onCopyImage = fn
 }
 
 func (c *controlServer) currentState() desktopServerState {
@@ -360,6 +378,115 @@ func (c *controlServer) handleRevealWindow(w http.ResponseWriter, r *http.Reques
 	if err := c.onRevealWindow(); err != nil {
 		c.logger.Warn("Cannot reveal the desktop window", "error", err.Error())
 		writeControlJSON(w, http.StatusInternalServerError, map[string]string{"error": "reveal_failed", "message": "Unable to reveal the window"})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+const (
+	maxDesktopSaveFileBytes  = 100 << 20 // 100 MiB
+	maxDesktopCopyImageBytes = 50 << 20  // 50 MiB
+)
+
+func sanitizeDownloadFilename(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "download"
+	}
+	// Strip path components and control characters so Save dialogs always receive a bare filename.
+	if idx := strings.LastIndexAny(name, `/\`); idx >= 0 {
+		name = name[idx+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == ':' {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.TrimSpace(name)
+	if name == "" || name == "." || name == ".." {
+		return "download"
+	}
+	return name
+}
+
+func readBoundedBody(body io.Reader, maxBytes int64) ([]byte, bool, error) {
+	if body == nil {
+		return nil, false, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, true, nil
+	}
+	return data, false, nil
+}
+
+// handleSaveFile prompts the native Save dialog and writes the downloaded payload to disk
+// because WKWebView does not perform browser downloads for `<a download>` links.
+func (c *controlServer) handleSaveFile(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if c.onSaveFile == nil {
+		writeControlJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "File saving unavailable"})
+		return
+	}
+	data, tooLarge, err := readBoundedBody(r.Body, maxDesktopSaveFileBytes)
+	if err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Unable to read file body"})
+		return
+	}
+	if tooLarge {
+		writeControlJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large", "message": "File exceeds maximum desktop download size"})
+		return
+	}
+	filename := sanitizeDownloadFilename(r.URL.Query().Get("filename"))
+	saved, err := c.onSaveFile(r.Context(), filename, data)
+	if err != nil {
+		c.logger.Warn("Cannot save downloaded file", "filename", filename, "error", err.Error())
+		writeControlJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed", "message": "Unable to save file"})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, map[string]any{"ok": true, "saved": saved})
+}
+
+// handleCopyImage writes an image directly to the OS clipboard so pasting into another
+// conversation works reliably inside WKWebView regardless of origin or image format.
+func (c *controlServer) handleCopyImage(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if c.onCopyImage == nil {
+		writeControlJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Image clipboard unavailable"})
+		return
+	}
+	data, tooLarge, err := readBoundedBody(r.Body, maxDesktopCopyImageBytes)
+	if err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Unable to read image body"})
+		return
+	}
+	if tooLarge {
+		writeControlJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large", "message": "Image exceeds maximum clipboard size"})
+		return
+	}
+	if len(data) == 0 {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Image payload is empty"})
+		return
+	}
+	if err := c.onCopyImage(data); err != nil {
+		c.logger.Warn("Cannot copy image to clipboard", "error", err.Error())
+		writeControlJSON(w, http.StatusInternalServerError, map[string]string{"error": "copy_failed", "message": "Unable to copy image"})
 		return
 	}
 	writeControlJSON(w, http.StatusOK, map[string]bool{"ok": true})

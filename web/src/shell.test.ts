@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  copyImageURL,
   installContextMenuGuard,
   installDesktopBrowserGuards,
   installExternalLinkHandler,
   installWindowCloseHandler,
   isEditableTextTarget,
   requestWindowClose,
+  resolveDownloadAnchor,
   resolveExternalHref,
   signalDesktopWindowReady,
 } from "./shell";
@@ -167,6 +169,78 @@ describe("installExternalLinkHandler", () => {
       cleanup();
       link.remove();
     }
+  });
+
+  it("intercepts download anchors in the desktop shell and routes them through /desktop/save-file", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/spaces/s/attachments/1")) {
+        return new Response(new Blob(["img-data"], { type: "image/png" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true, saved: true }), { status: 200 });
+    });
+
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:54321");
+    sessionStorage.setItem("sumi.desktop.token", "tok-123");
+
+    const cleanup = installExternalLinkHandler(window);
+    const link = document.createElement("a");
+    link.href = "/api/v1/spaces/s/attachments/1";
+    link.setAttribute("download", "diagram.png");
+    document.body.appendChild(link);
+
+    try {
+      expect(resolveDownloadAnchor(link, "http://127.0.0.1:8087/")).toEqual({
+        url: "http://127.0.0.1:8087/api/v1/spaces/s/attachments/1",
+        filename: "diagram.png",
+      });
+
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+      link.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          "http://127.0.0.1:54321/desktop/save-file?filename=diagram.png",
+          expect.objectContaining({
+            method: "POST",
+            headers: expect.objectContaining({
+              Authorization: "Bearer tok-123",
+              "Content-Type": "application/octet-stream",
+            }),
+          }),
+        );
+      });
+    } finally {
+      cleanup();
+      link.remove();
+    }
+  });
+
+  it("copies images via /desktop/copy-image in the desktop shell", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/spaces/s/attachments/9")) {
+        return new Response(new Blob(["png-bytes"], { type: "image/png" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:54321");
+    sessionStorage.setItem("sumi.desktop.token", "tok-123");
+
+    await copyImageURL("/api/v1/spaces/s/attachments/9");
+
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/spaces/s/attachments/9", { credentials: "include" });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://127.0.0.1:54321/desktop/copy-image",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: "Bearer tok-123",
+        }),
+      }),
+    );
   });
 
   it("respects already prevented clicks such as workspace file links", () => {

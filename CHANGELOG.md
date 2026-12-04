@@ -2,6 +2,17 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.7.0] - 2026-12-04
+
+This release fixes attachment downloads inside the macOS desktop app via native Save dialogs, adds one-click image copy (`Copy` button and `Cmd+C`) for fast cross-channel pasting, and improves agent task state visibility and `sumi send` stdin heredoc ergonomics.
+
+### Added
+- **Copy image for quick pasting**: Added a **Copy** button to inline image hover toolbars and the image lightbox (plus `Cmd+C` / `Ctrl+C` in the lightbox) backed by native macOS `NSPasteboard` in `Sumi.app` and Async Clipboard API in browsers, with improved paste fallback for `clipboardData.items`.
+- **Agent task state & CLI ergonomics**: Surfaced task status and assignee context on agent wake/read/send, added latest-tail `sumi read` behavior, and accepted stdin heredoc input in `sumi send`.
+
+### Fixed
+- **Desktop attachment downloads**: Intercepted `<a download>` links in the desktop shell and routed them through a native macOS Save File dialog (`/desktop/save-file`) so downloading images, documents, and files works reliably inside WKWebView.
+
 ## [6.6.2] - 2026-12-04
 
 This release fixes agent restart to properly respawn the computer sidecar process and updates `ryn` to `v0.1.1` so stuck Pi RPC subprocesses are automatically recycled after failed aborts or prompt errors.
