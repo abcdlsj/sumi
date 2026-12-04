@@ -108,3 +108,61 @@ func TestUpdateChannelRenameVisibilityAndGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestSetConversationPinned(t *testing.T) {
+	svc, _, _, owner, _ := setupTestService(t)
+	ctx := context.Background()
+
+	chZ, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "zebra", Kind: domain.ConversationPublic})
+	if err != nil {
+		t.Fatalf("create #zebra: %v", err)
+	}
+	chPriv, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "secret", Kind: domain.ConversationPrivate})
+	if err != nil {
+		t.Fatalf("create #secret: %v", err)
+	}
+
+	// Pin #secret (private) and verify it sorts first ahead of #general and #zebra.
+	if err := svc.SetConversationPinned(ctx, owner, chPriv.ID, true); err != nil {
+		t.Fatalf("pin #secret: %v", err)
+	}
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil {
+		t.Fatalf("list conversations: %v", err)
+	}
+	if len(convs) < 3 || convs[0].ID != chPriv.ID || !convs[0].Pinned {
+		t.Fatalf("expected pinned #secret first, got %+v", convs)
+	}
+
+	// Pin #zebra as well; both should be pinned, #secret before #zebra by pinned_at.
+	if err := svc.SetConversationPinned(ctx, owner, chZ.ID, true); err != nil {
+		t.Fatalf("pin #zebra: %v", err)
+	}
+	convs, err = svc.ListConversations(ctx, owner)
+	if err != nil {
+		t.Fatalf("list conversations: %v", err)
+	}
+	if !convs[0].Pinned || !convs[1].Pinned || convs[2].Pinned {
+		t.Fatalf("expected two pinned channels followed by unpinned, got %+v", convs)
+	}
+
+	// Unpin #secret and verify #zebra is now first.
+	if err := svc.SetConversationPinned(ctx, owner, chPriv.ID, false); err != nil {
+		t.Fatalf("unpin #secret: %v", err)
+	}
+	convs, err = svc.ListConversations(ctx, owner)
+	if err != nil {
+		t.Fatalf("list conversations: %v", err)
+	}
+	if convs[0].ID != chZ.ID || !convs[0].Pinned {
+		t.Fatalf("expected #zebra first after unpinning #secret, got %+v", convs)
+	}
+
+	// Archived channel cannot be pinned.
+	if _, err := svc.ArchiveChannel(ctx, owner, chPriv.ID); err != nil {
+		t.Fatalf("archive #secret: %v", err)
+	}
+	if err := svc.SetConversationPinned(ctx, owner, chPriv.ID, true); err == nil {
+		t.Fatalf("expected error pinning archived channel")
+	}
+}

@@ -336,7 +336,7 @@ func (s *Service) GetOrCreateDM(ctx context.Context, actor domain.Member, peerMe
 func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) ([]domain.Conversation, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), c.topic, c.next_seq, c.created_at,
-		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
+		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0), COALESCE(cs.pinned, 0),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0),
 		        COALESCE(peer.id, ''), COALESCE(peer.display_name, ''), COALESCE(peer.kind, ''), COALESCE(pa.runtime_state, '')
@@ -352,7 +352,11 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		       (c.kind = 'public' AND ? = 'human')
 		       OR (c.kind IN ('public', 'private', 'dm') AND cm.member_id IS NOT NULL)
 		   )
-		 ORDER BY CASE c.kind WHEN 'public' THEN 0 WHEN 'private' THEN 1 ELSE 2 END, lower(COALESCE(c.slug, peer.display_name, '')) ASC`,
+		 ORDER BY CASE WHEN c.kind IN ('public', 'private') THEN 0 ELSE 1 END,
+		          CASE WHEN c.kind IN ('public', 'private') THEN COALESCE(cs.pinned, 0) ELSE 0 END DESC,
+		          COALESCE(cs.pinned_at, '') ASC,
+		          CASE c.kind WHEN 'public' THEN 0 WHEN 'private' THEN 1 ELSE 2 END,
+		          lower(COALESCE(c.slug, peer.display_name, '')) ASC`,
 		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
@@ -364,10 +368,10 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 	for rows.Next() {
 		var c domain.Conversation
 		var kind, createdAt, notify, peerKind, peerRT string
-		var following int
+		var following, pinned int
 		if err := rows.Scan(
 			&c.ID, &c.SpaceID, &kind, &c.Slug, &c.Topic, &c.NextSeq, &createdAt,
-			&c.ReadSeq, &notify, &following, &c.UnreadCount, &c.MentionCount,
+			&c.ReadSeq, &notify, &following, &pinned, &c.UnreadCount, &c.MentionCount,
 			&c.PeerMemberID, &c.PeerDisplayName, &peerKind, &peerRT,
 		); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan conversation", err)
@@ -376,6 +380,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		c.CreatedAt = store.ParseTime(createdAt)
 		c.NotifyLevel = domain.NotifyLevel(notify)
 		c.Following = following == 1
+		c.Pinned = pinned == 1
 		c.PeerKind = domain.MemberKind(peerKind)
 		c.PeerRuntime = domain.RuntimeState(peerRT)
 		out = append(out, c)

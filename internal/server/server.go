@@ -177,6 +177,7 @@ func (s *Server) registerRoutes() {
 		r.Post("/conversations/{convID}/done", s.asHuman(s.handleMarkDone))
 		r.Put("/conversations/{convID}/notify", s.asHuman(s.handleSetNotifyLevel))
 		r.Put("/conversations/{convID}/follow", s.asHuman(s.handleSetFollowing))
+		r.Put("/conversations/{convID}/pin", s.asHuman(s.handleSetConversationPinned))
 		r.Get("/conversations/{convID}/members", s.asHuman(s.handleListConversationMembers))
 		r.Post("/conversations/{convID}/members", s.asHuman(s.handleInviteToChannel))
 		r.Delete("/conversations/{convID}/members/{memberID}", s.asHuman(s.handleRemoveFromChannel))

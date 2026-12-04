@@ -149,6 +149,38 @@ func (s *Service) SetFollowing(ctx context.Context, actor domain.Member, convID 
 	})
 }
 
+func (s *Service) SetConversationPinned(ctx context.Context, actor domain.Member, convID string, pinned bool) error {
+	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		c, err := canAccessConversation(ctx, tx, actor, convID)
+		if err != nil {
+			return err
+		}
+		if c.Kind != domain.ConversationPublic && c.Kind != domain.ConversationPrivate {
+			return domain.NewError(domain.CodeInvalidArgument, "only public or private channels can be pinned")
+		}
+		if c.ArchivedAt != nil {
+			return domain.NewError(domain.CodeConflict, "archived channel cannot be pinned")
+		}
+		now := store.FormatTime(time.Now().UTC())
+		pinInt := 0
+		var pinnedAt any
+		if pinned {
+			pinInt = 1
+			pinnedAt = now
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, pinned, pinned_at, updated_at)
+			 VALUES (?, ?, 0, ?, 0, 0, ?, ?, ?)
+			 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
+			   pinned = excluded.pinned,
+			   pinned_at = excluded.pinned_at,
+			   updated_at = excluded.updated_at`,
+			c.ID, actor.ID, string(defaultNotifyLevel(actor.Kind)), pinInt, pinnedAt, now,
+		)
+		return err
+	})
+}
+
 // ListInbox computes the unified attention view for both Humans and Agents from conversation_states.
 // filter: "needs_me" (default) | "unread" | "all".
 // inboxTarget renders the CLI target an Agent can pass straight to `sumi read` / `sumi send`.

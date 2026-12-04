@@ -332,6 +332,21 @@ func (s *Server) handleSetFollowing(w http.ResponseWriter, r *http.Request, acto
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleSetConversationPinned(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.svc.SetConversationPinned(r.Context(), actor, chi.URLParam(r, "convID"), body.Pinned); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pinned": body.Pinned})
+}
+
 func (s *Server) handleSearchMessages(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	hits, err := s.svc.SearchMessages(r.Context(), actor, app.SearchMessagesInput{

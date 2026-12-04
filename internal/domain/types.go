@@ -268,6 +268,7 @@ type Conversation struct {
 	MentionCount    int64        `json:"mention_count"`
 	NotifyLevel     NotifyLevel  `json:"notify_level,omitempty"`
 	Following       bool         `json:"following"`
+	Pinned          bool         `json:"pinned,omitempty"`
 	PeerMemberID    string       `json:"peer_member_id,omitempty"`
 	PeerDisplayName string       `json:"peer_display_name,omitempty"`
 	PeerKind        MemberKind   `json:"peer_kind,omitempty"`

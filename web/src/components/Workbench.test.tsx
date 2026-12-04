@@ -601,4 +601,57 @@ describe("Workbench", () => {
     expect(within(rail).getByLabelText("Ops has unread notifications")).toBeTruthy();
     expect(within(rail).queryByLabelText("Sumi Studio has unread notifications")).toBeNull();
   });
+
+  it("pins a channel to the top of the sidebar via context menu", async () => {
+    const bootWithTwo: BootstrapData = {
+      ...sampleBoot,
+      conversations: [
+        sampleBoot.conversations[0],
+        {
+          id: "conv-ops",
+          space_id: "sp-1",
+          kind: "public",
+          slug: "ops",
+          topic: "Operations",
+          next_seq: 1,
+          read_seq: 1,
+          unread_count: 0,
+          mention_count: 0,
+          notify_level: "mentions",
+          following: false,
+          created_at: "2026-11-19T10:00:00Z",
+        },
+      ],
+    };
+    const bootAfterPin: BootstrapData = {
+      ...bootWithTwo,
+      conversations: bootWithTwo.conversations.map((c) => (c.id === "conv-ops" ? { ...c, pinned: true } : c)),
+    };
+    vi.spyOn(api, "bootstrap").mockResolvedValueOnce(bootWithTwo).mockResolvedValue(bootAfterPin);
+    const pinSpy = vi.spyOn(api, "setConversationPinned").mockResolvedValue({ ok: true, pinned: true });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" spaces={[sampleBoot.space]} onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    const opsBtn = within(sidebar).getByRole("button", { name: "ops" });
+    fireEvent.contextMenu(opsBtn);
+
+    const menu = await screen.findByRole("menu", { name: "#ops menu" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin channel" }));
+
+    await waitFor(() => {
+      expect(pinSpy).toHaveBeenCalledWith("studio", "conv-ops", true);
+    });
+    expect(await within(sidebar).findByLabelText("Pinned")).toBeTruthy();
+    const channelBtns = within(sidebar)
+      .getAllByRole("button")
+      .map((b) => b.textContent?.trim())
+      .filter((t) => t === "ops" || t === "engineering");
+    expect(channelBtns).toEqual(["ops", "engineering"]);
+  });
 });

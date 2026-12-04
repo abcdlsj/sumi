@@ -20,6 +20,7 @@ import {
   MoreHorizontal,
   PanelRight,
   Pencil,
+  Pin,
   RefreshCw,
   Search,
   SendHorizontal,
@@ -1430,6 +1431,34 @@ export function ConversationView({
           >
             <Search />
           </IconButton>
+          {isChannel && !isArchived && (
+            <IconButton
+              label={conv.pinned ? "Unpin channel" : "Pin channel"}
+              active={Boolean(conv.pinned)}
+              aria-pressed={Boolean(conv.pinned)}
+              onClick={() => {
+                const nextPinned = !conv.pinned;
+                const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
+                if (prev) {
+                  qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
+                    ...prev,
+                    conversations: prev.conversations.map((c) => (c.id === conv.id ? { ...c, pinned: nextPinned } : c)),
+                  });
+                }
+                void notify.run(async () => {
+                  try {
+                    await api.setConversationPinned(spaceSlug, conv.id, nextPinned);
+                  } catch (err) {
+                    if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
+                    throw err;
+                  }
+                  void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                });
+              }}
+            >
+              <Pin />
+            </IconButton>
+          )}
           {conv.kind !== "dm" && !isArchived && (
             <Menu
               trigger={(open, toggle) => {

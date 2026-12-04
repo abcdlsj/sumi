@@ -30,6 +30,8 @@ import {
   PanelLeftOpen,
   PanelRight,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -96,12 +98,15 @@ function recordRecentConv(spaceSlug: string, convID: string): string[] {
 }
 
 function sortChannelsList(list: Conversation[], mode: ChannelSortPref): Conversation[] {
-  if (mode === "default") return list;
   const copy = list.slice();
+  const pinDiff = (a: Conversation, b: Conversation) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+  if (mode === "default") return copy.sort(pinDiff);
   if (mode === "name") {
-    return copy.sort((a, b) => (a.slug ?? "").localeCompare(b.slug ?? ""));
+    return copy.sort((a, b) => pinDiff(a, b) || (a.slug ?? "").localeCompare(b.slug ?? ""));
   }
   return copy.sort((a, b) => {
+    const pd = pinDiff(a, b);
+    if (pd !== 0) return pd;
     const score = (c: Conversation) => {
       if (c.mention_count > 0) return 3;
       if (c.unread_count > 0 && c.notify_level !== "mute") return 2;
@@ -942,11 +947,31 @@ export function Workbench({
     });
   }
 
+  function setChannelPinned(c: Conversation, pinned: boolean) {
+    const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
+    if (prev) {
+      qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
+        ...prev,
+        conversations: prev.conversations.map((item) => (item.id === c.id ? { ...item, pinned } : item)),
+      });
+    }
+    void groupAct.run(async () => {
+      try {
+        await api.setConversationPinned(spaceSlug, c.id, pinned);
+      } catch (err) {
+        if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
+        throw err;
+      }
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    });
+  }
+
   const renderChannelRow = (c: Conversation) => {
     const muted = c.notify_level === "mute";
     const active = activeConvID === c.id;
     const hasUnread = c.unread_count > 0 && !muted && !active;
     const hasDraft = draftConvIDs.has(c.id) && !active;
+    const isPinned = Boolean(c.pinned);
     return (
       <div
         key={c.id}
@@ -965,8 +990,13 @@ export function Workbench({
           dim={muted}
           bold={hasUnread}
           trailing={
-            hasDraft || c.mention_count > 0 || hasUnread ? (
+            isPinned || hasDraft || c.mention_count > 0 || hasUnread ? (
               <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                {isPinned && (
+                  <span title="Pinned" className="inline-flex">
+                    <Pin className="size-3 text-nav-fg-3" aria-label="Pinned" />
+                  </span>
+                )}
                 {hasDraft && (
                   <span title="Unsent draft" className="inline-flex">
                     <Pencil className="size-3 text-nav-fg-3" aria-label="Has draft" />
@@ -2263,6 +2293,16 @@ export function Workbench({
                 Mark as read
               </MenuItem>
             )}
+            <MenuItem
+              icon={ctxMenu.conv.pinned ? <PinOff /> : <Pin />}
+              onSelect={() => {
+                const target = ctxMenu.conv;
+                setCtxMenu(null);
+                setChannelPinned(target, !target.pinned);
+              }}
+            >
+              {ctxMenu.conv.pinned ? "Unpin channel" : "Pin channel"}
+            </MenuItem>
             <div className="px-2.5 pt-1.5 pb-0.5 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
             {(
               [

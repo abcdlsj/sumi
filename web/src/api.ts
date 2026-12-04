@@ -155,6 +155,7 @@ export interface Conversation {
   mention_count: number;
   notify_level?: NotifyLevel;
   following: boolean;
+  pinned?: boolean;
   peer_member_id?: string;
   peer_display_name?: string;
   peer_kind?: MemberKind;
@@ -556,6 +557,11 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/follow`, {
       method: "PUT",
       body: JSON.stringify({ following }),
+    }),
+  setConversationPinned: (spaceSlug: string, convID: string, pinned: boolean) =>
+    request<{ ok: boolean; pinned: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/pin`, {
+      method: "PUT",
+      body: JSON.stringify({ pinned }),
     }),
   listInbox: (spaceSlug: string, filter: "needs_me" | "unread" | "all") =>
     request<{ items: InboxItem[] }>(`/api/v1/spaces/${spaceSlug}/inbox?filter=${filter}`),
