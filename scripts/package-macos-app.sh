@@ -29,20 +29,27 @@ if [ -z "$version" ]; then
   exit 2
 fi
 
-# Go 1.27 dropped support for macOS below 13.0: its linker stamps pure-Go objects with
-# minos 13.0 (cmd/link/internal/ld/macho.go), and the Go runtime requires Ventura+.
-# The Wails cgo files we link, however, carry `-mmacosx-version-min=10.13` in their own
-# cgo directives, so a plain cgo link emits an LC_BUILD_VERSION *downgraded* to whatever
-# the external linker defaults to (11.0 arm64 / legacy LC_VERSION_MIN_MACOSX 10.13 amd64).
-# That lies about the real requirement. Pass the target explicitly so the load command,
-# Info.plist's LSMinimumSystemVersion and the update manifest's min_os all agree.
-minimum_macos="13.0"
-
+# The macOS deployment target belongs to Go, not to us: the linker stamps pure-Go
+# objects with macOS = macVersionFlag{13, 0, 0} (cmd/link/internal/ld/macho.go), and
+# the Go runtime requires that version or newer. Ask the toolchain instead of
+# hardcoding it -- see scripts/macos-deployment-target.sh for why that matters.
+#
+# The Wails cgo files we link carry `-mmacosx-version-min=10.13` in their own cgo
+# directives, so a plain cgo link emits an LC_BUILD_VERSION *downgraded* to whatever
+# the external linker defaults to (11.0 arm64 / legacy LC_VERSION_MIN_MACOSX 10.13
+# amd64). That lies about the real requirement. Pass the target explicitly so the
+# load command, Info.plist's LSMinimumSystemVersion and the manifest's min_os agree.
 case "$goarch" in
   arm64) cc=""; arch_flags="" ;;
   # Go cross-compiles darwin/amd64 from an arm64 runner by targeting the host SDK with -arch.
   amd64) cc="clang -arch x86_64"; arch_flags=" -arch x86_64" ;;
   *) echo "unsupported goarch: $goarch" >&2; exit 2 ;;
+esac
+
+minimum_macos="$("$root/scripts/macos-deployment-target.sh" --goarch "$goarch")"
+case "$minimum_macos" in
+  [0-9]*.[0-9]*) ;;
+  *) echo "derived an unusable macOS deployment target: '$minimum_macos'" >&2; exit 1 ;;
 esac
 
 binary="$root/bin/sumi-desktop-$goarch"
@@ -65,6 +72,15 @@ cp "$binary" "$staging/Contents/MacOS/Sumi"
 cp "$root/desktop/Info.plist" "$staging/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$staging/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$staging/Contents/Info.plist"
+# Same treatment for the deployment target: the template in desktop/Info.plist keeps
+# a fallback value (LaunchServices reads a *missing* LSMinimumSystemVersion as "no
+# restriction", so it must never be absent), but every bundle we ship gets the value
+# the toolchain actually stamped into the binary.
+plist_minos="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$staging/Contents/Info.plist" 2>/dev/null || true)"
+if [ "$plist_minos" != "$minimum_macos" ]; then
+  echo "desktop/Info.plist says LSMinimumSystemVersion='${plist_minos:-<absent>}', Go stamps '$minimum_macos'; using the toolchain value" >&2
+  plutil -replace LSMinimumSystemVersion -string "$minimum_macos" "$staging/Contents/Info.plist"
+fi
 cp "$root/desktop/AppIcon.icns" "$staging/Contents/Resources/AppIcon.icns"
 # Signing identity precedence:
 #   1. Explicit APPLE_SIGNING_IDENTITY ("-" forces ad-hoc signing).
@@ -101,6 +117,11 @@ if [ -n "$zip" ]; then
   # ditto preserves resources and the signature; zip(1) would drop both.
   ditto -c -k --sequesterRsrc --keepParent "$out" "$zip"
   echo "packaged: $zip" >&2
+fi
+
+# Let CI carry the value into the update manifest instead of hardcoding it there.
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "min_macos=$minimum_macos" >> "$GITHUB_OUTPUT"
 fi
 
 echo "desktop app: $out" >&2

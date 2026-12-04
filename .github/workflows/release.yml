@@ -146,6 +146,11 @@ jobs:
     needs: verify
     runs-on: macos-15
     timeout-minutes: 45
+    outputs:
+      # The macOS deployment target actually stamped into the shipped bundles, derived
+      # from the Go toolchain by scripts/macos-deployment-target.sh. publish consumes
+      # this instead of hardcoding --min-os, so the manifest cannot drift from the app.
+      min_macos: ${{ steps.package.outputs.min_macos }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,6 +176,7 @@ jobs:
       - name: Test desktop module
         run: cd desktop && go vet ./... && go test ./...
       - name: Package Sumi.app
+        id: package
         run: |
           mkdir -p dist
           # One runner produces both slices; an arm64 host cross-builds darwin/amd64
@@ -182,12 +188,25 @@ jobs:
           rm -rf dist/Sumi.app
       - name: Assert macOS deployment target
         run: |
-          # Guard against the cgo link silently downgrading the load command: Go 1.27
-          # stamps 13.0 but the Wails cgo directives say 10.13, so a missing
+          # Guard against the cgo link silently downgrading the load command: Go stamps a
+          # minos on pure-Go objects, but the Wails cgo directives say 10.13, so a missing
           # -mmacosx-version-min yields a bundle that advertises a minos it cannot run on.
-          expected=13.0
+          #
+          # The expected value is NOT hardcoded here. It comes from the same probe the
+          # packaging script uses, so this assertion keeps working when a future Go raises
+          # its floor. Hardcoding it would make the guard blind to exactly that drift: a
+          # newer Go would warn-but-succeed at linking our older -mmacosx-version-min, the
+          # bundle would claim the old version, and an equally hardcoded expectation would
+          # still match.
           fail=0
-          for slice in aarch64 x86_64; do
+          for slice_goarch in aarch64:arm64 x86_64:amd64; do
+            slice=${slice_goarch%%:*}
+            goarch=${slice_goarch##*:}
+            expected=$(scripts/macos-deployment-target.sh --goarch "$goarch") || {
+              echo "::error::could not derive the expected macOS deployment target for $goarch"
+              fail=1
+              continue
+            }
             unzip -q -o "dist/Sumi-$VERSION-$slice-apple-darwin.app.zip" -d "check-$slice"
             app="check-$slice/Sumi.app"
             build=$(xcrun vtool -show-build "$app/Contents/MacOS/Sumi")
@@ -199,9 +218,9 @@ jobs:
               got="legacy LC_VERSION_MIN_MACOSX ${legacy:-unknown}"
             fi
             plist=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
-            echo "$slice: minos=$got LSMinimumSystemVersion=$plist"
-            [ "$got" = "$expected" ] || { echo "::error::$slice minos $got != $expected"; fail=1; }
-            [ "$plist" = "$expected" ] || { echo "::error::$slice LSMinimumSystemVersion $plist != $expected"; fail=1; }
+            echo "$slice: minos=$got LSMinimumSystemVersion=$plist expected=$expected"
+            [ "$got" = "$expected" ] || { echo "::error::$slice minos $got != Go's $expected"; fail=1; }
+            [ "$plist" = "$expected" ] || { echo "::error::$slice LSMinimumSystemVersion $plist != Go's $expected"; fail=1; }
           done
           exit $fail
       - uses: actions/upload-artifact@v4
@@ -294,9 +313,25 @@ jobs:
           echo "--- release notes ---"
           cat release-notes.md
 
+      - name: Check the macOS deployment target came through
+        env:
+          MIN_MACOS: ${{ needs.desktop.outputs.min_macos }}
+        run: |
+          # The manifest's min_os and the bundle's Mach-O minos must be the same number;
+          # they share one source (the Go toolchain) via the desktop job output. If that
+          # output is missing we would otherwise publish a manifest with an empty or
+          # guessed min_os, which no client currently reads but which would still be wrong.
+          case "$MIN_MACOS" in
+            [0-9]*.[0-9]*) echo "macOS deployment target from the desktop job: $MIN_MACOS" ;;
+            *)
+              echo "::error::desktop job reported no usable macOS deployment target (got '${MIN_MACOS:-<empty>}')"
+              exit 1
+              ;;
+          esac
       - name: Generate signed update manifest
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          MIN_MACOS: ${{ needs.desktop.outputs.min_macos }}
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
           version="${tag#v}"
@@ -307,7 +342,7 @@ jobs:
             --version "$version" \
             --bundle-id com.sumi.desktop \
             --bundle-name Sumi.app \
-            --min-os 13.0 \
+            --min-os "${MIN_MACOS:?desktop job did not report a macOS deployment target}" \
             --notes-file release-notes.md \
             --out-dir dist \
             --asset "darwin-aarch64=dist/Sumi-${version}-aarch64-apple-darwin.app.zip" \
