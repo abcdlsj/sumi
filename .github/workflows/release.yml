@@ -207,6 +207,7 @@ jobs:
               fail=1
               continue
             }
+            rm -rf "check-$slice"
             unzip -q -o "dist/Sumi-$VERSION-$slice-apple-darwin.app.zip" -d "check-$slice"
             app="check-$slice/Sumi.app"
             build=$(xcrun vtool -show-build "$app/Contents/MacOS/Sumi")

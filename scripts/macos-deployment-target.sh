@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Prints the macOS deployment target that this repo's Go toolchain actually stamps
-# into binaries, for one GOARCH. Single source of truth for the bundle's
-# LSMinimumSystemVersion, the Mach-O minos assertion and the update manifest min_os.
+# into binaries, for one GOARCH. On the packaging path this is the only source of the
+# number: the cgo link flags, the bundle's LSMinimumSystemVersion, the Mach-O minos
+# assertion and the update manifest's min_os all read it from here.
+#
+# (desktop/Info.plist keeps a fallback LSMinimumSystemVersion for builds that bypass
+# this path -- plain `wails build`, ad-hoc local runs. That copy is deliberate and is
+# overwritten with this value on every packaged bundle.)
 #
 # Why not just hardcode "13.0": the value belongs to Go, not to us. It is
 # `macOS = macVersionFlag{13, 0, 0}` in $(go env GOROOT)/src/cmd/link/internal/ld/macho.go,

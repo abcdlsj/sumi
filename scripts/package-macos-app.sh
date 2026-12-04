@@ -120,8 +120,19 @@ if [ -n "$zip" ]; then
 fi
 
 # Let CI carry the value into the update manifest instead of hardcoding it there.
+# The caller may package more than one architecture, so only record the value once and
+# refuse to silently overwrite it: two slices disagreeing about their deployment target
+# is a real bug, not something the last writer should paper over.
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "min_macos=$minimum_macos" >> "$GITHUB_OUTPUT"
+  # `|| true`: on a not-yet-created GITHUB_OUTPUT, sed exits 2 and `set -e` would abort
+  # *after* a successful package, turning a good build into a red job.
+  recorded="$(sed -n 's/^min_macos=//p' "$GITHUB_OUTPUT" 2>/dev/null | tail -1 || true)"
+  if [ -z "$recorded" ]; then
+    echo "min_macos=$minimum_macos" >> "$GITHUB_OUTPUT"
+  elif [ "$recorded" != "$minimum_macos" ]; then
+    echo "::error::goarch $goarch derived min_macos=$minimum_macos but $GITHUB_OUTPUT already says $recorded" >&2
+    exit 1
+  fi
 fi
 
 echo "desktop app: $out" >&2
