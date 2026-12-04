@@ -29,6 +29,15 @@ if [ -z "$version" ]; then
   exit 2
 fi
 
+# Go 1.27 dropped support for macOS below 13.0: its linker stamps pure-Go objects with
+# minos 13.0 (cmd/link/internal/ld/macho.go), and the Go runtime requires Ventura+.
+# The Wails cgo files we link, however, carry `-mmacosx-version-min=10.13` in their own
+# cgo directives, so a plain cgo link emits an LC_BUILD_VERSION *downgraded* to whatever
+# the external linker defaults to (11.0 arm64 / legacy LC_VERSION_MIN_MACOSX 10.13 amd64).
+# That lies about the real requirement. Pass the target explicitly so the load command,
+# Info.plist's LSMinimumSystemVersion and the update manifest's min_os all agree.
+minimum_macos="13.0"
+
 case "$goarch" in
   arm64) cc=""; arch_flags="" ;;
   # Go cross-compiles darwin/amd64 from an arm64 runner by targeting the host SDK with -arch.
@@ -43,8 +52,9 @@ echo "building desktop shell (goarch=$goarch version=$version)" >&2
 (
   cd "$root/desktop"
   # shellcheck disable=SC2086
-  env GOARCH="$goarch" CGO_ENABLED=1 ${cc:+CC="$cc"} CGO_CFLAGS="${arch_flags# }" \
-    CGO_LDFLAGS="${arch_flags# } -framework UniformTypeIdentifiers" \
+  env GOARCH="$goarch" CGO_ENABLED=1 ${cc:+CC="$cc"} \
+    CGO_CFLAGS="${arch_flags# } -mmacosx-version-min=$minimum_macos" \
+    CGO_LDFLAGS="${arch_flags# } -mmacosx-version-min=$minimum_macos -framework UniformTypeIdentifiers" \
     go build -tags production -trimpath -ldflags "$ldflags" -o "$binary" .
 )
 

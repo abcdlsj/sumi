@@ -180,6 +180,30 @@ jobs:
           scripts/package-macos-app.sh --version "$VERSION" --goarch amd64 \
             --out dist/Sumi.app --zip "dist/Sumi-$VERSION-x86_64-apple-darwin.app.zip"
           rm -rf dist/Sumi.app
+      - name: Assert macOS deployment target
+        run: |
+          # Guard against the cgo link silently downgrading the load command: Go 1.27
+          # stamps 13.0 but the Wails cgo directives say 10.13, so a missing
+          # -mmacosx-version-min yields a bundle that advertises a minos it cannot run on.
+          expected=13.0
+          fail=0
+          for slice in aarch64 x86_64; do
+            unzip -q -o "dist/Sumi-$VERSION-$slice-apple-darwin.app.zip" -d "check-$slice"
+            app="check-$slice/Sumi.app"
+            build=$(xcrun vtool -show-build "$app/Contents/MacOS/Sumi")
+            got=$(printf '%s\n' "$build" | awk '/^ *minos /{print $2; exit}')
+            if [ -z "$got" ]; then
+              # Pre-macOS-11 SDKs emit the legacy command instead; report it verbatim so a
+              # regression reads "legacy 10.13" rather than an empty value.
+              legacy=$(printf '%s\n' "$build" | awk '/LC_VERSION_MIN_MACOSX/{f=1; next} f && /^ *version /{print $2; exit}')
+              got="legacy LC_VERSION_MIN_MACOSX ${legacy:-unknown}"
+            fi
+            plist=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
+            echo "$slice: minos=$got LSMinimumSystemVersion=$plist"
+            [ "$got" = "$expected" ] || { echo "::error::$slice minos $got != $expected"; fail=1; }
+            [ "$plist" = "$expected" ] || { echo "::error::$slice LSMinimumSystemVersion $plist != $expected"; fail=1; }
+          done
+          exit $fail
       - uses: actions/upload-artifact@v4
         with:
           name: sumi-desktop
@@ -283,7 +307,7 @@ jobs:
             --version "$version" \
             --bundle-id com.sumi.desktop \
             --bundle-name Sumi.app \
-            --min-os 11.0 \
+            --min-os 13.0 \
             --notes-file release-notes.md \
             --out-dir dist \
             --asset "darwin-aarch64=dist/Sumi-${version}-aarch64-apple-darwin.app.zip" \
