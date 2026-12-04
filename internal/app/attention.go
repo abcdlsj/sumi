@@ -152,7 +152,7 @@ func (s *Service) SetFollowing(ctx context.Context, actor domain.Member, convID 
 // ListInbox computes the unified attention view for both Humans and Agents from conversation_states.
 // filter: "needs_me" (default) | "unread" | "all".
 // inboxTarget renders the CLI target an Agent can pass straight to `sumi read` / `sumi send`.
-func inboxTarget(kind domain.ConversationKind, convID, slug, peerName string, taskNumber int64) string {
+func inboxTarget(kind domain.ConversationKind, convID, slug, peerName string, taskNumber int64, artifactSlug string) string {
 	switch kind {
 	case domain.ConversationPublic, domain.ConversationPrivate:
 		return "#" + slug
@@ -160,6 +160,8 @@ func inboxTarget(kind domain.ConversationKind, convID, slug, peerName string, ta
 		return "dm:@" + peerName
 	case domain.ConversationTask:
 		return "task:#" + strconv.FormatInt(taskNumber, 10)
+	case domain.ConversationArtifact:
+		return "artifact:" + artifactSlug
 	}
 	return "thread:" + convID
 }
@@ -171,6 +173,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.kind, COALESCE(c.slug, ''), COALESCE(pc.slug, ''), COALESCE(t.number, 0), COALESCE(t.id, ''), COALESCE(t.title, ''), COALESCE(t.status, ''),
 		        COALESCE(t.assignee_member_id, ''), COALESCE(tam.display_name, ''),
+		        COALESCE(art.id, ''), COALESCE(art.slug, ''), COALESCE(art.title, ''),
 		        c.next_seq - 1 AS latest_seq,
 		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
 		        COALESCE(peer.display_name, ''),
@@ -184,6 +187,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		 LEFT JOIN conversation_states cs ON cs.conversation_id = c.id AND cs.member_id = ?
 		 LEFT JOIN tasks t ON t.id = c.task_id
 		 LEFT JOIN members tam ON tam.id = t.assignee_member_id
+		 LEFT JOIN artifacts art ON art.id = c.artifact_id
 		 LEFT JOIN conversation_members pcm ON c.kind = 'dm' AND pcm.conversation_id = c.id AND pcm.member_id <> ?
 		 LEFT JOIN members peer ON peer.id = pcm.member_id
 		 LEFT JOIN messages latest ON latest.conversation_id = c.id
@@ -194,7 +198,8 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		   AND pc.archived_at IS NULL
 		   AND c.next_seq > 1
 		   AND (
-		       (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
+		       (c.kind = 'artifact' AND c.parent_conversation_id IS NULL)
+		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
 		   )`,
 		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
@@ -210,13 +215,14 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	}
 	candidates := make([]inboxCandidate, 0)
 	for rows.Next() {
-		var convID, kindStr, slug, parentSlug, taskID, taskTitle, taskStatusStr, taskAssigneeID, taskAssigneeName, notifyStr, peerName string
+		var convID, kindStr, slug, parentSlug, taskID, taskTitle, taskStatusStr, taskAssigneeID, taskAssigneeName, artID, artSlug, artTitle, notifyStr, peerName string
 		var latestAuthor, latestBody, latestAction, latestAtStr string
 		var taskNumber, latestSeq, readSeq, doneSeq, unreadCnt, mentionCnt, mentionAllCnt int64
 		var followingInt int
 		if err := rows.Scan(
 			&convID, &kindStr, &slug, &parentSlug, &taskNumber, &taskID, &taskTitle, &taskStatusStr,
 			&taskAssigneeID, &taskAssigneeName,
+			&artID, &artSlug, &artTitle,
 			&latestSeq, &readSeq, &doneSeq, &notifyStr, &followingInt, &peerName,
 			&unreadCnt, &mentionCnt, &mentionAllCnt,
 			&latestAuthor, &latestBody, &latestAction, &latestAtStr,
@@ -245,11 +251,14 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		case totalMentions > 0 && notify != domain.NotifyMute:
 			needsAttention = true
 			reason = "mention"
-		case (kind == domain.ConversationThread || (kind == domain.ConversationTask && !taskTerminal)) && following && unreadCnt > 0:
+		case (kind == domain.ConversationThread || kind == domain.ConversationArtifact || (kind == domain.ConversationTask && !taskTerminal)) && following && unreadCnt > 0:
 			needsAttention = true
-			if kind == domain.ConversationTask {
+			switch kind {
+			case domain.ConversationTask:
 				reason = "task"
-			} else {
+			case domain.ConversationArtifact:
+				reason = "artifact"
+			default:
 				reason = "thread"
 			}
 		case (kind == domain.ConversationPublic || kind == domain.ConversationPrivate) && notify == domain.NotifyAll && unreadCnt > 0:
@@ -276,13 +285,15 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 			title = "Thread in #" + parentSlug
 		case domain.ConversationTask:
 			title = fmt.Sprintf("#%d %s", taskNumber, taskTitle)
+		case domain.ConversationArtifact:
+			title = artTitle
 		}
 
 		candidates = append(candidates, inboxCandidate{
 			readSeq: readSeq,
 			item: domain.InboxItem{
 				ConversationID:   convID,
-				Target:           inboxTarget(kind, convID, slug, peerName, taskNumber),
+				Target:           inboxTarget(kind, convID, slug, peerName, taskNumber, artSlug),
 				Kind:             kind,
 				Title:            title,
 				ParentSlug:       parentSlug,
@@ -291,6 +302,8 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 				TaskStatus:       domain.TaskStatus(taskStatusStr),
 				TaskAssigneeID:   taskAssigneeID,
 				TaskAssigneeName: taskAssigneeName,
+				ArtifactID:       artID,
+				ArtifactSlug:     artSlug,
 				UnreadCount:      unreadCnt,
 				MentionCount:     totalMentions,
 				NeedsAttention:   needsAttention,

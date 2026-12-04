@@ -13,6 +13,7 @@ import {
   CircleDot,
   Copy,
   ExternalLink,
+  FileText,
   Hash,
   Inbox,
   Info,
@@ -52,6 +53,7 @@ const REASON: Record<string, { label: string; icon: ReactNode }> = {
   dm: { label: "Direct message", icon: <MessageSquare /> },
   mention: { label: "Mentioned you", icon: <AtSign /> },
   task: { label: "Task", icon: <CircleDot /> },
+  artifact: { label: "Artifact", icon: <FileText /> },
   thread: { label: "Thread reply", icon: <MessageSquare /> },
   following: { label: "Following", icon: <MessageSquare /> },
   channel: { label: "Channel", icon: <Hash /> },
@@ -130,6 +132,7 @@ export function InboxView({
 
   function open(it: InboxItem) {
     if (it.kind === "task" && it.task_id) onOpenDetail({ kind: "task", taskID: it.task_id });
+    else if (it.kind === "artifact" && it.artifact_id) onOpenDetail({ kind: "artifact", artifactID: it.artifact_id });
     else if (it.kind === "thread") onOpenDetail({ kind: "thread", threadConvID: it.conversation_id, rootMessageID: "", parentSlug: it.parent_slug ?? "" });
     else onOpenConversation(it.conversation_id);
   }

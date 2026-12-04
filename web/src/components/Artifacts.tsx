@@ -1,0 +1,1122 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Diff,
+  FileText,
+  Hash,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Pencil,
+  Pin,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+} from "lucide-react";
+import {
+  api,
+  formatClock,
+  formatShortTime,
+  formatTimestamp,
+  type AgentCreateProposal,
+  type Artifact,
+  type ArtifactRefPayload,
+  type ArtifactRevision,
+  type BootstrapData,
+  type Message,
+} from "../api";
+import { MemberAvatar } from "./Avatar";
+import { CompactMessage, PaneHeader, ReplyBox, type DetailTarget } from "./DetailPane";
+import { MessageBody } from "./MessageBody";
+import { useReactionToggle } from "./Reactions";
+import { formatQuoteMarkdown, SelectionQuotePopover } from "./SelectionQuote";
+import { DetailSkeleton, RowListSkeleton } from "./Skeletons";
+import { Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Menu, MenuItem, Modal, Select, TextArea, useAction, useToast, type SelectOption } from "./ui";
+import { ViewHeader } from "./Views";
+import { mergeMessageIntoCache } from "./scroll";
+
+export type ArtifactFilter = "all" | "pinned";
+
+export function parseArtifactRefPayload(raw?: string): ArtifactRefPayload | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<ArtifactRefPayload>;
+    if (!parsed || typeof parsed.artifact_id !== "string" || !parsed.artifact_id) return null;
+    return {
+      artifact_id: parsed.artifact_id,
+      slug: typeof parsed.slug === "string" ? parsed.slug : "",
+      title: typeof parsed.title === "string" ? parsed.title : "Artifact",
+      summary: typeof parsed.summary === "string" ? parsed.summary : "",
+      version: typeof parsed.version === "number" && parsed.version > 0 ? parsed.version : 1,
+      channel_slug: typeof parsed.channel_slug === "string" ? parsed.channel_slug : "",
+      pinned: Boolean(parsed.pinned),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isArtifactRefMessage(m: Message): boolean {
+  return m.action_kind === "artifact_ref" && parseArtifactRefPayload(m.payload_json) !== null;
+}
+
+export function ArtifactRefCard({
+  message,
+  boot,
+  onOpenArtifact,
+}: {
+  message: Message;
+  boot: BootstrapData;
+  onOpenArtifact: (artifactID: string) => void;
+}) {
+  const payload = useMemo(() => parseArtifactRefPayload(message.payload_json), [message.payload_json]);
+  if (!payload) return null;
+  const live = boot.artifacts?.find((a) => a.id === payload.artifact_id || (payload.slug && a.slug === payload.slug));
+  const title = live?.title ?? payload.title;
+  const summary = live?.summary ?? payload.summary ?? "";
+  const version = live?.current_version ?? payload.version;
+  const channelSlug = live?.channel_slug ?? payload.channel_slug;
+  const pinned = live?.pinned ?? payload.pinned;
+  const commentCount = live?.message_count ?? 0;
+
+  return (
+    <div className="mt-1.5 max-w-[440px] rounded-container border border-line-strong bg-subtle/40 overflow-hidden">
+      <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-line/70">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileText className="size-3.5 text-fg-3 shrink-0" />
+          <span className="text-callout font-semibold text-fg truncate">{title}</span>
+        </div>
+        <span className="font-mono text-caption text-fg-3 shrink-0">v{version}</span>
+      </div>
+      {summary && (
+        <div className="px-3 py-2 text-footnote text-fg-2 leading-relaxed line-clamp-2">
+          {summary}
+        </div>
+      )}
+      <div className="px-3 py-1.5 border-t border-line/70 bg-subtle/30 flex items-center justify-between gap-2 text-caption text-fg-3">
+        <span className="truncate">
+          {[
+            channelSlug ? `#${channelSlug}` : "Space",
+            pinned ? "Pinned" : null,
+            commentCount > 0 ? `${commentCount} ${commentCount === 1 ? "comment" : "comments"}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        <button
+          type="button"
+          onClick={() => onOpenArtifact(live?.id ?? payload.artifact_id)}
+          className="text-footnote font-medium text-accent hover:underline underline-offset-2 shrink-0"
+        >
+          Open
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface DiffLine {
+  kind: "same" | "add" | "del";
+  text: string;
+}
+
+function computeLineDiff(before: string, after: string): { lines: DiffLine[]; added: number; removed: number } {
+  const a = before.replace(/\r\n/g, "\n").split("\n");
+  const b = after.replace(/\r\n/g, "\n").split("\n");
+  const m = a.length;
+  const n = b.length;
+
+  // Guard LCS memory for very large documents with a simple fallback.
+  if (m * n > 250000) {
+    const lines: DiffLine[] = [
+      ...a.map((text): DiffLine => ({ kind: "del", text })),
+      ...b.map((text): DiffLine => ({ kind: "add", text })),
+    ];
+    return { lines, added: n, removed: m };
+  }
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
+      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  const lines: DiffLine[] = [];
+  let added = 0;
+  let removed = 0;
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      lines.push({ kind: "same", text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      lines.push({ kind: "del", text: a[i] });
+      removed++;
+      i++;
+    } else {
+      lines.push({ kind: "add", text: b[j] });
+      added++;
+      j++;
+    }
+  }
+  while (i < m) {
+    lines.push({ kind: "del", text: a[i++] });
+    removed++;
+  }
+  while (j < n) {
+    lines.push({ kind: "add", text: b[j++] });
+    added++;
+  }
+  return { lines, added, removed };
+}
+
+function ArtifactDiffView({ fromRev, toRev }: { fromRev: ArtifactRevision; toRev: ArtifactRevision }) {
+  const diff = useMemo(() => computeLineDiff(fromRev.body_markdown, toRev.body_markdown), [fromRev.body_markdown, toRev.body_markdown]);
+  return (
+    <div className="rounded-container border border-line overflow-hidden bg-panel">
+      <div className="px-3 py-2 border-b border-line bg-subtle/50 flex items-center justify-between gap-2 text-caption font-mono">
+        <span className="text-fg-3">
+          Comparing v{fromRev.version} → v{toRev.version}
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="text-ok">+{diff.added}</span>
+          <span className="text-danger">-{diff.removed}</span>
+        </span>
+      </div>
+      <div className="divide-y divide-line/30 font-mono text-footnote leading-relaxed overflow-x-auto">
+        {diff.lines.map((line, idx) => {
+          if (line.kind === "del") {
+            return (
+              <div key={idx} className="px-3 py-0.5 bg-danger-soft/70 text-danger flex gap-2 whitespace-pre-wrap break-words">
+                <span className="select-none shrink-0 w-3">-</span>
+                <span className="line-through opacity-85 flex-1">{line.text || " "}</span>
+              </div>
+            );
+          }
+          if (line.kind === "add") {
+            return (
+              <div key={idx} className="px-3 py-0.5 bg-ok-soft/70 text-fg flex gap-2 whitespace-pre-wrap break-words">
+                <span className="select-none shrink-0 w-3 text-ok">+</span>
+                <span className="flex-1">{line.text || " "}</span>
+              </div>
+            );
+          }
+          return (
+            <div key={idx} className="px-3 py-0.5 text-fg-2 flex gap-2 whitespace-pre-wrap break-words">
+              <span className="select-none shrink-0 w-3 text-fg-4"> </span>
+              <span className="flex-1">{line.text || " "}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function ArtifactsView({
+  spaceSlug,
+  boot,
+  filter,
+  onFilter,
+  selectedArtifactID,
+  onOpenDetail,
+}: {
+  spaceSlug: string;
+  boot: BootstrapData;
+  filter: ArtifactFilter;
+  onFilter: (f: ArtifactFilter) => void;
+  selectedArtifactID?: string;
+  onOpenDetail: (t: DetailTarget) => void;
+}) {
+  const qc = useQueryClient();
+  const [searchText, setSearchText] = useState("");
+  const [channelID, setChannelID] = useState("");
+  const [newOpen, setNewOpen] = useState(false);
+
+  const artifactsQ = useQuery({
+    queryKey: ["artifacts", spaceSlug, filter, channelID],
+    queryFn: () =>
+      api
+        .listArtifacts(spaceSlug, {
+          pinned: filter === "pinned" ? true : undefined,
+          channel_id: channelID || undefined,
+        })
+        .then((r) => r.artifacts),
+    placeholderData: keepPreviousData,
+  });
+
+  const channels = useMemo(
+    () => boot.conversations.filter((c) => c.kind === "public" || c.kind === "private"),
+    [boot.conversations],
+  );
+  const channelOptions = useMemo<SelectOption[]>(
+    () => [{ value: "", label: "All channels" }, ...channels.map((c) => ({ value: c.id, label: `#${c.slug}` }))],
+    [channels],
+  );
+
+  const filtered = useMemo(() => {
+    const list = artifactsQ.data ?? boot.artifacts ?? [];
+    const q = searchText.trim().toLowerCase();
+    return list.filter((a) => {
+      if (filter === "pinned" && !a.pinned) return false;
+      if (channelID && a.channel_id !== channelID) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.slug.toLowerCase().includes(q) ||
+        a.summary.toLowerCase().includes(q) ||
+        (a.updated_by_display_name ?? "").toLowerCase().includes(q) ||
+        (a.creator_display_name ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [artifactsQ.data, boot.artifacts, filter, channelID, searchText]);
+
+  const pinnedItems = useMemo(() => filtered.filter((a) => a.pinned), [filtered]);
+  const recentItems = useMemo(() => filtered.filter((a) => !a.pinned), [filtered]);
+
+  function renderRow(a: Artifact) {
+    const active = selectedArtifactID === a.id;
+    const editorName = a.updated_by_display_name || a.creator_display_name || "?";
+    const editorKind = a.updated_by_kind || a.creator_kind || "human";
+    const editorID = a.updated_by_member_id || a.creator_member_id;
+    const editorMember = boot.members.find((m) => m.id === editorID);
+    return (
+      <button
+        key={a.id}
+        type="button"
+        onClick={() => onOpenDetail({ kind: "artifact", artifactID: a.id })}
+        className={`w-full text-left px-4 md:px-6 h-11 flex items-center gap-3 border-b border-line/60 transition-colors ${
+          active ? "bg-subtle/90" : "hover:bg-subtle/50"
+        }`}
+      >
+        <span className="text-fg-3 shrink-0">
+          {a.pinned ? <Pin className="size-3.5" /> : <FileText className="size-3.5" />}
+        </span>
+        <span className="text-callout font-medium text-fg truncate flex-1 min-w-0">{a.title}</span>
+        <span className="font-mono text-caption text-fg-3 w-8 text-right shrink-0">v{a.current_version}</span>
+        <span className="w-10 flex items-center justify-end gap-1 text-caption text-fg-3 shrink-0 tabular">
+          {a.message_count > 0 ? (
+            <>
+              <MessageSquare className="size-3 text-fg-4" />
+              {a.message_count}
+            </>
+          ) : null}
+        </span>
+        <span className="hidden sm:inline-block w-28 text-right text-caption font-mono text-fg-3 truncate shrink-0">
+          {a.channel_slug ? `#${a.channel_slug}` : "Space"}
+        </span>
+        <span className="flex items-center gap-2 w-28 justify-end shrink-0">
+          <MemberAvatar
+            id={editorID}
+            name={editorName}
+            kind={editorKind}
+            size="xs"
+            state={editorMember?.agent?.runtime_state}
+          />
+          <span className="tabular text-caption text-fg-3 truncate" title={formatTimestamp(a.updated_at)}>
+            {formatShortTime(a.updated_at)}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <section className="flex flex-col h-full min-h-0 bg-panel">
+      <ViewHeader
+        title="Artifacts"
+        icon={<FileText />}
+        actions={
+          <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setNewOpen(true)}>
+            New artifact
+          </Button>
+        }
+      >
+        <span className="w-px h-4 bg-line shrink-0" />
+        <HeaderTabs
+          value={filter}
+          onChange={onFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "pinned", label: "Pinned" },
+          ]}
+        />
+      </ViewHeader>
+
+      <div className="px-4 md:px-6 py-2.5 border-b border-line flex items-center gap-2.5 bg-panel shrink-0">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="size-3.5 text-fg-4 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Filter by title or author..."
+            className="w-full h-8 pl-8 pr-3 rounded-control bg-panel border border-line-strong text-callout text-fg placeholder:text-fg-4 focus:outline-none focus:border-fg-3"
+          />
+        </div>
+        <div className="w-40 shrink-0">
+          <Select value={channelID} onChange={setChannelID} options={channelOptions} />
+        </div>
+      </div>
+
+      <div className="px-4 md:px-6 h-8 border-b border-line bg-subtle/40 flex items-center gap-3 text-micro uppercase tracking-wider font-medium text-fg-4 shrink-0 select-none">
+        <span className="flex-1 min-w-0 pl-6">Artifact</span>
+        <span className="w-8 text-right shrink-0">Ver</span>
+        <span className="w-10 text-right shrink-0" />
+        <span className="hidden sm:inline-block w-28 text-right shrink-0">Channel</span>
+        <span className="w-28 text-right shrink-0">Updated</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto scroll-thin">
+        {artifactsQ.isLoading && !artifactsQ.data ? (
+          <RowListSkeleton />
+        ) : artifactsQ.isError && !artifactsQ.data ? (
+          <ErrorState
+            title="Couldn't load artifacts"
+            message={artifactsQ.error instanceof Error ? artifactsQ.error.message : "Check your connection and try again."}
+            onRetry={() => void artifactsQ.refetch()}
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<FileText />}
+            title={filter === "pinned" ? "No pinned artifacts" : "No artifacts yet"}
+            body="Create a shared Markdown document for specs, design guidelines, or postmortems that Humans and Agents can evolve together."
+            action={
+              <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setNewOpen(true)}>
+                New artifact
+              </Button>
+            }
+          />
+        ) : (
+          <div>
+            {pinnedItems.length > 0 && (
+              <div>
+                <div className="px-4 md:px-6 h-8 border-b border-line/60 bg-subtle/30 flex items-center justify-between text-caption text-fg-3 font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Pin className="size-3 text-fg-4" />
+                    Pinned
+                  </span>
+                  <span className="tabular text-fg-4">{pinnedItems.length}</span>
+                </div>
+                {pinnedItems.map(renderRow)}
+              </div>
+            )}
+            {recentItems.length > 0 && (
+              <div>
+                <div className="px-4 md:px-6 h-8 border-b border-line/60 bg-subtle/30 flex items-center justify-between text-caption text-fg-3 font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <FileText className="size-3 text-fg-4" />
+                    Recent
+                  </span>
+                  <span className="tabular text-fg-4">{recentItems.length}</span>
+                </div>
+                {recentItems.map(renderRow)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <NewArtifactModal
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        spaceSlug={spaceSlug}
+        channels={channels}
+        onCreated={(art) => {
+          void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+          void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          onOpenDetail({ kind: "artifact", artifactID: art.id });
+        }}
+      />
+    </section>
+  );
+}
+
+function NewArtifactModal({
+  open,
+  onClose,
+  spaceSlug,
+  channels,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  spaceSlug: string;
+  channels: { id: string; slug?: string }[];
+  onCreated: (a: Artifact) => void;
+}) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [title, setTitle] = useState("");
+  const [channelID, setChannelID] = useState("");
+  const [summary, setSummary] = useState("");
+  const [body, setBody] = useState("");
+  const [pinned, setPinned] = useState(false);
+
+  const channelOptions = useMemo<SelectOption[]>(
+    () => [{ value: "", label: "Space-wide (all members)" }, ...channels.map((c) => ({ value: c.id, label: `#${c.slug}` }))],
+    [channels],
+  );
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+    let created: Artifact | null = null;
+    const ok = await run(async () => {
+      const res = await api.createArtifact(spaceSlug, {
+        title: title.trim(),
+        summary: summary.trim() || undefined,
+        body_markdown: body,
+        channel_id: channelID || undefined,
+        pinned,
+      });
+      created = res.artifact;
+    });
+    if (ok && created) {
+      toast("Artifact created", "success");
+      setTitle("");
+      setSummary("");
+      setBody("");
+      setChannelID("");
+      setPinned(false);
+      onClose();
+      onCreated(created);
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} label="New artifact" title="New artifact" width={560}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        <Field label="Title">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Sumi UI Guidelines"
+            autoFocus
+            required
+            className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
+          />
+        </Field>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Scope">
+            <Select value={channelID} onChange={setChannelID} options={channelOptions} />
+          </Field>
+          <Field label="Summary (optional)">
+            <input
+              type="text"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="One-line summary for cards & directory"
+              className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
+            />
+          </Field>
+        </div>
+        <Field label="Markdown">
+          <TextArea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={8}
+            placeholder="Write in Markdown..."
+            className="font-mono text-footnote"
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-callout text-fg-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={pinned}
+            onChange={(e) => setPinned(e.target.checked)}
+            className="rounded border-line-strong"
+          />
+          <span>Pin to Space directory (shown to Agents on new sessions)</span>
+        </label>
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!title.trim()}>
+            Create artifact
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function ArtifactDetail({
+  spaceSlug,
+  artifactID,
+  boot,
+  mode = "pane",
+  backLabel = "Artifacts",
+  onClose,
+  onExpand,
+  onCollapse,
+  onSelectTarget,
+  onReviewAgentProposal,
+}: {
+  spaceSlug: string;
+  artifactID: string;
+  boot: BootstrapData;
+  mode?: "pane" | "expanded";
+  backLabel?: string;
+  onClose: () => void;
+  onExpand?: (artifactID: string) => void;
+  onCollapse?: () => void;
+  onSelectTarget: (t: DetailTarget) => void;
+  onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const saveAct = useAction();
+  const pinAct = useAction();
+  const delAct = useAction();
+  const shareAct = useAction();
+
+  const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [diffMode, setDiffMode] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editSummary, setEditSummary] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareTargetID, setShareTargetID] = useState("");
+  const [shareIntro, setShareIntro] = useState("");
+  const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
+  const [quoteInsert, setQuoteInsert] = useState<{ text: string; nonce: number } | null>(null);
+  const bodyContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const artQ = useQuery({
+    queryKey: ["artifact", spaceSlug, artifactID],
+    queryFn: () => api.getArtifact(spaceSlug, artifactID).then((r) => r.artifact),
+  });
+  const revsQ = useQuery({
+    queryKey: ["artifact-revisions", spaceSlug, artifactID],
+    queryFn: () => api.listArtifactRevisions(spaceSlug, artifactID).then((r) => r.revisions),
+    enabled: Boolean(artQ.data),
+  });
+
+  const art = artQ.data;
+  const revisions = revsQ.data ?? [];
+  const activeVersion = selectedVersion ?? art?.current_version ?? 1;
+  const activeRev = useMemo(
+    () => revisions.find((r) => r.version === activeVersion) ?? null,
+    [revisions, activeVersion],
+  );
+  const prevRev = useMemo(
+    () => revisions.find((r) => r.version === activeVersion - 1) ?? null,
+    [revisions, activeVersion],
+  );
+
+  const convID = art?.conversation_id || "";
+  const msgsQ = useQuery({
+    queryKey: ["messages", spaceSlug, convID],
+    queryFn: () => api.listMessages(spaceSlug, convID, true),
+    enabled: Boolean(convID),
+  });
+
+  useEffect(() => {
+    setSelectedVersion(null);
+    setDiffMode(false);
+    setEditing(false);
+  }, [artifactID]);
+
+  useEffect(() => {
+    if (!convID || !msgsQ.data?.messages?.length) return;
+    const last = msgsQ.data.messages[msgsQ.data.messages.length - 1];
+    void api.markRead(spaceSlug, convID, last.seq).then(() => {
+      void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    });
+  }, [convID, msgsQ.data, qc, spaceSlug]);
+
+  const reaction = useReactionToggle(spaceSlug, convID || "artifact-empty");
+
+  const canDelete = Boolean(
+    art &&
+      (art.creator_member_id === boot.current_member.id ||
+        boot.current_member.access_level === "owner" ||
+        boot.current_member.access_level === "admin"),
+  );
+
+  const shareableConvs = useMemo(
+    () =>
+      boot.conversations.filter((c) => {
+        if (c.archived_at) return false;
+        if (art?.channel_id) {
+          const artCh = boot.conversations.find((x) => x.id === art.channel_id);
+          if (artCh?.kind === "private") return c.id === artCh.id;
+        }
+        return c.kind === "public" || c.kind === "private" || c.kind === "dm";
+      }),
+    [boot.conversations, art?.channel_id],
+  );
+
+  function startEdit() {
+    if (!art) return;
+    setEditTitle(art.title);
+    setEditSummary(art.summary);
+    setEditBody(art.body_markdown ?? "");
+    setEditNote("");
+    setDiffMode(false);
+    setEditing(true);
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!art || !editTitle.trim()) return;
+    const ok = await saveAct.run(async () => {
+      await api.updateArtifact(spaceSlug, art.id, {
+        title: editTitle.trim(),
+        summary: editSummary.trim(),
+        body_markdown: editBody,
+        change_note: editNote.trim(),
+        expected_version: art.current_version,
+      });
+    });
+    if (ok) {
+      toast("Artifact saved", "success");
+      setEditing(false);
+      setSelectedVersion(null);
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifact-revisions", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    }
+  }
+
+  async function togglePin() {
+    if (!art) return;
+    const next = !art.pinned;
+    const ok = await pinAct.run(() => api.updateArtifact(spaceSlug, art.id, { pinned: next }));
+    if (ok) {
+      toast(next ? "Pinned artifact" : "Unpinned artifact", "success");
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    }
+  }
+
+  async function handleDelete() {
+    if (!art) return;
+    const ok = await delAct.run(() => api.deleteArtifact(spaceSlug, art.id));
+    if (ok) {
+      toast("Artifact deleted", "success");
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      onClose();
+    }
+  }
+
+  async function handleShare(e: FormEvent) {
+    e.preventDefault();
+    if (!art || !shareTargetID) return;
+    const ok = await shareAct.run(() => api.shareArtifact(spaceSlug, art.id, shareTargetID, shareIntro.trim()));
+    if (ok) {
+      toast("Shared artifact card", "success");
+      setShareOpen(false);
+      setShareIntro("");
+      void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, shareTargetID] });
+    }
+  }
+
+  async function handleSendComment(body: string, attachmentIDs: string[]) {
+    if (!art) return;
+    let cid = art.conversation_id;
+    if (!cid) {
+      const ensured = await api.ensureArtifactConversation(spaceSlug, art.id);
+      cid = ensured.artifact.conversation_id;
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    }
+    if (!cid) return;
+    const res = await api.sendMessage(spaceSlug, cid, body, undefined, attachmentIDs);
+    if (res.message) {
+      mergeMessageIntoCache(qc, spaceSlug, cid, res.message);
+    }
+    void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+    void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+    void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+  }
+
+  const versionMenu = art && (
+    <Menu
+      trigger={(_open, toggle) => (
+        <button
+          type="button"
+          onClick={toggle}
+          className="inline-flex items-center gap-1 h-6 px-2 rounded-control border border-line-strong bg-panel hover:bg-subtle text-caption font-mono text-fg-2"
+        >
+          v{activeVersion}
+          <ChevronDown className="size-3 text-fg-4" />
+        </button>
+      )}
+      align="left"
+      width={260}
+    >
+      {(close) =>
+        (revisions.length > 0
+          ? revisions
+          : [
+              {
+                version: art.current_version,
+                created_at: art.updated_at,
+                author_display_name: art.updated_by_display_name,
+                change_note: "",
+              } as ArtifactRevision,
+            ]
+        ).map((rev) => (
+          <MenuItem
+            key={rev.version}
+            active={rev.version === activeVersion}
+            onSelect={() => {
+              setSelectedVersion(rev.version === art.current_version ? null : rev.version);
+              if (rev.version <= 1) setDiffMode(false);
+              close();
+            }}
+          >
+            <span className="font-mono text-caption text-fg-2 w-7 shrink-0">v{rev.version}</span>
+            <span className="truncate flex-1 text-left">
+              {rev.change_note || rev.author_display_name || "Revision"}
+            </span>
+            <span className="tabular text-caption text-fg-4 shrink-0">{formatShortTime(rev.created_at)}</span>
+          </MenuItem>
+        ))
+      }
+    </Menu>
+  );
+
+  const editorID = art?.updated_by_member_id || art?.creator_member_id || "";
+  const editorName = art?.updated_by_display_name || art?.creator_display_name || "?";
+  const editorKind = art?.updated_by_kind || art?.creator_kind || "human";
+  const editorMember = boot.members.find((m) => m.id === editorID);
+  const displayTitle = activeRev?.title ?? art?.title ?? "";
+  const displayBody = activeRev?.body_markdown ?? art?.body_markdown ?? "";
+  const comments = msgsQ.data?.messages ?? [];
+
+  const header =
+    mode === "expanded" ? (
+      <header className="h-[52px] px-4 md:px-6 border-b border-line flex items-center justify-between gap-3 shrink-0 bg-panel titlebar-drag">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onCollapse ?? onClose}
+            className="inline-flex items-center gap-1.5 text-callout text-fg-3 hover:text-fg shrink-0"
+          >
+            <ArrowLeft className="size-3.5" />
+            {backLabel}
+          </button>
+          <span className="w-px h-4 bg-line shrink-0" />
+          <FileText className="size-4 text-fg-3 shrink-0" />
+          <span className="text-subhead font-semibold text-fg truncate">{art?.title ?? "Artifact"}</span>
+          {versionMenu}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {art && (
+            <>
+              <Button
+                size="sm"
+                variant={diffMode ? "primary" : "secondary"}
+                icon={<Diff />}
+                disabled={!prevRev}
+                onClick={() => {
+                  setEditing(false);
+                  setDiffMode((v) => !v);
+                }}
+              >
+                Diff
+              </Button>
+              <Button size="sm" variant="secondary" icon={<Pin />} loading={pinAct.busy} onClick={() => void togglePin()}>
+                {art.pinned ? "Pinned" : "Pin"}
+              </Button>
+              <Button
+                size="sm"
+                variant={editing ? "primary" : "secondary"}
+                icon={<Pencil />}
+                onClick={() => (editing ? setEditing(false) : startEdit())}
+              >
+                Edit
+              </Button>
+              <IconButton label="Collapse to side panel" onClick={onCollapse ?? onClose}>
+                <Minimize2 />
+              </IconButton>
+            </>
+          )}
+        </div>
+      </header>
+    ) : (
+      <PaneHeader
+        onClose={onClose}
+        actions={
+          art && (
+            <>
+              <IconButton
+                label="Compare diff"
+                active={diffMode}
+                disabled={!prevRev}
+                onClick={() => {
+                  setEditing(false);
+                  setDiffMode((v) => !v);
+                }}
+              >
+                <Diff />
+              </IconButton>
+              <IconButton label={art.pinned ? "Unpin artifact" : "Pin artifact"} active={art.pinned} onClick={() => void togglePin()}>
+                <Pin />
+              </IconButton>
+              <IconButton label="Edit artifact" active={editing} onClick={() => (editing ? setEditing(false) : startEdit())}>
+                <Pencil />
+              </IconButton>
+              {onExpand && (
+                <IconButton label="Expand to main view" onClick={() => onExpand(art.id)}>
+                  <Maximize2 />
+                </IconButton>
+              )}
+            </>
+          )
+        }
+      >
+        <FileText className="size-4 text-fg-3 shrink-0" />
+        <span className="font-semibold text-fg shrink-0">Artifact</span>
+        {versionMenu}
+      </PaneHeader>
+    );
+
+  return (
+    <div className="flex flex-col h-full min-h-0 bg-panel">
+      {header}
+
+      {artQ.isLoading && !art ? (
+        <DetailSkeleton />
+      ) : artQ.isError || !art ? (
+        <ErrorState
+          title="Couldn't load artifact"
+          message={artQ.error instanceof Error ? artQ.error.message : "Artifact not found."}
+          onRetry={() => void artQ.refetch()}
+        />
+      ) : (
+        <>
+          <div className="flex-1 overflow-y-auto scroll-thin">
+            <div className={mode === "expanded" ? "max-w-[740px] mx-auto px-6 py-6" : "px-4 py-4"}>
+              {editing ? (
+                <form onSubmit={(e) => void saveEdit(e)} className="space-y-3">
+                  <Field label="Title">
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      required
+                      className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
+                    />
+                  </Field>
+                  <Field label="Summary">
+                    <input
+                      type="text"
+                      value={editSummary}
+                      onChange={(e) => setEditSummary(e.target.value)}
+                      placeholder="Short one-line summary"
+                      className="w-full h-8 px-3 rounded-control bg-panel border border-line-strong text-footnote text-fg focus:outline-none focus:border-fg-3"
+                    />
+                  </Field>
+                  <Field label="Markdown">
+                    <TextArea
+                      value={editBody}
+                      onChange={(e) => setEditBody(e.target.value)}
+                      rows={mode === "expanded" ? 18 : 12}
+                      className="font-mono text-footnote"
+                    />
+                  </Field>
+                  <Field label="Change note (optional)">
+                    <input
+                      type="text"
+                      value={editNote}
+                      onChange={(e) => setEditNote(e.target.value)}
+                      placeholder="What changed in this revision?"
+                      className="w-full h-8 px-3 rounded-control bg-panel border border-line-strong text-footnote text-fg focus:outline-none focus:border-fg-3"
+                    />
+                  </Field>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    {canDelete ? (
+                      <Button type="button" size="sm" variant="danger" icon={<Trash2 />} loading={delAct.busy} onClick={() => void handleDelete()}>
+                        Delete
+                      </Button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(false)}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" variant="primary" loading={saveAct.busy} disabled={!editTitle.trim()}>
+                        Save v{art.current_version + 1}
+                      </Button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="pb-3.5 border-b border-line">
+                    <h2 className={mode === "expanded" ? "text-title font-semibold text-fg leading-snug" : "text-subhead font-semibold text-fg leading-snug"}>
+                      {displayTitle}
+                    </h2>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-fg-3">
+                      {art.channel_slug ? (
+                        <span className="inline-flex items-center gap-0.5 font-mono text-fg-2">
+                          <Hash className="size-3 text-fg-4" />
+                          {art.channel_slug}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-fg-3">Space</span>
+                      )}
+                      {art.pinned && (
+                        <>
+                          <span className="text-fg-4">·</span>
+                          <span className="px-1.5 py-0.5 rounded-chip border border-line-strong bg-subtle text-fg-2 font-medium">
+                            Pinned
+                          </span>
+                        </>
+                      )}
+                      <span className="text-fg-4">·</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <MemberAvatar
+                          id={editorID}
+                          name={editorName}
+                          kind={editorKind}
+                          size="xs"
+                          state={editorMember?.agent?.runtime_state}
+                        />
+                        <span>
+                          {editorName} updated {formatShortTime(art.updated_at)}
+                        </span>
+                      </span>
+                      <span className="flex-1" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShareTargetID(art.channel_id || shareableConvs[0]?.id || "");
+                          setShareOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-caption text-fg-3 hover:text-fg"
+                        title="Share card to a channel"
+                      >
+                        <Send className="size-3" />
+                        Share
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="py-4 relative" ref={bodyContainerRef}>
+                    {diffMode && prevRev && activeRev ? (
+                      <ArtifactDiffView fromRev={prevRev} toRev={activeRev} />
+                    ) : displayBody.trim() ? (
+                      <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
+                        <MessageBody
+                          body={displayBody}
+                          members={boot.members}
+                          tasks={boot.tasks}
+                          boot={boot}
+                          selfID={boot.current_member.id}
+                        />
+                        <SelectionQuotePopover
+                          containerRef={bodyContainerRef}
+                          onQuote={(selectedText) => {
+                            const quoted = formatQuoteMarkdown(selectedText);
+                            if (quoted) setQuoteInsert({ text: quoted, nonce: Date.now() });
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-footnote text-fg-4 italic">Empty document. Click Edit to start writing.</p>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* Comments stream reusing Sumi's standard Conversation primitive */}
+              <div className="mt-2 pt-3 border-t border-line">
+                <div className="flex items-center gap-1.5 text-caption font-medium text-fg-3 mb-3">
+                  <MessageSquare className="size-3.5 text-fg-4" />
+                  <span>Comments</span>
+                  <span className="tabular text-fg-4">{comments.length}</span>
+                </div>
+                {comments.length === 0 ? (
+                  <p className="text-footnote text-fg-4 pb-2">No comments yet. Select any passage above to quote it, or leave a note below.</p>
+                ) : (
+                  <div className="space-y-3 pb-2">
+                    {comments.map((m) => (
+                      <CompactMessage
+                        key={m.id}
+                        m={m}
+                        spaceSlug={spaceSlug}
+                        boot={boot}
+                        onSelectTarget={onSelectTarget}
+                        onReviewAgentProposal={onReviewAgentProposal}
+                        pickerOpen={pickerMsgID === m.id}
+                        onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                        onToggleReaction={reaction.toggle}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className={mode === "expanded" ? "border-t border-line bg-panel" : ""}>
+            <div className={mode === "expanded" ? "max-w-[740px] mx-auto" : ""}>
+              <ReplyBox
+                spaceSlug={spaceSlug}
+                draftKey={`artifact:${art.id}`}
+                placeholder="Comment on this artifact..."
+                members={boot.members}
+                selfID={boot.current_member.id}
+                quoteInsert={quoteInsert}
+                onSend={handleSendComment}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      <Modal open={shareOpen} onClose={() => setShareOpen(false)} label="Share artifact card" title="Share artifact card" width={420}>
+        <form onSubmit={(e) => void handleShare(e)} className="space-y-4">
+          <Field label="Conversation">
+            <Select
+              value={shareTargetID}
+              onChange={setShareTargetID}
+              options={shareableConvs.map((c) => ({
+                value: c.id,
+                label: c.kind === "dm" ? `@${c.peer_display_name ?? "DM"}` : `#${c.slug}`,
+              }))}
+            />
+          </Field>
+          <Field label="Note (optional)">
+            <TextArea
+              value={shareIntro}
+              onChange={(e) => setShareIntro(e.target.value)}
+              rows={3}
+              placeholder="Add context or @mention teammates..."
+            />
+          </Field>
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setShareOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={shareAct.busy} disabled={!shareTargetID}>
+              Share
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

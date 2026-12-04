@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  FileText,
   FolderInput,
   FolderOpen,
   FolderPlus,
@@ -52,6 +53,7 @@ import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
 import { AgentForm } from "./AgentForm";
+import { ArtifactDetail, ArtifactsView, type ArtifactFilter } from "./Artifacts";
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
@@ -68,6 +70,7 @@ type MainView =
   | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string }
   | { kind: "inbox" }
   | { kind: "tasks" }
+  | { kind: "artifacts" }
   | { kind: "admin"; tab: AdminTab };
 type Dialog = null | "channel" | "group" | "space" | "jump" | "shortcuts" | "computer" | "agent";
 
@@ -117,6 +120,9 @@ const SSE_EVENTS = [
   "conversation.read_updated",
   "task.created",
   "task.updated",
+  "artifact.created",
+  "artifact.updated",
+  "artifact.deleted",
   "agent.created",
   "agent.updated",
   "agent.retired",
@@ -136,15 +142,17 @@ const SSE_EVENTS = [
 function detailKey(d: DetailTarget) {
   return d.kind === "task"
     ? `t:${d.taskID}`
-    : d.kind === "thread"
-      ? `th:${d.threadConvID}`
-      : d.kind === "agent"
-        ? `a:${d.memberID}`
-        : d.kind === "human"
-          ? `h:${d.memberID}`
-          : d.kind === "channel_tasks"
-            ? `ct:${d.convID}`
-            : `m:${d.convID}`;
+    : d.kind === "artifact"
+      ? `art:${d.artifactID}`
+      : d.kind === "thread"
+        ? `th:${d.threadConvID}`
+        : d.kind === "agent"
+          ? `a:${d.memberID}`
+          : d.kind === "human"
+            ? `h:${d.memberID}`
+            : d.kind === "channel_tasks"
+              ? `ct:${d.convID}`
+              : `m:${d.convID}`;
 }
 
 function NavItem({
@@ -265,6 +273,8 @@ export function Workbench({
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>("needs_me");
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("active");
+  const [artifactFilter, setArtifactFilter] = useState<ArtifactFilter>("all");
+  const [expandedArtifactID, setExpandedArtifactID] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [copyAgent, setCopyAgent] = useState<Member | null>(null);
   const [agentProposal, setAgentProposal] = useState<AgentCreateProposal | null>(null);
@@ -315,6 +325,7 @@ export function Workbench({
 
   const setMainView = useCallback(
     (next: MainView, opts?: { replace?: boolean; persist?: boolean }) => {
+      setExpandedArtifactID(null);
       setMainViewState(next);
       if (opts?.persist !== false) {
         const saved = toSavedMainView(next);
@@ -524,6 +535,22 @@ export function Workbench({
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
           return;
+        case "artifact.created":
+        case "artifact.updated":
+        case "artifact.deleted": {
+          const artID = typeof p.artifact_id === "string" ? p.artifact_id : "";
+          void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+          if (artID) {
+            void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artID] });
+            void qc.invalidateQueries({ queryKey: ["artifact-revisions", spaceSlug, artID] });
+          }
+          void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          if (kind === "artifact.deleted" && artID) {
+            setDetail((prev) => (prev?.kind === "artifact" && prev.artifactID === artID ? null : prev));
+            setExpandedArtifactID((prev) => (prev === artID ? null : prev));
+          }
+          return;
+        }
         case "conversation.members_changed":
           if (convID) void qc.invalidateQueries({ queryKey: ["conv-members", spaceSlug, convID] });
           else void qc.invalidateQueries({ queryKey: ["conv-members", spaceSlug] });
@@ -1460,6 +1487,17 @@ export function Workbench({
                       />
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setMainView({ kind: "artifacts" })}
+                    title="Artifacts"
+                    aria-label="Artifacts"
+                    className={`relative size-9 rounded-control flex items-center justify-center transition-colors ${
+                      mainView.kind === "artifacts" ? "bg-nav-active text-nav-fg-strong" : "text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong"
+                    }`}
+                  >
+                    <FileText className="size-[18px]" />
+                  </button>
                 </>
               )}
             </div>
@@ -1537,6 +1575,14 @@ export function Workbench({
               }
             >
               Tasks
+            </NavItem>
+            <NavItem
+              active={mainView.kind === "artifacts" || Boolean(expandedArtifactID)}
+              onClick={() => setMainView({ kind: "artifacts" })}
+              icon={<FileText />}
+              trailing={(boot.artifacts?.length ?? 0) > 0 ? <Count n={boot.artifacts!.length} tone="muted" /> : null}
+            >
+              Artifacts
             </NavItem>
           </div>
 
@@ -1778,7 +1824,28 @@ export function Workbench({
             resetKey={mainView.kind === "conversation" ? `c:${mainView.convID}` : mainView.kind === "admin" ? `a:${mainView.tab}` : mainView.kind}
             label="main view"
           >
-            {mainView.kind === "conversation" && activeConv && (
+            {expandedArtifactID ? (
+              <ArtifactDetail
+                spaceSlug={spaceSlug}
+                artifactID={expandedArtifactID}
+                boot={boot}
+                mode="expanded"
+                backLabel={mainView.kind === "artifacts" ? "Artifacts" : "Back"}
+                onClose={() => setExpandedArtifactID(null)}
+                onCollapse={() => {
+                  const id = expandedArtifactID;
+                  setExpandedArtifactID(null);
+                  setDetail({ kind: "artifact", artifactID: id });
+                }}
+                onSelectTarget={(t) => {
+                  setExpandedArtifactID(null);
+                  setDetail(t);
+                }}
+                onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+              />
+            ) : (
+              <>
+                {mainView.kind === "conversation" && activeConv && (
               <ConversationView
                 key={activeConv.id}
                 spaceSlug={spaceSlug}
@@ -1805,6 +1872,16 @@ export function Workbench({
               />
             )}
             {mainView.kind === "tasks" && <TasksView spaceSlug={spaceSlug} boot={boot} filter={taskFilter} onFilter={setTaskFilter} onOpenDetail={setDetail} />}
+            {mainView.kind === "artifacts" && (
+              <ArtifactsView
+                spaceSlug={spaceSlug}
+                boot={boot}
+                filter={artifactFilter}
+                onFilter={setArtifactFilter}
+                selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
+                onOpenDetail={setDetail}
+              />
+            )}
             {mainView.kind === "admin" && (
               <AdminPanel
                 boot={boot}
@@ -1830,6 +1907,8 @@ export function Workbench({
                 onCheckForUpdates={checkForUpdates}
                 onTriggerUpdate={() => void triggerUpdate()}
               />
+            )}
+              </>
             )}
           </ErrorBoundary>
         </div>
@@ -1862,6 +1941,10 @@ export function Workbench({
                 onOpenDM={handleOpenDM}
                 onCopyAgent={canGovern ? openNewAgentDialog : undefined}
                 onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+                onExpandArtifact={(artifactID) => {
+                  setDetail(null);
+                  setExpandedArtifactID(artifactID);
+                }}
               />
             </ErrorBoundary>
           </div>
@@ -2056,6 +2139,7 @@ export function Workbench({
             run: () => setMainView({ kind: "inbox" }),
           },
           { key: "tasks", label: "Tasks", group: "Go to", icon: <CheckCircle2 className="size-4" />, run: () => setMainView({ kind: "tasks" }) },
+          { key: "artifacts", label: "Artifacts", group: "Go to", icon: <FileText className="size-4" />, run: () => setMainView({ kind: "artifacts" }) },
           { key: "agents-admin", label: "Agents", keywords: "manage directory", group: "Go to", icon: <Bot className="size-4" />, run: () => setMainView({ kind: "admin", tab: "agents" }) },
           { key: "computers-admin", label: "Computers", keywords: "daemons machines", group: "Go to", icon: <Monitor className="size-4" />, run: () => setMainView({ kind: "admin", tab: "computers" }) },
           { key: "settings", label: "Settings", group: "Go to", icon: <Settings className="size-4" />, run: () => setMainView({ kind: "admin", tab: "settings" }) },

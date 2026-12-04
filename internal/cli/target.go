@@ -11,10 +11,11 @@ import (
 // Target addressing a Conversation: `#channel`, `dm:@name`, `thread:<id>`, `task:#N`, or a bare
 // conversation id. The Server API only knows conversation ids, so the CLI resolves targets itself.
 const (
-	targetChannel = "#"
-	targetDM      = "dm:"
-	targetThread  = "thread:"
-	targetTask    = "task:#"
+	targetChannel  = "#"
+	targetDM       = "dm:"
+	targetThread   = "thread:"
+	targetTask     = "task:#"
+	targetArtifact = "artifact:"
 )
 
 type conversationRef struct {
@@ -54,6 +55,8 @@ func resolveTarget(c *Client, target string) (string, *EnvelopeError) {
 		return id, nil
 	case strings.HasPrefix(raw, targetTask):
 		return resolveTask(c, strings.TrimPrefix(raw, targetTask))
+	case strings.HasPrefix(raw, targetArtifact):
+		return resolveArtifactTarget(c, strings.TrimSpace(strings.TrimPrefix(raw, targetArtifact)))
 	}
 	return raw, nil
 }

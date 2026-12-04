@@ -6,7 +6,7 @@ export type AccessLevel = "owner" | "admin" | "member";
 export type Permission = "agent.create" | "channel.create" | "channel.manage_members";
 export type DriverKind = "acp" | "builtin";
 export type RuntimeState = "idle" | "working" | "offline" | "error";
-export type ConversationKind = "public" | "private" | "dm" | "thread" | "task";
+export type ConversationKind = "public" | "private" | "dm" | "thread" | "task" | "artifact";
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "done" | "closed";
 export type NotifyLevel = "all" | "mentions" | "mute";
 
@@ -184,6 +184,54 @@ export interface Task {
   updated_at: string;
 }
 
+export interface Artifact {
+  id: string;
+  space_id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  channel_id?: string;
+  channel_slug?: string;
+  conversation_id?: string;
+  pinned: boolean;
+  current_version: number;
+  body_markdown?: string;
+  creator_member_id: string;
+  creator_display_name?: string;
+  creator_kind?: MemberKind;
+  updated_by_member_id: string;
+  updated_by_display_name?: string;
+  updated_by_kind?: MemberKind;
+  message_count: number;
+  unread_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArtifactRevision {
+  id: string;
+  artifact_id: string;
+  version: number;
+  title: string;
+  summary: string;
+  body_markdown: string;
+  change_note?: string;
+  author_member_id: string;
+  author_display_name?: string;
+  author_kind?: MemberKind;
+  created_at: string;
+}
+
+export interface ArtifactRefPayload {
+  artifact_id: string;
+  slug: string;
+  title: string;
+  summary?: string;
+  version: number;
+  channel_slug?: string;
+  pinned?: boolean;
+}
+
 export interface Attachment {
   id: string;
   space_id: string;
@@ -278,6 +326,8 @@ export interface InboxItem {
   parent_slug?: string;
   task_number?: number;
   task_id?: string;
+  artifact_id?: string;
+  artifact_slug?: string;
   unread_count: number;
   mention_count: number;
   needs_attention: boolean;
@@ -348,6 +398,8 @@ export interface SearchHit {
   root_message_id?: string;
   task_id?: string;
   task_number?: number;
+  artifact_id?: string;
+  artifact_slug?: string;
   seq: number;
   author_member_id: string;
   author_display_name: string;
@@ -364,6 +416,7 @@ export interface BootstrapData {
   channel_groups?: ChannelGroup[];
   inbox: InboxItem[];
   tasks: Task[];
+  artifacts?: Artifact[];
   computers: Computer[];
 }
 
@@ -679,6 +732,58 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/members/${memberID}/permissions/${perm}`, {
       method: "PUT",
       body: JSON.stringify({ granted }),
+    }),
+  listArtifacts: (spaceSlug: string, opts?: { pinned?: boolean; channel_id?: string; q?: string }) => {
+    const q = new URLSearchParams();
+    if (opts?.pinned) q.set("pinned", "1");
+    if (opts?.channel_id) q.set("channel_id", opts.channel_id);
+    if (opts?.q) q.set("q", opts.q);
+    const qs = q.toString();
+    return request<{ artifacts: Artifact[] }>(`/api/v1/spaces/${spaceSlug}/artifacts${qs ? `?${qs}` : ""}`);
+  },
+  getArtifact: (spaceSlug: string, idOrSlug: string) =>
+    request<{ artifact: Artifact }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}`),
+  createArtifact: (
+    spaceSlug: string,
+    input: { title: string; slug?: string; summary?: string; body_markdown?: string; channel_id?: string; pinned?: boolean },
+  ) =>
+    request<{ artifact: Artifact }>(`/api/v1/spaces/${spaceSlug}/artifacts`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateArtifact: (
+    spaceSlug: string,
+    idOrSlug: string,
+    input: {
+      title?: string;
+      summary?: string;
+      body_markdown?: string;
+      channel_id?: string;
+      pinned?: boolean;
+      change_note?: string;
+      expected_version?: number;
+    },
+  ) =>
+    request<{ artifact: Artifact }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteArtifact: (spaceSlug: string, idOrSlug: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}`, {
+      method: "DELETE",
+    }),
+  listArtifactRevisions: (spaceSlug: string, idOrSlug: string) =>
+    request<{ revisions: ArtifactRevision[] }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/revisions`),
+  getArtifactRevision: (spaceSlug: string, idOrSlug: string, version: number) =>
+    request<{ revision: ArtifactRevision }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/revisions/${version}`),
+  ensureArtifactConversation: (spaceSlug: string, idOrSlug: string) =>
+    request<{ artifact: Artifact }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/conversation`, {
+      method: "POST",
+    }),
+  shareArtifact: (spaceSlug: string, idOrSlug: string, conversation_id: string, body_markdown = "") =>
+    request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/share`, {
+      method: "POST",
+      body: JSON.stringify({ conversation_id, body_markdown }),
     }),
 };
 

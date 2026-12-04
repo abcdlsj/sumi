@@ -60,7 +60,7 @@ func (s *Service) CreateTask(ctx context.Context, actor domain.Member, in Create
 		if err := checkNotArchived(ctx, tx, chMeta); err != nil {
 			return err
 		}
-		if chMeta.Kind == domain.ConversationThread || chMeta.Kind == domain.ConversationTask {
+		if chMeta.Kind == domain.ConversationThread || chMeta.Kind == domain.ConversationTask || chMeta.Kind == domain.ConversationArtifact {
 			return domain.NewError(domain.CodeInvalidArgument, "task channel_id must be a channel or dm")
 		}
 

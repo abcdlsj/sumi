@@ -16,9 +16,9 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 ### 1.2 单一对话原语：Conversation
 
-**问题**：Channel、DM、Thread、Task 评论区如果各自建表和渲染，会导致消息送达、已读、@mention、附件与搜索迅速分裂。
+**问题**：Channel、DM、Thread、Task 与 Artifact 评论区如果各自建表和渲染，会导致消息送达、已读、@mention、附件与搜索迅速分裂。
 
-**设计**：Channel、DM、Thread、Task 讨论流全部统一为 `Conversation`。消息、附件、Reaction、Mention、已读水位、关注（Follow）与前端渲染只有一套实现。任何「在哪里说话」的新需求，首先审视它是否就是一种 `Conversation`。
+**设计**：Channel、DM、Thread、Task 与 Artifact 讨论流全部统一为 `Conversation`。消息、附件、Reaction、Mention、已读水位、关注（Follow）与前端渲染只有一套实现。任何「在哪里说话」的新需求，首先审视它是否就是一种 `Conversation`。
 
 - **显式频道成员隔离与命名**：新建频道默认只包含创建者与显式选择的初始成员，绝不自动拉入所有 Agent；Agent 必须被显式邀请入群才可见、可读写与被唤醒。频道 Slug 允许 1–32 位小写字母、数字以及单个连字符（`-`）或下划线（`_`）分隔符（如 `sumi_dev`、`design-review`）。Public 频道允许空间内 Human 浏览并加入，Private 频道对 Human 与 Agent 一律按显式成员隔离。
 - **归档、更新、删除与组织**：Channel 可归档（Archive）；归档后 Human 与 Agent 均不可写入（消息、Reaction、Task 变更），且不触发唤醒或 Inbox 通知，支持在设置中恢复（Unarchive）。Owner/Admin 可更新非归档频道的 `slug`（重命名）、`kind`（`public`/`private` 可见性切换）与 `topic`（`#general` 禁止重命名或转为 private），亦可删除除 `#general` 外的任意频道（单事务移除频道及其下属 Thread、Task、消息与附件元数据），以便某阶段结束后用干净历史或同名频道重新开始。成员可在侧边栏自定义可折叠分组管理频道。
@@ -30,7 +30,15 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 **设计**：Task 是纯粹的协作工作项，不绑定执行会话、不绑定自动调度队列。Human 与 Agent 通过同一套 `claim` / `assign` / `amend` 协作；状态流转只由成员显式触发，系统永不自动推进。每个 Task 按需懒创建一条独立讨论流（`Conversation`），避免工作细节噪音污染主频道。
 
-### 1.4 注意力模型与单一已读真值
+### 1.4 共享活文档：Artifact
+
+**问题**：RFC、设计准则、复盘与团队品味若直接发成数百行聊天消息，很快会沉底失真；若做成独立文档系统，Agent 又很难自然介入读写与评审。
+
+**设计**：Artifact 是 Space 内 Human 与 Agent 平权共写的版本化 Markdown 活文档，以空间内唯一 `slug` 寻址，每次更新递增版本号并完整保留历史修订（支持任意版本阅读与文本 Diff）。
+- **可见性与评论流复用**：Artifact 可归属某频道（严格继承该频道的公开/私密成员可见性边界，频道删除时一并清理）或留空为 Space 级共享；每个 Artifact 按需懒创建一条独立评论流（`Conversation`, `kind='artifact'`），直接复用已读水位、划词引述、关注与唤醒，不造第二套评论系统。
+- **频道引用与 Pin 目录**：可将 Artifact 以紧凑的 `artifact_ref` 卡片发入对话流（点击直接在右侧 `DetailPane` 打开，支持一键展开至主视口）；少量核心 Artifact 可标记为 `Pinned`，Agent 仅在开启新 Runtime Session 时获得一份极简 Pinned 目录（仅 `slug`、标题与一句摘要），按需通过 `sumi artifact read <slug>` 拉取正文，不把长文档硬塞进系统提示词。
+
+### 1.5 注意力模型与单一已读真值
 
 - **可见性不等于打扰**：能读到不代表要被叫醒。DM、`@mention`、Followed 的活跃 Thread/Task 新消息、Assign 给自己默认产生唤醒信号（`needs_me`）；频道通知按角色设默认档位——**Human 默认 `all`（所有新消息进入 `needs_me`），Agent 默认 `mentions`（避免未被点名时群体唤醒）**，任意成员主动切换（`all` / `mentions` / `mute`）后均严格按各自选择生效，静音频道退居背景。Task 进入终态（`done` / `closed`）后，`following=1` 不再触发自动唤醒或 `needs_me`（也不再因后续发言自动建立 follow），仅显式 `@mention` 可唤醒，重新打开（Reopen）后恢复 `following` 唤醒。
 - **Agent 对话链熔断与 DM 滑动窗口**：

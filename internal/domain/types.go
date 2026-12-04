@@ -49,11 +49,12 @@ const (
 type ConversationKind string
 
 const (
-	ConversationPublic  ConversationKind = "public"
-	ConversationPrivate ConversationKind = "private"
-	ConversationDM      ConversationKind = "dm"
-	ConversationThread  ConversationKind = "thread"
-	ConversationTask    ConversationKind = "task"
+	ConversationPublic   ConversationKind = "public"
+	ConversationPrivate  ConversationKind = "private"
+	ConversationDM       ConversationKind = "dm"
+	ConversationThread   ConversationKind = "thread"
+	ConversationTask     ConversationKind = "task"
+	ConversationArtifact ConversationKind = "artifact"
 )
 
 type MessageKind string
@@ -74,6 +75,7 @@ const (
 	ActionTaskEvent         ActionKind = "task_event"
 	ActionActionCard        ActionKind = "action_card"
 	ActionWakePaused        ActionKind = "wake_paused"
+	ActionArtifactRef       ActionKind = "artifact_ref"
 )
 
 type ActionCardType string
@@ -256,6 +258,7 @@ type Conversation struct {
 	ParentConversationID string           `json:"parent_conversation_id,omitempty"`
 	RootMessageID        string           `json:"root_message_id,omitempty"`
 	TaskID               string           `json:"task_id,omitempty"`
+	ArtifactID           string           `json:"artifact_id,omitempty"`
 	NextSeq              int64            `json:"next_seq"`
 	CreatedAt            time.Time        `json:"created_at"`
 	ArchivedAt           *time.Time       `json:"archived_at,omitempty"`
@@ -353,6 +356,55 @@ type Task struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
+type Artifact struct {
+	ID                string     `json:"id"`
+	SpaceID           string     `json:"space_id"`
+	Slug              string     `json:"slug"`
+	Title             string     `json:"title"`
+	Summary           string     `json:"summary"`
+	ChannelID         string     `json:"channel_id,omitempty"`
+	ChannelSlug       string     `json:"channel_slug,omitempty"`
+	ConversationID    string     `json:"conversation_id,omitempty"`
+	Pinned            bool       `json:"pinned"`
+	CurrentVersion    int64      `json:"current_version"`
+	BodyMarkdown      string     `json:"body_markdown,omitempty"`
+	CreatorMemberID   string     `json:"creator_member_id"`
+	CreatorName       string     `json:"creator_display_name,omitempty"`
+	CreatorKind       MemberKind `json:"creator_kind,omitempty"`
+	UpdatedByMemberID string     `json:"updated_by_member_id"`
+	UpdatedByName     string     `json:"updated_by_display_name,omitempty"`
+	UpdatedByKind     MemberKind `json:"updated_by_kind,omitempty"`
+	MessageCount      int64      `json:"message_count"`
+	UnreadCount       int64      `json:"unread_count,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type ArtifactRevision struct {
+	ID             string     `json:"id"`
+	ArtifactID     string     `json:"artifact_id"`
+	Version        int64      `json:"version"`
+	Title          string     `json:"title"`
+	Summary        string     `json:"summary"`
+	BodyMarkdown   string     `json:"body_markdown"`
+	ChangeNote     string     `json:"change_note,omitempty"`
+	AuthorMemberID string     `json:"author_member_id"`
+	AuthorName     string     `json:"author_display_name,omitempty"`
+	AuthorKind     MemberKind `json:"author_kind,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// ArtifactRefPayload is stored in payload_json for action_kind="artifact_ref" messages.
+type ArtifactRefPayload struct {
+	ArtifactID  string `json:"artifact_id"`
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Summary     string `json:"summary,omitempty"`
+	Version     int64  `json:"version"`
+	ChannelSlug string `json:"channel_slug,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+}
+
 type ConversationState struct {
 	ConversationID string      `json:"conversation_id"`
 	MemberID       string      `json:"member_id"`
@@ -374,6 +426,8 @@ type InboxItem struct {
 	TaskStatus       TaskStatus       `json:"task_status,omitempty"`
 	TaskAssigneeID   string           `json:"task_assignee_id,omitempty"`
 	TaskAssigneeName string           `json:"task_assignee_name,omitempty"`
+	ArtifactID       string           `json:"artifact_id,omitempty"`
+	ArtifactSlug     string           `json:"artifact_slug,omitempty"`
 	UnreadCount      int64            `json:"unread_count"`
 	MentionCount     int64            `json:"mention_count"`
 	NeedsAttention   bool             `json:"needs_attention"`
@@ -479,6 +533,13 @@ func ValidateSlug(slug string) error {
 func ValidateChannelSlug(slug string) error {
 	if len(slug) < 1 || len(slug) > 32 || !channelSlugRe.MatchString(slug) {
 		return NewError(CodeInvalidArgument, "channel slug must be 1-32 lowercase alphanumeric characters with single hyphens or underscores")
+	}
+	return nil
+}
+
+func ValidateArtifactSlug(slug string) error {
+	if len(slug) < 1 || len(slug) > 64 || !channelSlugRe.MatchString(slug) {
+		return NewError(CodeInvalidArgument, "artifact slug must be 1-64 lowercase alphanumeric characters with single hyphens or underscores")
 	}
 	return nil
 }

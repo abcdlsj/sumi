@@ -105,8 +105,8 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 
 		// Lazily create or resolve Thread conversation when ReplyToMessageID is provided.
 		if in.ReplyToMessageID != "" {
-			if targetMeta.Kind == domain.ConversationThread || targetMeta.Kind == domain.ConversationTask {
-				return domain.NewError(domain.CodeInvalidArgument, "cannot nest threads inside a thread or task conversation")
+			if targetMeta.Kind == domain.ConversationThread || targetMeta.Kind == domain.ConversationTask || targetMeta.Kind == domain.ConversationArtifact {
+				return domain.NewError(domain.CodeInvalidArgument, "cannot nest threads inside a thread, task, or artifact conversation")
 			}
 			var msgConvID string
 			if err := tx.QueryRowContext(ctx, `SELECT conversation_id FROM messages WHERE id = ?`, in.ReplyToMessageID).Scan(&msgConvID); err != nil {
@@ -187,7 +187,7 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 		if err != nil {
 			return err
 		}
-		if targetMeta.Kind == domain.ConversationThread || (targetMeta.Kind == domain.ConversationTask && !taskTerminal) {
+		if targetMeta.Kind == domain.ConversationThread || targetMeta.Kind == domain.ConversationArtifact || (targetMeta.Kind == domain.ConversationTask && !taskTerminal) {
 			if err := setFollowingTx(ctx, tx, targetMeta.ID, actor.ID, true); err != nil {
 				return err
 			}
@@ -204,6 +204,18 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 					_ = setFollowingTx(ctx, tx, targetMeta.ID, rootAuthor, true)
 				}
 			}
+			// For artifacts, also auto-follow the artifact creator and latest editor.
+			if targetMeta.Kind == domain.ConversationArtifact && targetMeta.ArtifactID != "" {
+				var creatorID, updaterID string
+				if err := tx.QueryRowContext(ctx, `SELECT creator_member_id, updated_by_member_id FROM artifacts WHERE id = ?`, targetMeta.ArtifactID).Scan(&creatorID, &updaterID); err == nil {
+					if creatorID != "" {
+						_ = setFollowingTx(ctx, tx, targetMeta.ID, creatorID, true)
+					}
+					if updaterID != "" && updaterID != creatorID {
+						_ = setFollowingTx(ctx, tx, targetMeta.ID, updaterID, true)
+					}
+				}
+			}
 		}
 
 		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "message.created", map[string]any{
@@ -212,6 +224,7 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 			"parent_conversation_id": targetMeta.ParentConversationID,
 			"root_message_id":        targetMeta.RootMessageID,
 			"task_id":                targetMeta.TaskID,
+			"artifact_id":            targetMeta.ArtifactID,
 			"seq":                    msg.Seq,
 			"author_member_id":       actor.ID,
 		})
@@ -787,7 +800,7 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	s.loadMessageReactions(ctx, viewer.ID, msgs)
 
 	// Enrich channel/DM root messages with thread reply summaries and attached tasks.
-	if c.Kind != domain.ConversationThread && c.Kind != domain.ConversationTask && len(msgs) > 0 {
+	if c.Kind != domain.ConversationThread && c.Kind != domain.ConversationTask && c.Kind != domain.ConversationArtifact && len(msgs) > 0 {
 		s.loadThreadSummaries(ctx, msgs)
 		s.loadAttachedTasks(ctx, msgs)
 	}

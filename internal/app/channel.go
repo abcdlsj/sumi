@@ -393,18 +393,19 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 	targets := make(map[string]string, len(convs))
 	for i := range convs {
 		c := &convs[i]
-		c.Target = inboxTarget(c.Kind, c.ID, c.Slug, c.PeerDisplayName, 0)
+		c.Target = inboxTarget(c.Kind, c.ID, c.Slug, c.PeerDisplayName, 0, "")
 		targets[c.ID] = c.Target
 	}
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.space_id, c.kind, COALESCE(c.topic, ''), COALESCE(c.parent_conversation_id, ''), COALESCE(c.root_message_id, ''),
-		        COALESCE(c.task_id, ''), COALESCE(t.number, 0), c.next_seq, c.created_at, cs.read_seq, cs.notify_level,
+		        COALESCE(c.task_id, ''), COALESCE(t.number, 0), COALESCE(c.artifact_id, ''), COALESCE(art.slug, ''), c.next_seq, c.created_at, cs.read_seq, cs.notify_level,
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > cs.read_seq AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > cs.read_seq), 0)
 		 FROM conversation_states cs
 		 JOIN conversations c ON c.id = cs.conversation_id
 		 LEFT JOIN tasks t ON t.id = c.task_id
-		 WHERE cs.member_id = ? AND cs.following = 1 AND c.space_id = ? AND c.kind IN ('thread', 'task') AND c.archived_at IS NULL
+		 LEFT JOIN artifacts art ON art.id = c.artifact_id
+		 WHERE cs.member_id = ? AND cs.following = 1 AND c.space_id = ? AND c.kind IN ('thread', 'task', 'artifact') AND c.archived_at IS NULL
 		   AND (c.kind <> 'task' OR COALESCE(t.status, '') NOT IN ('done', 'closed'))
 		 ORDER BY c.created_at ASC`,
 		viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID,
@@ -415,10 +416,10 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 	var followed []domain.Conversation
 	for rows.Next() {
 		var c domain.Conversation
-		var kind, createdAt, notify string
+		var kind, createdAt, notify, artSlug string
 		var taskNumber int64
 		if err := rows.Scan(&c.ID, &c.SpaceID, &kind, &c.Topic, &c.ParentConversationID, &c.RootMessageID, &c.TaskID, &taskNumber,
-			&c.NextSeq, &createdAt, &c.ReadSeq, &notify, &c.UnreadCount, &c.MentionCount); err != nil {
+			&c.ArtifactID, &artSlug, &c.NextSeq, &createdAt, &c.ReadSeq, &notify, &c.UnreadCount, &c.MentionCount); err != nil {
 			_ = rows.Close()
 			return nil, domain.WrapError(domain.CodeInternal, "scan followed conversation", err)
 		}
@@ -426,7 +427,7 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 		c.CreatedAt = store.ParseTime(createdAt)
 		c.NotifyLevel = domain.NotifyLevel(notify)
 		c.Following = true
-		c.Target = inboxTarget(c.Kind, c.ID, "", "", taskNumber)
+		c.Target = inboxTarget(c.Kind, c.ID, "", "", taskNumber, artSlug)
 		followed = append(followed, c)
 	}
 	if err := rows.Close(); err != nil {
@@ -729,6 +730,9 @@ func (s *Service) DeleteChannel(ctx context.Context, actor domain.Member, channe
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE channel_id = ?`, c.ID); err != nil {
 			return domain.WrapError(domain.CodeInternal, "delete channel tasks", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM artifacts WHERE channel_id = ?`, c.ID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete channel artifacts", err)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM messages

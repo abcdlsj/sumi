@@ -947,9 +947,13 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 				userPrompt = userPrompt + "\n\n" + strings.Join(notices, "\n")
 			}
 		}
+		startupCtx := buildStartupContext(spec, ag.memoryDir)
+		if pinned, err := d.fetchAgentPinnedArtifacts(turnCtx, spec.MemberID); err == nil && len(pinned) > 0 {
+			startupCtx = appendPinnedArtifactsContext(startupCtx, pinned)
+		}
 		turnInput := driver.TurnInput{
 			SystemPrompt:   buildSystemPrompt(spec, ag.workDir, ag.memoryDir),
-			StartupContext: buildStartupContext(spec, ag.memoryDir),
+			StartupContext: startupCtx,
 			UserPrompt:     userPrompt,
 			WorkDir:        ag.workDir,
 			MemoryDir:      ag.memoryDir,
@@ -1423,6 +1427,30 @@ func (d *Daemon) fetchAgentInbox(ctx context.Context, agentID string) ([]domain.
 		return nil, err
 	}
 	return out.Items, nil
+}
+
+func (d *Daemon) fetchAgentPinnedArtifacts(ctx context.Context, agentID string) ([]domain.Artifact, error) {
+	u := strings.TrimRight(d.cfg.ServerURL, "/") + "/api/v1/computer/agents/" + agentID + "/artifacts?pinned=1"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+d.cfg.ComputerToken)
+	resp, err := d.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("pinned artifacts status %d", resp.StatusCode)
+	}
+	var out struct {
+		Artifacts []domain.Artifact `json:"artifacts"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Artifacts, nil
 }
 
 // runAfterTurnStops runs fn immediately when the agent is idle, or asynchronously right after

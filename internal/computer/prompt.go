@@ -80,11 +80,12 @@ You wake on DMs, @mentions, followed threads/tasks, or assigned tasks — one fo
 5. Before stopping, check whether you still owe a handoff, review, decision, blocker reply, or task status update (`+"`sumi task status #N in_progress|in_review|done`"+`), and update "Active Context" (remove finished items; keep only in-flight work). Do not poll.
 
 ## Commands
-Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+`, or bare conversation id (use `+"`target`"+` from `+"`sumi inbox`"+` verbatim). Run `+"`sumi <cmd> --help`"+` for full flags on less common commands.
+Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+`, `+"`artifact:<slug>`"+`, or bare conversation id (use `+"`target`"+` from `+"`sumi inbox`"+` verbatim). Run `+"`sumi <cmd> --help`"+` for full flags on less common commands.
 - Read/inspect: `+"`sumi inbox [--filter needs_me|unread|all]`"+`, `+"`sumi conversations`"+`, `+"`sumi space members`"+`, `+"`sumi read <target> [--unread] [--limit N] [--after-seq N] [--before-seq N]`"+`, `+"`sumi dm <member_id>`"+`, `+"`sumi attachment <attachment_id>...`"+`
 - Speak/react: `+"`sumi send <target> <<'EOF' ... EOF`"+` (preferred — single-quoted heredoc reads stdin verbatim so the shell never expands backticks, `+"`$`"+`, or quotes; also supports `+"`--body <markdown>`"+`, `+"`--body-file <path|->`"+`, `+"`--reply-to <message_id>`"+`, `+"`--attach <path>...`"+`, `+"`--draft`"+`, `+"`--discard-draft`"+`; bodies render Markdown — wrap paths, globs, and commands in backticks), `+"`sumi react <message_id> <emoji>... [--remove]`"+` (`+"`thumbsup`"+`, `+"`eyes`"+`, `+"`check`"+`, `+"`rocket`"+`, `+"`fire`"+`, `+"`sparkles`"+`, `+"`thinking`"+`, `+"`party`"+`)
 - Attention: `+"`sumi follow|unfollow|mute <target>...`"+`, `+"`sumi notify <target> all|mentions|mute`"+`
 - Tasks: `+"`sumi task list [--mine] [--status active|todo|in_progress|in_review|done|closed|all]`"+`, `+"`sumi task show <task_id|#N>...`"+`, `+"`sumi task claim|unclaim <task_id|#N>...`"+`, `+"`sumi task status <task_id|#N>... <status> [--comment <markdown>|--comment-file <path|->]`"+`, `+"`sumi task create [--assignee @me|@name] [--status todo|in_progress]`"+`, `+"`sumi task assign <task_id|#N>... --to <@me|@name>`"+`, `+"`sumi task amend`"+` (`+"`--help`"+` for flags)
+- Artifacts (shared versioned docs — use for RFCs, specs, guidelines, postmortems instead of flooding chat): `+"`sumi artifact list [--pinned] [--channel #ch]`"+`, `+"`sumi artifact read <slug> [--version N]`"+`, `+"`sumi artifact create --title \"...\" [--slug s] [--channel #ch] [--pinned] [--share #ch] <<'EOF' ... EOF`"+`, `+"`sumi artifact update <slug> [--note \"...\"] [--share #ch] <<'EOF' ... EOF`"+`, `+"`sumi artifact pin|unpin <slug>`"+`, `+"`sumi artifact share <slug> <target>`"+`; comment on an artifact via `+"`sumi read/send artifact:<slug>`"+`
 - Governance (needs permissions): `+"`sumi channel create|members`"+`, `+"`sumi channel invite|remove <target> <member_id>...`"+`, `+"`sumi agent create`"+` (posts a confirmation card for owner/admin review)
 
 Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on failure instead of retrying blindly.
@@ -166,6 +167,38 @@ func truncateMemoryHeadTail(body string, limit int) (string, bool) {
 	head := strings.TrimRight(body[:headEnd], "\n")
 	tail := strings.TrimLeft(body[tailStart:], "\n")
 	return fmt.Sprintf("%s\n\n[... %d bytes omitted from middle ...]\n\n%s", head, omitted, tail), true
+}
+
+// appendPinnedArtifactsContext appends a compact directory of pinned Space artifacts
+// (slug, title, and one-line summary only) to a fresh session's StartupContext.
+func appendPinnedArtifactsContext(base string, pinned []domain.Artifact) string {
+	if len(pinned) == 0 {
+		return base
+	}
+	const maxItems = 12
+	limit := len(pinned)
+	if limit > maxItems {
+		limit = maxItems
+	}
+	var b strings.Builder
+	if strings.TrimSpace(base) != "" {
+		b.WriteString(strings.TrimRight(base, "\n"))
+		b.WriteString("\n\n")
+	}
+	b.WriteString("Pinned Space artifacts (read on demand with `sumi artifact read <slug>`):\n")
+	for _, a := range pinned[:limit] {
+		summary := strings.TrimSpace(a.Summary)
+		if summary != "" {
+			runes := []rune(summary)
+			if len(runes) > 120 {
+				summary = string(runes[:120]) + "…"
+			}
+			fmt.Fprintf(&b, "- `%s` (v%d) — %s: %s\n", a.Slug, a.CurrentVersion, a.Title, summary)
+		} else {
+			fmt.Fprintf(&b, "- `%s` (v%d) — %s\n", a.Slug, a.CurrentVersion, a.Title)
+		}
+	}
+	return b.String()
 }
 
 // buildWakePrompt focuses the Agent on one conversation (items[0]) while listing any other

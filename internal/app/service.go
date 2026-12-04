@@ -164,6 +164,7 @@ type convMeta struct {
 	ParentConversationID string
 	RootMessageID        string
 	TaskID               string
+	ArtifactID           string
 	NextSeq              int64
 	ArchivedAt           *time.Time
 }
@@ -171,12 +172,12 @@ type convMeta struct {
 func loadConvMeta(ctx context.Context, q queryer, convID string) (convMeta, error) {
 	var c convMeta
 	var kind string
-	var slug, parentID, rootMsgID, taskID, archivedAt sql.NullString
+	var slug, parentID, rootMsgID, taskID, artifactID, archivedAt sql.NullString
 	err := q.QueryRowContext(ctx,
-		`SELECT id, space_id, kind, slug, parent_conversation_id, root_message_id, task_id, next_seq, archived_at
+		`SELECT id, space_id, kind, slug, parent_conversation_id, root_message_id, task_id, artifact_id, next_seq, archived_at
 		 FROM conversations WHERE id = ?`,
 		convID,
-	).Scan(&c.ID, &c.SpaceID, &kind, &slug, &parentID, &rootMsgID, &taskID, &c.NextSeq, &archivedAt)
+	).Scan(&c.ID, &c.SpaceID, &kind, &slug, &parentID, &rootMsgID, &taskID, &artifactID, &c.NextSeq, &archivedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return convMeta{}, domain.NewError(domain.CodeNotFound, "conversation not found")
 	}
@@ -188,6 +189,7 @@ func loadConvMeta(ctx context.Context, q queryer, convID string) (convMeta, erro
 	c.ParentConversationID = parentID.String
 	c.RootMessageID = rootMsgID.String
 	c.TaskID = taskID.String
+	c.ArtifactID = artifactID.String
 	if archivedAt.Valid && archivedAt.String != "" {
 		t := store.ParseTime(archivedAt.String)
 		c.ArchivedAt = &t
@@ -210,9 +212,9 @@ func checkNotArchived(ctx context.Context, q queryer, c convMeta) error {
 	return nil
 }
 
-// resolveVisibilityBoundary returns the conversation ID that owns membership (parent for thread/task).
+// resolveVisibilityBoundary returns the conversation ID that owns membership (parent for thread/task/channel-scoped artifact).
 func resolveVisibilityBoundary(ctx context.Context, q queryer, c convMeta) (convMeta, error) {
-	if c.Kind == domain.ConversationThread || c.Kind == domain.ConversationTask {
+	if c.Kind == domain.ConversationThread || c.Kind == domain.ConversationTask || (c.Kind == domain.ConversationArtifact && c.ParentConversationID != "") {
 		return loadConvMeta(ctx, q, c.ParentConversationID)
 	}
 	return c, nil
@@ -236,6 +238,9 @@ func canAccessConversation(ctx context.Context, q queryer, member domain.Member,
 	boundary, err := resolveVisibilityBoundary(ctx, q, c)
 	if err != nil {
 		return convMeta{}, err
+	}
+	if boundary.Kind == domain.ConversationArtifact {
+		return c, nil
 	}
 	if boundary.Kind == domain.ConversationPublic && member.Kind == domain.MemberKindHuman {
 		return c, nil

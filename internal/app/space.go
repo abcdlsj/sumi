@@ -414,6 +414,7 @@ func (s *Service) DeleteSpace(ctx context.Context, actor domain.Member) error {
 			`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE space_id = ?)`,
 			`DELETE FROM attachments WHERE space_id = ?`,
 			`DELETE FROM tasks WHERE space_id = ?`,
+			`DELETE FROM artifacts WHERE space_id = ?`,
 			`DELETE FROM messages WHERE space_id = ?`,
 			`DELETE FROM conversations WHERE space_id = ? AND parent_conversation_id IS NOT NULL`,
 			`DELETE FROM conversations WHERE space_id = ?`,

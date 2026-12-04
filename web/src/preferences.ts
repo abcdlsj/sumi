@@ -22,6 +22,7 @@ export type SavedMainView =
   | { kind: "conversation"; convID: string }
   | { kind: "inbox" }
   | { kind: "tasks" }
+  | { kind: "artifacts" }
   | { kind: "admin"; tab: "agents" | "computers" | "people" | "settings" };
 
 interface LastLocationStore {
@@ -35,7 +36,7 @@ let lastLocationMemory: LastLocationStore | null = null;
 function isValidSavedView(v: unknown): v is SavedMainView {
   if (!v || typeof v !== "object") return false;
   const r = v as Record<string, unknown>;
-  if (r.kind === "inbox" || r.kind === "tasks") return true;
+  if (r.kind === "inbox" || r.kind === "tasks" || r.kind === "artifacts") return true;
   if (r.kind === "conversation") return typeof r.convID === "string" && r.convID.length > 0;
   if (r.kind === "admin") return typeof r.tab === "string" && ADMIN_TABS.has(r.tab);
   return false;

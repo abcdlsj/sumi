@@ -109,6 +109,15 @@ func applyMigrations(db *sql.DB, migrations []Migration) error {
 		return fmt.Errorf("unsupported pre-release schema version %d (minimum supported baseline is %d); rebuild empty database", current, baseline)
 	}
 
+	if current < latest {
+		if _, err := db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+			return fmt.Errorf("disable foreign_keys for migration: %w", err)
+		}
+		defer func() {
+			_, _ = db.Exec(`PRAGMA foreign_keys = ON;`)
+		}()
+	}
+
 	applied := 0
 	for _, m := range migrations {
 		if m.Version <= current {
@@ -118,6 +127,11 @@ func applyMigrations(db *sql.DB, migrations []Migration) error {
 			return fmt.Errorf("apply migration %04d_%s: %w", m.Version, m.Name, err)
 		}
 		applied++
+	}
+	if current < latest {
+		if _, err := db.Exec(`PRAGMA foreign_keys = ON;`); err != nil {
+			return fmt.Errorf("re-enable foreign_keys after migration: %w", err)
+		}
 	}
 	if applied > 0 {
 		if err := verifyForeignKeys(db); err != nil {

@@ -194,6 +194,16 @@ func (s *Server) registerRoutes() {
 		r.Post("/tasks/{taskID}/assign", s.asHuman(s.handleAssignTask))
 		r.Put("/tasks/{taskID}/status", s.asHuman(s.handleUpdateTaskStatus))
 		r.Patch("/tasks/{taskID}", s.asHuman(s.handleAmendTask))
+
+		r.Get("/artifacts", s.asHuman(s.handleListArtifacts))
+		r.Post("/artifacts", s.asHuman(s.handleCreateArtifact))
+		r.Get("/artifacts/{artifactID}", s.asHuman(s.handleGetArtifact))
+		r.Patch("/artifacts/{artifactID}", s.asHuman(s.handleUpdateArtifact))
+		r.Delete("/artifacts/{artifactID}", s.asHuman(s.handleDeleteArtifact))
+		r.Get("/artifacts/{artifactID}/revisions", s.asHuman(s.handleListArtifactRevisions))
+		r.Get("/artifacts/{artifactID}/revisions/{version}", s.asHuman(s.handleGetArtifactRevision))
+		r.Post("/artifacts/{artifactID}/conversation", s.asHuman(s.handleEnsureArtifactConv))
+		r.Post("/artifacts/{artifactID}/share", s.asHuman(s.handleShareArtifact))
 	})
 
 	// Computer WebSocket + Computer-brokered Agent APIs
@@ -228,6 +238,16 @@ func (s *Server) registerRoutes() {
 		r.Post("/tasks/{taskID}/assign", s.asAgent(s.handleAssignTask))
 		r.Put("/tasks/{taskID}/status", s.asAgent(s.handleUpdateTaskStatus))
 		r.Patch("/tasks/{taskID}", s.asAgent(s.handleAmendTask))
+
+		r.Get("/artifacts", s.asAgent(s.handleListArtifacts))
+		r.Post("/artifacts", s.asAgent(s.handleCreateArtifact))
+		r.Get("/artifacts/{artifactID}", s.asAgent(s.handleGetArtifact))
+		r.Patch("/artifacts/{artifactID}", s.asAgent(s.handleUpdateArtifact))
+		r.Delete("/artifacts/{artifactID}", s.asAgent(s.handleDeleteArtifact))
+		r.Get("/artifacts/{artifactID}/revisions", s.asAgent(s.handleListArtifactRevisions))
+		r.Get("/artifacts/{artifactID}/revisions/{version}", s.asAgent(s.handleGetArtifactRevision))
+		r.Post("/artifacts/{artifactID}/conversation", s.asAgent(s.handleEnsureArtifactConv))
+		r.Post("/artifacts/{artifactID}/share", s.asAgent(s.handleShareArtifact))
 	})
 
 	if s.cfg.StaticFS != nil {
@@ -366,6 +386,11 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	artifacts, err := s.svc.ListArtifacts(r.Context(), member, app.ListArtifactsFilter{})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	computers, err := s.svc.ListComputers(r.Context(), sp.ID)
 	if err != nil {
 		writeError(w, err)
@@ -384,6 +409,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"channel_groups": groups,
 		"inbox":          inbox,
 		"tasks":          tasks,
+		"artifacts":      artifacts,
 		"computers":      computers,
 	})
 }

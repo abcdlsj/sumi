@@ -37,6 +37,7 @@ import { useIsMobile } from "../mobile";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
+import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
@@ -892,32 +893,41 @@ const MessageRow = memo(function MessageRow({
                 </span>
               </div>
             )}
-            <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
-              <CollapsibleMessage messageID={m.id}>
-                <MessageBody
-                  body={m.body_markdown}
-                  members={boot.members}
-                  tasks={boot.tasks}
-                  boot={boot}
-                  selfID={boot.current_member.id}
-                  onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
-                  onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
-                  onOpenWorkspaceFile={
-                    m.author_kind === "agent"
-                      ? (filePath) =>
-                          onOpenDetail({
-                            kind: "agent",
-                            memberID: m.author_member_id,
-                            tab: "workspace",
-                            filePath,
-                            openNonce: Date.now(),
-                          })
-                      : undefined
-                  }
-                  onOpenLocalFile={m.author_kind === "agent" ? (filePath) => setLocalPreviewPath(filePath) : undefined}
-                />
-              </CollapsibleMessage>
-            </div>
+            {m.body_markdown.trim() !== "" && (
+              <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
+                <CollapsibleMessage messageID={m.id}>
+                  <MessageBody
+                    body={m.body_markdown}
+                    members={boot.members}
+                    tasks={boot.tasks}
+                    boot={boot}
+                    selfID={boot.current_member.id}
+                    onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
+                    onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
+                    onOpenWorkspaceFile={
+                      m.author_kind === "agent"
+                        ? (filePath) =>
+                            onOpenDetail({
+                              kind: "agent",
+                              memberID: m.author_member_id,
+                              tab: "workspace",
+                              filePath,
+                              openNonce: Date.now(),
+                            })
+                        : undefined
+                    }
+                    onOpenLocalFile={m.author_kind === "agent" ? (filePath) => setLocalPreviewPath(filePath) : undefined}
+                  />
+                </CollapsibleMessage>
+              </div>
+            )}
+            {isArtifactRefMessage(m) && (
+              <ArtifactRefCard
+                message={m}
+                boot={boot}
+                onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
+              />
+            )}
             {localPreviewPath && (
               <LocalFilePreviewModal
                 spaceSlug={spaceSlug}

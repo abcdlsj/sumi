@@ -7,6 +7,7 @@ import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useT
 import { useIsMobile } from "../mobile";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
+import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
 import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
 import { AttachmentDraftRow, AttachmentPicker, MessageAttachments, useAttachmentDraft } from "./Attachments";
@@ -23,6 +24,7 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Segm
 
 export type DetailTarget =
   | { kind: "task"; taskID: string }
+  | { kind: "artifact"; artifactID: string }
   | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string }
   | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
@@ -40,7 +42,7 @@ const PERMISSIONS: { code: Permission; label: string; hint: string }[] = [
 ];
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "in_review", "done", "closed"];
 
-function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClose: () => void; actions?: ReactNode }) {
+export function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClose: () => void; actions?: ReactNode }) {
   const mobile = useIsMobile();
   return (
     <header className={`h-[52px] ${mobile ? "px-3" : "px-4"} border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag`}>
@@ -73,7 +75,7 @@ function KV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const CompactMessage = memo(function CompactMessage({
+export const CompactMessage = memo(function CompactMessage({
   m,
   spaceSlug,
   boot,
@@ -246,12 +248,13 @@ const CompactMessage = memo(function CompactMessage({
   );
 });
 
-function ReplyBox({
+export function ReplyBox({
   spaceSlug,
   draftKey,
   placeholder,
   members,
   selfID,
+  quoteInsert,
   onSend,
 }: {
   spaceSlug: string;
@@ -259,6 +262,7 @@ function ReplyBox({
   placeholder: string;
   members: Member[];
   selfID: string;
+  quoteInsert?: { text: string; nonce: number } | null;
   onSend: (body: string, attachmentIDs: string[]) => Promise<void>;
 }) {
   const [reply, setReply] = useState(() => (draftKey ? takePendingReplyDraft(draftKey) ?? "" : ""));
@@ -280,6 +284,20 @@ function ReplyBox({
     setReply(next);
   }, []);
   const mentions = useMentionPicker({ members, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
+
+  useEffect(() => {
+    if (!quoteInsert?.text) return;
+    const prev = replyRef.current;
+    const next = prev.trim() ? `${prev.replace(/\s+$/, "")}\n\n${quoteInsert.text}` : quoteInsert.text;
+    setReplyValue(next);
+    requestAnimationFrame(() => {
+      const el = textRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(next.length, next.length);
+      }
+    });
+  }, [quoteInsert, setReplyValue]);
 
   useEffect(() => {
     if (!draftKey) return;
@@ -386,6 +404,7 @@ export function DetailPane({
   onOpenDM,
   onCopyAgent,
   onReviewAgentProposal,
+  onExpandArtifact,
 }: {
   spaceSlug: string;
   boot: BootstrapData;
@@ -396,9 +415,22 @@ export function DetailPane({
   onOpenDM?: (memberID: string) => void;
   onCopyAgent?: (agent: Member) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
+  onExpandArtifact?: (artifactID: string) => void;
 }) {
   return (
     <aside className="h-full bg-panel border-l border-line flex flex-col min-h-0">
+      {target.kind === "artifact" && (
+        <ArtifactDetail
+          spaceSlug={spaceSlug}
+          artifactID={target.artifactID}
+          boot={boot}
+          mode="pane"
+          onClose={onClose}
+          onExpand={onExpandArtifact}
+          onSelectTarget={onSelectTarget}
+          onReviewAgentProposal={onReviewAgentProposal}
+        />
+      )}
       {target.kind === "task" && (
         <TaskDetail
           spaceSlug={spaceSlug}
