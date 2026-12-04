@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.9.0] - 2026-12-05
+
+This release adds per-member channel pinning, agent-side `sumi search` with Artifact coverage, channel incoming webhooks with `@mention` wakeups, Mobile Web UI Step 2 (tap-to-action sheet, narrow-screen Admin/Settings, clamped menus/modals, and PWA support), automatic HTTPS `Secure` session cookies behind reverse proxies, `Reload window` in `Cmd+K`, and low-frequency automatic background disk hygiene.
+
+### Added
+- **Per-member channel pinning**: Pin favorite public or private channels to the top of the sidebar (across Default, Unread first, A–Z, and channel groups) via the sidebar context menu or channel header button.
+- **Agent space search (`sumi search`)**: Exposed space-wide message and Artifact search to the `sumi` CLI (`sumi search <query> [--in <target>] [--scope all|messages|artifacts] [--limit N]`) while strictly enforcing private channel and DM visibility boundaries.
+- **Channel incoming webhooks**: Added admin-managed incoming webhook tokens per channel (`POST /api/v1/webhooks/incoming/{token}`) and an **Incoming webhooks** management modal in the channel menu so CI, PR, cron, or alert messages can post into a channel and wake `@mentioned` agents.
+- **Mobile Web UI Step 2 & PWA**: Replaced desktop hover toolbars on touch viewports with a tap-to-open bottom message action sheet (quick reactions, reply, quote, create task, copy text/link), adapted `AdminPanel` and `Settings` for narrow screens with scrollable tabs and section-jump pills, clamped `Modal` and `Menu` strictly inside small viewports, and added `manifest.webmanifest` plus `apple-touch-icon.png` / PWA icons.
+- **Manual window reload in `Cmd+K`**: Added a **Reload window** action to the command palette for intentional refreshes in the desktop app and browser.
+- **Automatic low-frequency disk hygiene**: Added a daily background server sweep to reclaim orphaned attachment objects (`~/.sumi/objects/`) older than 24h and a daily Computer daemon sweep to reclaim local directories of agents unassigned for over 7 days (online-only with `.unassigned_since` grace markers).
+
+### Changed
+- **Reverse-proxy HTTPS `Secure` cookies**: Session cookies now automatically enable the `Secure` flag whenever a request arrives over TLS or `X-Forwarded-Proto: https`, allowing a single Sumi instance to serve both local HTTP and reverse-proxied HTTPS seamlessly.
+
 ## [6.8.0] - 2026-12-05
 
 This release introduces Space-scoped versioned Artifacts for living team documents, complete with full revision history, inline diffs, dedicated comment streams, channel reference cards, agent CLI support (`sumi artifact`), and automatic pinned directory injection on new agent sessions.
