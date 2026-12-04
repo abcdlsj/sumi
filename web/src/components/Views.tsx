@@ -1460,7 +1460,48 @@ export function AdminPanel({
         }
         actions={headerActions}
       >
-        <span className="w-px h-4 bg-line shrink-0" />
+        <span className="hidden sm:inline-block w-px h-4 bg-line shrink-0" />
+        <div className="hidden sm:flex items-center">
+          <HeaderTabs
+            value={tab}
+            onChange={onTab}
+            options={[
+              {
+                value: "agents",
+                label: (
+                  <>
+                    <Bot />
+                    <span>Agents</span>
+                    {agents.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{agents.length}</span>}
+                  </>
+                ),
+              },
+              {
+                value: "computers",
+                label: (
+                  <>
+                    <Monitor />
+                    <span>Computers</span>
+                    {boot.computers.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{boot.computers.length}</span>}
+                  </>
+                ),
+              },
+              {
+                value: "people",
+                label: (
+                  <>
+                    <Users />
+                    <span>People</span>
+                    {humans.length > 0 && <span className="font-mono text-caption text-fg-4 tabular">{humans.length}</span>}
+                  </>
+                ),
+              },
+              { value: "settings", label: "Settings" },
+            ]}
+          />
+        </div>
+      </ViewHeader>
+      <div className="sm:hidden px-3 py-1.5 border-b border-line bg-panel overflow-x-auto scroll-thin shrink-0">
         <HeaderTabs
           value={tab}
           onChange={onTab}
@@ -1498,7 +1539,7 @@ export function AdminPanel({
             { value: "settings", label: "Settings" },
           ]}
         />
-      </ViewHeader>
+      </div>
 
       {tab === "agents" && (
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin">
@@ -1825,8 +1866,32 @@ export function AdminPanel({
             })}
           </nav>
 
-          <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
-            <div className="max-w-[720px] px-8 pt-6 pb-12 space-y-10">
+          <div className="flex-1 min-w-0 flex flex-col min-h-0">
+            <nav
+              aria-label="Settings sections"
+              className="@[760px]:hidden flex items-center gap-1 overflow-x-auto scroll-thin px-4 py-2 border-b border-line bg-panel shrink-0 select-none"
+            >
+              {SETTINGS_NAV.map((item) => {
+                const active = activeSettingsSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => jumpToSettings(item.id)}
+                    className={`h-7 px-2.5 rounded-chip flex items-center gap-1.5 text-footnote shrink-0 transition-colors ${
+                      active ? "bg-hover text-fg font-medium" : "text-fg-3 hover:bg-subtle hover:text-fg"
+                    }`}
+                  >
+                    <span className={`size-3.5 flex items-center justify-center [&>svg]:size-3.5 ${active ? "text-accent-text" : "text-fg-4"}`}>
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
+            <div className="max-w-[720px] px-4 sm:px-8 pt-4 sm:pt-6 pb-12 space-y-8 sm:space-y-10">
               <section
                 ref={(el) => {
                   settingsRefs.current.general = el;
@@ -2182,6 +2247,7 @@ export function AdminPanel({
                   onTriggerUpdate={onTriggerUpdate}
                 />
               </section>
+            </div>
             </div>
           </div>
         </div>

@@ -224,12 +224,14 @@ export function useFloatingPosition(
     const pad = 8;
     const gap = 6;
     const flRect = floatingRef.current?.getBoundingClientRect();
-    const resolvedWidth = width ?? Math.min(320, Math.max(minWidth ?? rect.width, flRect?.width ?? rect.width));
+    const maxAvailWidth = Math.max(160, vw - pad * 2);
+    const resolvedWidth = Math.min(maxAvailWidth, width ?? Math.min(320, Math.max(minWidth ?? rect.width, flRect?.width ?? rect.width)));
     const estHeight = Math.min(maxHeight, flRect?.height || 240);
 
-    const spaceBelow = vh - rect.bottom - pad - gap;
-    const spaceAbove = rect.top - pad - gap;
+    const spaceBelow = Math.max(0, vh - rect.bottom - pad - gap);
+    const spaceAbove = Math.max(0, rect.top - pad - gap);
     const placeAbove = spaceBelow < estHeight && spaceAbove > spaceBelow;
+    const availHeight = Math.max(120, Math.min(maxHeight, placeAbove ? spaceAbove : spaceBelow));
 
     let left = align === "right" ? rect.right - resolvedWidth : rect.left;
     left = Math.max(pad, Math.min(left, vw - resolvedWidth - pad));
@@ -237,15 +239,16 @@ export function useFloatingPosition(
     const next: CSSProperties = {
       position: "fixed",
       left,
-      minWidth: width ?? Math.max(rect.width, minWidth ?? 0),
-      width: width,
+      minWidth: Math.min(maxAvailWidth, width ?? Math.max(rect.width, minWidth ?? 0)),
+      width: width ? Math.min(maxAvailWidth, width) : undefined,
       maxWidth: `min(320px, calc(100vw - ${pad * 2}px))`,
+      maxHeight: availHeight,
       visibility: "visible",
     };
     if (placeAbove) {
       next.bottom = Math.max(pad, vh - rect.top + gap);
     } else {
-      next.top = Math.min(vh - pad - 48, rect.bottom + gap);
+      next.top = Math.max(pad, Math.min(vh - pad - 48, rect.bottom + gap));
     }
     setStyle(next);
   }, [triggerRef, floatingRef, align, minWidth, width, maxHeight]);
@@ -844,18 +847,18 @@ export function Modal({
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-40 flex items-start justify-center pt-[10vh] px-4">
+    <div className="fixed inset-0 z-40 flex items-center sm:items-start justify-center sm:pt-[10vh] p-3 sm:px-4">
       <div className="absolute inset-0 bg-black/45 dark:bg-black/65 animate-fade-in" onClick={onClose} />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        style={{ width }}
-        className="relative max-w-full max-h-[80vh] flex flex-col bg-panel border border-line-strong rounded-dialog shadow-lg animate-pop-in"
+        style={{ maxWidth: width }}
+        className="relative w-full max-h-[calc(100dvh-24px)] sm:max-h-[80vh] flex flex-col bg-panel border border-line-strong rounded-dialog shadow-lg animate-pop-in"
       >
         {title ? (
-          <div className="px-6 pt-5 pb-1 flex items-start justify-between gap-4">
+          <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-1 flex items-start justify-between gap-4">
             <div>
               <h2 className="font-display text-headline font-semibold text-fg leading-tight">{title}</h2>
               {description && <p className="mt-1 text-callout text-fg-3 leading-relaxed">{description}</p>}

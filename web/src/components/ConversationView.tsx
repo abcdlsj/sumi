@@ -42,6 +42,7 @@ import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
+import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
 import { agentFocus, agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
@@ -733,6 +734,7 @@ const MessageRow = memo(function MessageRow({
   showNew,
   highlighted,
   isArchived,
+  isMobile,
   canGovern,
   creatingTask,
   newTaskTitle,
@@ -755,6 +757,7 @@ const MessageRow = memo(function MessageRow({
   onMoreMenuChange,
   onCopyText,
   onCopyLink,
+  onOpenMobileSheet,
 }: {
   spaceSlug: string;
   convSlug: string;
@@ -767,6 +770,7 @@ const MessageRow = memo(function MessageRow({
   showNew: boolean;
   highlighted: boolean;
   isArchived: boolean;
+  isMobile: boolean;
   canGovern: boolean;
   creatingTask: boolean;
   newTaskTitle: string;
@@ -789,6 +793,7 @@ const MessageRow = memo(function MessageRow({
   onMoreMenuChange: (messageID: string, open: boolean) => void;
   onCopyText: (body: string) => void;
   onCopyLink: (messageID: string) => void;
+  onOpenMobileSheet?: (m: Message) => void;
 }) {
   const toolbarPinned = reactionPickerOpen || moreMenuOpen;
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
@@ -849,6 +854,13 @@ const MessageRow = memo(function MessageRow({
         </div>
       ) : (
         <article
+          onClick={(e) => {
+            if (!isMobile || !onOpenMobileSheet) return;
+            const el = e.target as HTMLElement | null;
+            if (el?.closest("a, button, input, textarea, pre, img, [role='button']")) return;
+            if (window.getSelection?.()?.toString().trim()) return;
+            onOpenMobileSheet(m);
+          }}
           className={`msg-row relative px-3.5 md:px-6 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-2.5 md:gap-3 group transition-colors duration-150 ${
             highlighted ? "bg-accent-soft" : toolbarPinned ? "bg-hover/60" : "hover:bg-hover/60"
           }`}
@@ -1010,7 +1022,7 @@ const MessageRow = memo(function MessageRow({
             />
           </div>
 
-          {!isArchived && (
+          {!isArchived && !isMobile && (
             <div
               className={`absolute right-5 -top-3.5 ${
                 toolbarPinned
@@ -1140,6 +1152,8 @@ export function ConversationView({
   const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
+  const [mobileSheetMsg, setMobileSheetMsg] = useState<Message | null>(null);
+  const isMobile = useIsMobile();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameSlug, setRenameSlug] = useState("");
@@ -1775,6 +1789,7 @@ export function ConversationView({
                     showNew={showNew}
                     highlighted={replyingTo === m.id || highlightedMsgID === m.id}
                     isArchived={isArchived}
+                    isMobile={isMobile}
                     canGovern={canGovern}
                     creatingTask={creatingTask}
                     newTaskTitle={creatingTask ? newTaskTitle : ""}
@@ -1797,6 +1812,7 @@ export function ConversationView({
                     onMoreMenuChange={handleMoreMenuChange}
                     onCopyText={handleCopyText}
                     onCopyLink={handleCopyLink}
+                    onOpenMobileSheet={isMobile && !isArchived ? setMobileSheetMsg : undefined}
                   />
                 );
               })}
@@ -1990,6 +2006,18 @@ export function ConversationView({
           </Button>
         </div>
       </Modal>
+      {isMobile && !isArchived && (
+        <MobileMessageActionSheet
+          message={mobileSheetMsg}
+          onClose={() => setMobileSheetMsg(null)}
+          onToggleReaction={handleToggleReaction}
+          onReply={handleReplyToMessage}
+          onQuote={(body) => composerQuoteRef.current?.(body)}
+          onStartTask={handleStartTask}
+          onCopyText={handleCopyText}
+          onCopyLink={handleCopyLink}
+        />
+      )}
       {isChannel && !isArchived && canGovern && (
         <ChannelWebhooksModal
           open={webhooksOpen}
