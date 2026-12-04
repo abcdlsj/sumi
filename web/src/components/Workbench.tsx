@@ -2265,6 +2265,14 @@ export function Workbench({
             icon: theme === "system" ? <SunMoon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <Moon className="size-4" />,
             run: () => setTheme(nextThemePref(theme)),
           },
+          {
+            key: "act:reload",
+            label: "Reload window",
+            keywords: "refresh reload window desktop",
+            group: "Actions",
+            icon: <RefreshCw className="size-4" />,
+            run: () => window.location.reload(),
+          },
         ]}
       />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={() => setDialog(null)} />

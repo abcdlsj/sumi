@@ -24,7 +24,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	s.setSessionCookie(w, res.SessionToken)
+	s.setSessionCookie(w, r, res.SessionToken)
 	writeJSON(w, http.StatusCreated, map[string]any{"user": res.User})
 }
 
@@ -42,7 +42,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	s.setSessionCookie(w, res.SessionToken)
+	s.setSessionCookie(w, r, res.SessionToken)
 	writeJSON(w, http.StatusOK, map[string]any{"user": res.User})
 }
 
@@ -55,6 +55,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.requestIsHTTPS(r),
 		MaxAge:   -1,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
