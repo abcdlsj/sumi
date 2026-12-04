@@ -271,6 +271,7 @@ type Daemon struct {
 	tokenToAgent    map[string]string
 	wsSendCh        chan protocol.Envelope
 	connected       bool
+	assignedSynced  bool
 	connectedAt     time.Time
 	serverCaps      []string
 	socketPath      string
@@ -357,6 +358,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return err
 	}
 	go d.connectLoop(ctx)
+	go d.diskHygieneLoop(ctx)
 	return nil
 }
 
@@ -617,6 +619,7 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 		if d.wsSendCh == sendCh {
 			d.wsSendCh = nil
 			d.connected = false
+			d.assignedSynced = false
 		}
 		d.mu.Unlock()
 		close(sendCh)
@@ -643,6 +646,11 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 	for _, sp := range ack.HelloAck.Agents {
 		d.provisionAndWake(ctx, sp, "reconnect")
 	}
+	d.mu.Lock()
+	if d.wsSendCh == sendCh {
+		d.assignedSynced = true
+	}
+	d.mu.Unlock()
 
 	// Writer + heartbeat loop.
 	writerDone := make(chan struct{})

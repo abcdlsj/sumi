@@ -88,6 +88,7 @@ func (d *Daemon) provisionAgent(spec protocol.AssignedAgentSpec) *hostedAgent {
 	ag := d.agents[spec.MemberID]
 	if ag == nil {
 		homeDir := filepath.Join(d.cfg.DataDir, "agents", spec.MemberID)
+		clearUnassignedMarker(homeDir)
 		ag = &hostedAgent{
 			homeDir:     homeDir,
 			workDir:     filepath.Join(homeDir, "workspace"),

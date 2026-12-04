@@ -48,6 +48,7 @@ type ServerRunner struct {
 	srv        *server.Server
 	httpSrv    *http.Server
 	ln         net.Listener
+	gcCancel   context.CancelFunc
 	ctl        *ControlServer
 	handingOff bool
 	exitOnce   sync.Once
@@ -124,6 +125,8 @@ func (r *ServerRunner) startServing(ln net.Listener) error {
 		return fmt.Errorf("open sqlite store: %w", err)
 	}
 	svc := app.NewService(st, app.NewEventHub(), nil)
+	gcCtx, gcCancel := context.WithCancel(context.Background())
+	svc.StartObjectGC(gcCtx, r.logger)
 	srv := server.New(svc, server.Config{
 		WebOrigin:  r.cfg.WebOrigin,
 		StaticFS:   r.cfg.StaticFS,
@@ -140,6 +143,7 @@ func (r *ServerRunner) startServing(ln net.Listener) error {
 	r.srv = srv
 	r.httpSrv = httpSrv
 	r.ln = ln
+	r.gcCancel = gcCancel
 	r.mu.Unlock()
 
 	go func() {
@@ -152,9 +156,13 @@ func (r *ServerRunner) startServing(ln net.Listener) error {
 
 func (r *ServerRunner) stopServing(reason string) {
 	r.mu.Lock()
-	srv, httpSrv, st := r.srv, r.httpSrv, r.st
-	r.srv, r.httpSrv, r.st, r.ln = nil, nil, nil, nil
+	srv, httpSrv, st, gcCancel := r.srv, r.httpSrv, r.st, r.gcCancel
+	r.srv, r.httpSrv, r.st, r.ln, r.gcCancel = nil, nil, nil, nil, nil
 	r.mu.Unlock()
+
+	if gcCancel != nil {
+		gcCancel()
+	}
 
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
