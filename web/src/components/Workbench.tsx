@@ -51,6 +51,7 @@ import { accentForeground, accentSwatch, applyAccent } from "../accent";
 import { readAllDrafts, useDraftConvIDs } from "../drafts";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
 import { useIsMobile } from "../mobile";
+import { useEdgeSwipeBack } from "../mobileGestures";
 import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { subscribeStartupHandoff } from "../updateHandoff";
@@ -840,6 +841,25 @@ export function Workbench({
     setMainView(general ? { kind: "conversation", convID: general.id } : { kind: "inbox" });
   }, [activeConvID, qc, spaceSlug, setMainView]);
 
+  const desktop = isDesktopShell();
+  const mobile = isMobileViewport && !desktop;
+  const mobileChatRef = useRef<HTMLElement | null>(null);
+  const mobileDetailRef = useRef<HTMLDivElement | null>(null);
+  useEdgeSwipeBack(mobileChatRef, {
+    enabled: Boolean(boot && mobile && mobileChatOpen && mainView.kind === "conversation" && activeConvID && !detail && !dialog && !expandedArtifactID),
+    onBack: () => setMobileChatOpen(false),
+  });
+  useEdgeSwipeBack(mobileDetailRef, {
+    enabled: Boolean(boot && mobile && detail && !dialog && !expandedArtifactID),
+    onBack: () => {
+      if (detail?.kind === "artifact" && detail.fromChannelID) {
+        setDetail({ kind: "channel_artifacts", convID: detail.fromChannelID });
+      } else {
+        setDetail(null);
+      }
+    },
+  });
+
   if (!boot) {
     if (bootQ.isError) {
       return (
@@ -873,7 +893,6 @@ export function Workbench({
   const needsSetup = canGovern && (myComputers.length === 0 || agents.length === 0);
   const needsMe = boot.inbox.filter((i) => i.needs_attention).length;
   const unreadTaskCount = boot.inbox.filter((i) => i.kind === "task").length;
-  const desktop = isDesktopShell();
   const themeMeta: Record<ThemePref, { label: string; nextLabel: string }> = {
     system: { label: "System", nextLabel: "Light" },
     light: { label: "Light", nextLabel: "Dark" },
@@ -1133,7 +1152,6 @@ export function Workbench({
     );
   };
 
-  const mobile = isMobileViewport && !desktop;
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
   const detailWidth = detail ? (detailExpanded ? panes.detailExpanded : panes.detail) : 0;
 
@@ -1146,7 +1164,7 @@ export function Workbench({
       {mobile ? (
         <>
           {mobileChatOpen && mainView.kind === "conversation" && activeConv ? (
-            <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
+            <main ref={mobileChatRef} className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
               <ErrorBoundary resetKey={`c:${mainView.convID}`} label="main view">
                 <ConversationView
                   key={activeConv.id}
@@ -1297,7 +1315,7 @@ export function Workbench({
           )}
 
           {detail && (
-            <div className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in">
+            <div ref={mobileDetailRef} className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in">
               <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
                 <DetailPane
                   key={detailKey(detail)}

@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
-import { copyImageURL } from "../shell";
+import { useIsMobile } from "../mobile";
+import { useSwipeDownDismiss } from "../mobileGestures";
+import { copyImageURL, isDesktopShell } from "../shell";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { DocumentSearchBar, useDocumentSearch } from "./DocumentSearchBar";
 import { MessageBody } from "./MessageBody";
@@ -332,7 +334,9 @@ function ImageLightbox({
   const copyTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
+  const mobileTouch = useIsMobile() && !isDesktopShell();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const fullscreenRef = useRef(fullscreen);
@@ -477,6 +481,17 @@ function ImageLightbox({
     return () => overlay.removeEventListener("wheel", handleWheel);
   }, []);
 
+  useSwipeDownDismiss(overlayRef, contentRef, {
+    enabled: mobileTouch && scale <= 1,
+    baseBackdropAlpha: fullscreen ? 1 : 0.8,
+    onDismiss: () => {
+      if (fullscreenRef.current) exitFullscreen();
+      onCloseRef.current();
+    },
+    onSwipeLeft: hasMultiple ? () => setIndex((i) => Math.min(images.length - 1, i + 1)) : undefined,
+    onSwipeRight: hasMultiple ? () => setIndex((i) => Math.max(0, i - 1)) : undefined,
+  });
+
   function onPointerDown(e: ReactPointerEvent<HTMLImageElement>) {
     if (scale <= 1) return;
     e.preventDefault();
@@ -544,6 +559,7 @@ function ImageLightbox({
         </>
       )}
       <div
+        ref={contentRef}
         onClick={(e) => e.stopPropagation()}
         className={
           fullscreen

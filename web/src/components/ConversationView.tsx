@@ -8,6 +8,7 @@ import {
   Bell,
   BellOff,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   Copy,
@@ -15,7 +16,6 @@ import {
   FileText,
   FolderInput,
   Hash,
-  KeyboardOff,
   Link2,
   ListPlus,
   Lock,
@@ -777,7 +777,7 @@ function MessageComposer({
                 aria-label="Hide keyboard"
                 className="size-[30px] rounded-control bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 hover:bg-accent-soft active:brightness-95 flex items-center justify-center transition-colors"
               >
-                <KeyboardOff className="size-[17px]" />
+                <ChevronDown className="size-[18px]" strokeWidth={2.25} />
               </button>
             )}
             <button
