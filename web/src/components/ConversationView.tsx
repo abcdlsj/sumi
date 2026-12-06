@@ -1513,17 +1513,18 @@ export function ConversationView({
   return (
     <section className="flex flex-col h-full min-h-0 bg-panel">
       <header className={`h-[52px] ${onMobileBack ? "px-3 gap-2" : "px-5 gap-4"} border-b border-line flex items-center justify-between shrink-0 titlebar-drag`}>
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {onMobileBack && (
             <IconButton label="Back" onClick={onMobileBack}>
               <ArrowLeft />
             </IconButton>
           )}
           {compactMobileChannelHeader ? (
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
               <Menu
                 align="left"
                 width={240}
+                className="min-w-0 max-w-full"
                 trigger={(open, toggle) => (
                   <button
                     type="button"
@@ -1531,7 +1532,7 @@ export function ConversationView({
                     aria-label="Switch channel"
                     aria-expanded={open}
                     title="Switch channel"
-                    className={`flex items-center gap-1.5 min-w-0 max-w-full rounded-control px-1.5 -mx-1.5 py-1 transition-colors ${
+                    className={`flex items-center gap-1.5 min-w-0 max-w-full rounded-control px-1.5 py-1 transition-colors ${
                       open ? "bg-subtle text-fg" : "hover:bg-hover active:bg-hover"
                     }`}
                   >

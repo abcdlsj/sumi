@@ -947,12 +947,14 @@ export function Menu({
   children,
   align = "right",
   width = 240,
+  className = "",
   onOpenChange,
 }: {
   trigger: (open: boolean, toggle: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
   width?: number;
+  className?: string;
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpenState] = useState(false);
@@ -993,7 +995,7 @@ export function Menu({
   }, [open]);
 
   return (
-    <div ref={triggerWrapRef} className="relative">
+    <div ref={triggerWrapRef} className={`relative ${className}`.trim()}>
       {trigger(open, () => setOpen((v) => !v))}
       {open &&
         createPortal(
