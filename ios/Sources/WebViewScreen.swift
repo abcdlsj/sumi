@@ -3,7 +3,8 @@ import SwiftUI
 import WebKit
 
 struct WebViewScreen: View {
-    let serverURL: URL
+    let loadURL: URL
+    let displayURL: URL
     let onSwitchServer: () -> Void
 
     @State private var isLoading = true
@@ -16,7 +17,8 @@ struct WebViewScreen: View {
                 .ignoresSafeArea()
 
             SumiWebView(
-                url: serverURL,
+                url: loadURL,
+                displayURL: displayURL,
                 reloadToken: reloadToken,
                 isLoading: $isLoading,
                 loadError: $loadError,
@@ -50,7 +52,7 @@ struct WebViewScreen: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(SumiTheme.fg)
 
-                Text(ServerStore.displayLabel(for: serverURL))
+                Text(ServerStore.displayLabel(for: displayURL))
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(SumiTheme.fgSecondary)
 
@@ -97,6 +99,7 @@ struct WebViewScreen: View {
 
 private struct SumiWebView: UIViewRepresentable {
     let url: URL
+    let displayURL: URL
     let reloadToken: UUID
     @Binding var isLoading: Bool
     @Binding var loadError: String?
@@ -120,7 +123,7 @@ private struct SumiWebView: UIViewRepresentable {
 
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "sumiIOS")
-        controller.addUserScript(Self.bridgeUserScript(for: url))
+        controller.addUserScript(Self.bridgeUserScript(for: displayURL))
         config.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -136,6 +139,7 @@ private struct SumiWebView: UIViewRepresentable {
         webView.hideInputAccessoryView()
 
         context.coordinator.loadedURL = url
+        context.coordinator.loadedDisplayURL = displayURL
         context.coordinator.lastReloadToken = reloadToken
         webView.load(URLRequest(url: url))
         return webView
@@ -145,10 +149,13 @@ private struct SumiWebView: UIViewRepresentable {
         context.coordinator.serverOrigin = originString(url)
         context.coordinator.onSwitchServer = onSwitchServer
         context.coordinator.onReload = onReload
-        if context.coordinator.loadedURL != url || context.coordinator.lastReloadToken != reloadToken {
+        if context.coordinator.loadedURL != url
+            || context.coordinator.loadedDisplayURL != displayURL
+            || context.coordinator.lastReloadToken != reloadToken {
             webView.configuration.userContentController.removeAllUserScripts()
-            webView.configuration.userContentController.addUserScript(Self.bridgeUserScript(for: url))
+            webView.configuration.userContentController.addUserScript(Self.bridgeUserScript(for: displayURL))
             context.coordinator.loadedURL = url
+            context.coordinator.loadedDisplayURL = displayURL
             context.coordinator.lastReloadToken = reloadToken
             webView.load(URLRequest(url: url))
         }
@@ -187,6 +194,7 @@ private struct SumiWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var serverOrigin: String
         var loadedURL: URL?
+        var loadedDisplayURL: URL?
         var lastReloadToken: UUID?
         @Binding var isLoading: Bool
         @Binding var loadError: String?

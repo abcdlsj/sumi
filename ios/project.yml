@@ -20,6 +20,13 @@ targets:
       - path: Resources
     info:
       path: Info.plist
+    dependencies:
+      - framework: Frameworks/SumiTailnet.xcframework
+        embed: false
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.abcdlsj.sumi.ios
@@ -29,3 +36,4 @@ targets:
         INFOPLIST_FILE: Info.plist
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGN_STYLE: Automatic
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64

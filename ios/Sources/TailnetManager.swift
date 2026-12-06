@@ -1,0 +1,415 @@
+import AuthenticationServices
+import Foundation
+import UIKit
+#if canImport(SumiTailnet)
+import SumiTailnet
+#endif
+
+struct TailnetStatus: Decodable, Equatable {
+    let state: String
+    let selfIP: String?
+    let dnsName: String?
+    let tailnetName: String?
+    let authURL: String?
+    let proxyURL: String?
+    let targetURL: String?
+    let lastError: String?
+
+    enum CodingKeys: String, CodingKey {
+        case state
+        case selfIP = "self_ip"
+        case dnsName = "dns_name"
+        case tailnetName = "tailnet_name"
+        case authURL = "auth_url"
+        case proxyURL = "proxy_url"
+        case targetURL = "target_url"
+        case lastError = "last_error"
+    }
+
+    static let stopped = TailnetStatus(
+        state: "stopped",
+        selfIP: nil,
+        dnsName: nil,
+        tailnetName: nil,
+        authURL: nil,
+        proxyURL: nil,
+        targetURL: nil,
+        lastError: nil
+    )
+
+    var isRunning: Bool { state == "running" }
+    var needsLogin: Bool { state == "needs_login" }
+    var isStarting: Bool { state == "starting" }
+}
+
+private struct TailnetTargetResponse: Decodable {
+    let ok: Bool
+    let proxyURL: String?
+    let targetURL: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case proxyURL = "proxy_url"
+        case targetURL = "target_url"
+        case error
+    }
+}
+
+enum TailnetError: LocalizedError {
+    case unavailable
+    case needsLogin
+    case notRunning(String)
+    case proxyError(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable:
+            return "Built-in Tailnet is not bundled in this build."
+        case .needsLogin:
+            return "Sign in to Tailscale in the Built-in Tailnet section first."
+        case .notRunning(let detail), .proxyError(let detail):
+            return detail
+        }
+    }
+}
+
+@MainActor
+final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+    private static let enabledKey = "sumi.ios.tailnet.enabled"
+
+    static var isAvailable: Bool {
+        #if canImport(SumiTailnet)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    @Published var enabled: Bool
+    @Published private(set) var status: TailnetStatus = .stopped
+    @Published private(set) var authInProgress = false
+
+    private var pollTask: Task<Void, Never>?
+    private var authSession: ASWebAuthenticationSession?
+    private var memWarningObserver: NSObjectProtocol?
+
+    override init() {
+        self.enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        super.init()
+
+        memWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            #if canImport(SumiTailnet)
+            SumiTailnetFreeMemory()
+            #endif
+        }
+
+        if enabled && Self.isAvailable {
+            start()
+        }
+    }
+
+    deinit {
+        pollTask?.cancel()
+        if let observer = memWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    func setEnabled(_ on: Bool) {
+        enabled = on
+        UserDefaults.standard.set(on, forKey: Self.enabledKey)
+        if on {
+            start()
+        } else {
+            stop()
+        }
+    }
+
+    func start() {
+        guard Self.isAvailable else {
+            status = TailnetStatus(
+                state: "error",
+                selfIP: nil,
+                dnsName: nil,
+                tailnetName: nil,
+                authURL: nil,
+                proxyURL: nil,
+                targetURL: nil,
+                lastError: TailnetError.unavailable.localizedDescription
+            )
+            return
+        }
+        guard status.state == "stopped" || status.state == "error" else {
+            startPolling()
+            return
+        }
+
+        status = TailnetStatus(
+            state: "starting",
+            selfIP: status.selfIP,
+            dnsName: status.dnsName,
+            tailnetName: status.tailnetName,
+            authURL: nil,
+            proxyURL: status.proxyURL,
+            targetURL: status.targetURL,
+            lastError: nil
+        )
+
+        let stateDir = Self.stateDirectoryPath()
+        let hostname = Self.deviceHostname()
+
+        Task {
+            let next = await Task.detached(priority: .userInitiated) {
+                Self.callStart(stateDir: stateDir, hostname: hostname)
+            }.value
+            self.status = next
+            self.startPolling()
+        }
+    }
+
+    func stop() {
+        pollTask?.cancel()
+        pollTask = nil
+        authSession?.cancel()
+        authSession = nil
+        authInProgress = false
+        status = .stopped
+
+        Task.detached(priority: .utility) {
+            Self.callStop()
+        }
+    }
+
+    func logout() {
+        pollTask?.cancel()
+        pollTask = nil
+        authSession?.cancel()
+        authSession = nil
+        authInProgress = false
+        enabled = false
+        UserDefaults.standard.set(false, forKey: Self.enabledKey)
+        status = .stopped
+
+        Task.detached(priority: .userInitiated) {
+            Self.callLogout()
+        }
+    }
+
+    func refreshNow() {
+        guard enabled, Self.isAvailable else { return }
+        Task {
+            let next = await Task.detached(priority: .utility) {
+                Self.callStatus()
+            }.value
+            self.applyStatus(next)
+        }
+    }
+
+    func signIn() {
+        guard let raw = status.authURL, let url = URL(string: raw) else { return }
+        authSession?.cancel()
+        authInProgress = true
+
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: nil) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.authInProgress = false
+                self?.authSession = nil
+                self?.refreshNow()
+            }
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        authSession = session
+        if !session.start() {
+            authInProgress = false
+            authSession = nil
+        }
+    }
+
+    func setTarget(_ targetURL: URL) async throws -> URL {
+        guard Self.isAvailable else {
+            throw TailnetError.unavailable
+        }
+        try await waitUntilRunning(timeout: 15)
+
+        let raw = targetURL.absoluteString
+        let res = await Task.detached(priority: .userInitiated) {
+            Self.callSetTarget(raw)
+        }.value
+
+        guard res.ok, let proxyStr = res.proxyURL, let proxyURL = URL(string: proxyStr) else {
+            throw TailnetError.proxyError(res.error ?? "Failed to configure Tailnet proxy.")
+        }
+        refreshNow()
+        return proxyURL
+    }
+
+    func waitUntilRunning(timeout: TimeInterval = 15) async throws {
+        if !enabled {
+            throw TailnetError.notRunning("Built-in Tailnet is turned off.")
+        }
+        if status.state == "stopped" || status.state == "error" {
+            start()
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let cur = await Task.detached(priority: .utility) {
+                Self.callStatus()
+            }.value
+            applyStatus(cur)
+
+            if cur.isRunning {
+                return
+            }
+            if cur.needsLogin {
+                throw TailnetError.needsLogin
+            }
+            if cur.state == "error" {
+                throw TailnetError.notRunning(cur.lastError ?? "Built-in Tailnet failed to start.")
+            }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+        }
+        throw TailnetError.notRunning("Built-in Tailnet is still connecting. Try again in a moment.")
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let active = scenes.first(where: { $0.activationState == .foregroundActive }),
+           let key = active.windows.first(where: { $0.isKeyWindow }) {
+            return key
+        }
+        if let window = scenes.first?.windows.first {
+            return window
+        }
+        return ASPresentationAnchor()
+    }
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.enabled else { return }
+                let next = await Task.detached(priority: .utility) {
+                    Self.callStatus()
+                }.value
+                if Task.isCancelled { return }
+                self.applyStatus(next)
+
+                let intervalNs: UInt64 = next.isRunning ? 3_000_000_000 : 600_000_000
+                try? await Task.sleep(nanoseconds: intervalNs)
+            }
+        }
+    }
+
+    private func applyStatus(_ next: TailnetStatus) {
+        status = next
+        if next.isRunning && authInProgress {
+            // Auto-dismiss the Tailscale login sheet as soon as the node comes online.
+            authSession?.cancel()
+            authSession = nil
+            authInProgress = false
+        }
+    }
+
+    private static func stateDirectoryPath() -> String {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.temporaryDirectory
+        var dir = base.appendingPathComponent("sumi-tsnet", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return dir.path
+    }
+
+    private static func deviceHostname() -> String {
+        let raw = UIDevice.current.name.lowercased()
+        let mapped = raw.map { ch -> Character in
+            if (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") {
+                return ch
+            }
+            return "-"
+        }
+        let collapsed = String(mapped)
+            .split(separator: "-")
+            .joined(separator: "-")
+        let trimmed = String(collapsed.prefix(32))
+        return trimmed.isEmpty ? "sumi-ios" : "sumi-\(trimmed)"
+    }
+
+    // MARK: - C Bridge wrappers
+
+    private nonisolated static func decodeCString<T: Decodable>(_ ptr: UnsafeMutablePointer<CChar>?, as type: T.Type) -> T? {
+        guard let ptr else { return nil }
+        defer {
+            #if canImport(SumiTailnet)
+            SumiTailnetFreeString(ptr)
+            #endif
+        }
+        let str = String(cString: ptr)
+        guard let data = str.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private nonisolated static func callStart(stateDir: String, hostname: String) -> TailnetStatus {
+        #if canImport(SumiTailnet)
+        let ptr = stateDir.withCString { dirPtr in
+            hostname.withCString { hostPtr in
+                "".withCString { keyPtr in
+                    SumiTailnetStart(
+                        UnsafeMutablePointer(mutating: dirPtr),
+                        UnsafeMutablePointer(mutating: hostPtr),
+                        UnsafeMutablePointer(mutating: keyPtr)
+                    )
+                }
+            }
+        }
+        return decodeCString(ptr, as: TailnetStatus.self) ?? .stopped
+        #else
+        return .stopped
+        #endif
+    }
+
+    private nonisolated static func callStatus() -> TailnetStatus {
+        #if canImport(SumiTailnet)
+        return decodeCString(SumiTailnetStatus(), as: TailnetStatus.self) ?? .stopped
+        #else
+        return .stopped
+        #endif
+    }
+
+    private nonisolated static func callSetTarget(_ targetURL: String) -> TailnetTargetResponse {
+        #if canImport(SumiTailnet)
+        let ptr = targetURL.withCString { urlPtr in
+            SumiTailnetSetTarget(UnsafeMutablePointer(mutating: urlPtr))
+        }
+        return decodeCString(ptr, as: TailnetTargetResponse.self)
+            ?? TailnetTargetResponse(ok: false, proxyURL: nil, targetURL: nil, error: "Invalid proxy response")
+        #else
+        return TailnetTargetResponse(ok: false, proxyURL: nil, targetURL: nil, error: TailnetError.unavailable.localizedDescription)
+        #endif
+    }
+
+    private nonisolated static func callStop() {
+        #if canImport(SumiTailnet)
+        if let ptr = SumiTailnetStop() {
+            SumiTailnetFreeString(ptr)
+        }
+        #endif
+    }
+
+    private nonisolated static func callLogout() {
+        #if canImport(SumiTailnet)
+        if let ptr = SumiTailnetLogout() {
+            SumiTailnetFreeString(ptr)
+        }
+        #endif
+    }
+}

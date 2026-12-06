@@ -8,22 +8,49 @@
 
 /* Begin PBXBuildFile section */
 		01B4913F003FF9114BA32FFA /* WebViewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8411AACF71AFE73A30A50829 /* WebViewScreen.swift */; };
+		0C20167004B690A726359D28 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 114940DF9E696CBB8760B3BF /* libresolv.tbd */; };
+		199552D2B579C6E5F996482E /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDECB56315AEFF67CBD2618F /* SystemConfiguration.framework */; };
 		354570808A21DE8C824E6960 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 729129004C8999BEF322475C /* Assets.xcassets */; };
+		3DC6A64C33C0D24397F05A7C /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E63D7A29B7302004FA95283C /* Network.framework */; };
 		3F3AF3035F6A6A0071840ACD /* SumiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99106EDFBB7CFB83B5B855F0 /* SumiApp.swift */; };
 		46ABB96E14A9A904217F2977 /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CA1CA549263D16DB93733BE /* ConnectView.swift */; };
+		D483AA83DA53EE390CE4C2D5 /* SumiTailnet.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 987DEF8B023C9C286F0722A4 /* SumiTailnet.xcframework */; };
 		DE78C65C82202715DD927ECE /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62861384064C01A8700FC11 /* ContentView.swift */; };
 		F57C55F8DBA8D46456788A87 /* ServerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CEF2D71897221DB3CC3D76 /* ServerStore.swift */; };
+		FA09CA04AF08993FF37331A7 /* TailnetManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83AB8F73278D31B128C0149 /* TailnetManager.swift */; };
+		FEF46CC2C2BBCAC5E737B7AD /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 54F9A32786B001401BD8536C /* Security.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		114940DF9E696CBB8760B3BF /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
+		54F9A32786B001401BD8536C /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		5F7194C5297C5804704C39C9 /* Sumi.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Sumi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6CA1CA549263D16DB93733BE /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
 		729129004C8999BEF322475C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		74CEF2D71897221DB3CC3D76 /* ServerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerStore.swift; sourceTree = "<group>"; };
 		8411AACF71AFE73A30A50829 /* WebViewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewScreen.swift; sourceTree = "<group>"; };
+		987DEF8B023C9C286F0722A4 /* SumiTailnet.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = SumiTailnet.xcframework; path = Frameworks/SumiTailnet.xcframework; sourceTree = "<group>"; };
 		99106EDFBB7CFB83B5B855F0 /* SumiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SumiApp.swift; sourceTree = "<group>"; };
 		D62861384064C01A8700FC11 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		D83AB8F73278D31B128C0149 /* TailnetManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailnetManager.swift; sourceTree = "<group>"; };
+		E63D7A29B7302004FA95283C /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
+		EDECB56315AEFF67CBD2618F /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9C6DCA1C31B556933ABCD84A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D483AA83DA53EE390CE4C2D5 /* SumiTailnet.xcframework in Frameworks */,
+				3DC6A64C33C0D24397F05A7C /* Network.framework in Frameworks */,
+				FEF46CC2C2BBCAC5E737B7AD /* Security.framework in Frameworks */,
+				199552D2B579C6E5F996482E /* SystemConfiguration.framework in Frameworks */,
+				0C20167004B690A726359D28 /* libresolv.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		33AD0EFB2C0FE64726775923 /* Products */ = {
@@ -47,8 +74,21 @@
 			children = (
 				490106BC4FF7706E99822675 /* Resources */,
 				D84F121B3D2F407BD3AA3369 /* Sources */,
+				BAF3A3524280465C12D1A099 /* Frameworks */,
 				33AD0EFB2C0FE64726775923 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		BAF3A3524280465C12D1A099 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				114940DF9E696CBB8760B3BF /* libresolv.tbd */,
+				E63D7A29B7302004FA95283C /* Network.framework */,
+				54F9A32786B001401BD8536C /* Security.framework */,
+				987DEF8B023C9C286F0722A4 /* SumiTailnet.xcframework */,
+				EDECB56315AEFF67CBD2618F /* SystemConfiguration.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		D84F121B3D2F407BD3AA3369 /* Sources */ = {
@@ -58,6 +98,7 @@
 				D62861384064C01A8700FC11 /* ContentView.swift */,
 				74CEF2D71897221DB3CC3D76 /* ServerStore.swift */,
 				99106EDFBB7CFB83B5B855F0 /* SumiApp.swift */,
+				D83AB8F73278D31B128C0149 /* TailnetManager.swift */,
 				8411AACF71AFE73A30A50829 /* WebViewScreen.swift */,
 			);
 			path = Sources;
@@ -72,6 +113,7 @@
 			buildPhases = (
 				8AC2C50C5D06FD794E0F7E98 /* Sources */,
 				0D1B6DBD66441D4C441E8A21 /* Resources */,
+				9C6DCA1C31B556933ABCD84A /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -137,6 +179,7 @@
 				DE78C65C82202715DD927ECE /* ContentView.swift in Sources */,
 				F57C55F8DBA8D46456788A87 /* ServerStore.swift in Sources */,
 				3F3AF3035F6A6A0071840ACD /* SumiApp.swift in Sources */,
+				FA09CA04AF08993FF37331A7 /* TailnetManager.swift in Sources */,
 				01B4913F003FF9114BA32FFA /* WebViewScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -278,6 +321,11 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Frameworks\"",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -298,6 +346,11 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Frameworks\"",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

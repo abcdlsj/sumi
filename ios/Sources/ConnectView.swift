@@ -119,6 +119,7 @@ struct SumiBrandMark: View {
 
 struct ConnectView: View {
     @ObservedObject var store: ServerStore
+    @ObservedObject var tailnet: TailnetManager
     var isModal: Bool = false
     var onDismiss: (() -> Void)?
 
@@ -138,6 +139,7 @@ struct ConnectView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         header
+                        tailnetSection
                         if !store.recentServers.isEmpty {
                             recentSection
                         }
@@ -196,6 +198,147 @@ struct ConnectView: View {
             }
             .padding(.top, 2)
         }
+    }
+
+    private var tailnetSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("BUILT-IN TAILNET")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .tracking(0.6)
+                .foregroundStyle(SumiTheme.fgTertiary)
+                .padding(.leading, 2)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Built-in Tailnet")
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(SumiTheme.fg)
+                        Text("Connect directly via Tailscale without using iOS VPN.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(SumiTheme.fgSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Toggle("", isOn: Binding(
+                        get: { tailnet.enabled },
+                        set: { tailnet.setEnabled($0) }
+                    ))
+                    .labelsHidden()
+                    .tint(SumiTheme.accent)
+                    .disabled(!TailnetManager.isAvailable)
+                }
+
+                if tailnet.enabled {
+                    Rectangle()
+                        .fill(SumiTheme.line)
+                        .frame(height: 1)
+
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(tailnetDotColor)
+                            .frame(width: 8, height: 8)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tailnetStatusTitle)
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(SumiTheme.fg)
+
+                            if let detail = tailnetStatusSubtitle {
+                                Text(detail)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(SumiTheme.fgSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+
+                        Spacer(minLength: 6)
+
+                        if tailnet.status.isStarting || (tailnet.status.needsLogin && tailnet.status.authURL == nil) {
+                            ProgressView()
+                                .tint(SumiTheme.accent)
+                        } else if tailnet.status.isRunning {
+                            Button("Sign out") {
+                                tailnet.logout()
+                            }
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(SumiTheme.fgSecondary)
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if tailnet.status.needsLogin, tailnet.status.authURL != nil {
+                        Button {
+                            tailnet.signIn()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if tailnet.authInProgress {
+                                    ProgressView()
+                                        .tint(.white)
+                                }
+                                Text(tailnet.authInProgress ? "Signing in…" : "Sign in to Tailscale")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(SumiTheme.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .foregroundStyle(.white)
+                        }
+                        .disabled(tailnet.authInProgress)
+                    }
+
+                    if let err = tailnet.status.lastError, !err.isEmpty {
+                        Text(err)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(SumiTheme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if !TailnetManager.isAvailable {
+                    Text("Run `make ios-tailnet` to bundle the embedded Tailnet framework.")
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .foregroundStyle(SumiTheme.fgSecondary)
+                }
+            }
+            .padding(14)
+            .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(SumiTheme.line, lineWidth: 1)
+            )
+        }
+    }
+
+    private var tailnetDotColor: Color {
+        if tailnet.status.isRunning { return SumiTheme.online }
+        if tailnet.status.needsLogin || tailnet.status.isStarting { return SumiTheme.accent }
+        if tailnet.status.state == "error" { return SumiTheme.danger }
+        return SumiTheme.lineStrong
+    }
+
+    private var tailnetStatusTitle: String {
+        switch tailnet.status.state {
+        case "running":
+            return "Connected"
+        case "needs_login":
+            return tailnet.status.authURL == nil ? "Fetching login URL…" : "Sign in required"
+        case "starting":
+            return "Starting Tailnet…"
+        case "error":
+            return "Tailnet error"
+        default:
+            return "Disconnected"
+        }
+    }
+
+    private var tailnetStatusSubtitle: String? {
+        if tailnet.status.isRunning {
+            let parts = [tailnet.status.selfIP, tailnet.status.dnsName].compactMap { $0 }.filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
+        return nil
     }
 
     private var recentSection: some View {

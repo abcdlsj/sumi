@@ -5,21 +5,37 @@ final class ServerStore: ObservableObject {
     private static let activeKey = "sumi.ios.active_server"
     private static let historyKey = "sumi.ios.recent_servers"
 
+    let tailnet: TailnetManager
+
     @Published var activeURL: URL?
+    @Published var proxyURL: URL?
+    @Published var preparingTailnet = false
+    @Published var tailnetPrepError: String?
     @Published var recentServers: [String] = []
 
-    init() {
+    var webViewURL: URL? {
+        guard let activeURL else { return nil }
+        if tailnet.enabled {
+            return proxyURL
+        }
+        return activeURL
+    }
+
+    init(tailnet: TailnetManager) {
+        self.tailnet = tailnet
         let defaults = UserDefaults.standard
         self.recentServers = defaults.stringArray(forKey: Self.historyKey) ?? []
 
         if let override = Self.launchServerOverride(), let url = try? Self.normalize(override) {
             self.activeURL = url
             remember(url.absoluteString)
+            prepareActiveConnectionIfNeeded()
             return
         }
 
         if let saved = defaults.string(forKey: Self.activeKey), let url = URL(string: saved) {
             self.activeURL = url
+            prepareActiveConnectionIfNeeded()
         }
     }
 
@@ -71,12 +87,52 @@ final class ServerStore: ObservableObject {
         return host
     }
 
+    func prepareActiveConnectionIfNeeded() {
+        guard let activeURL else {
+            proxyURL = nil
+            preparingTailnet = false
+            tailnetPrepError = nil
+            return
+        }
+        guard tailnet.enabled else {
+            proxyURL = nil
+            preparingTailnet = false
+            tailnetPrepError = nil
+            return
+        }
+
+        preparingTailnet = true
+        tailnetPrepError = nil
+        Task {
+            do {
+                let localProxy = try await tailnet.setTarget(activeURL)
+                if self.activeURL == activeURL && self.tailnet.enabled {
+                    self.proxyURL = localProxy
+                    self.tailnetPrepError = nil
+                }
+            } catch {
+                if self.activeURL == activeURL && self.tailnet.enabled {
+                    self.proxyURL = nil
+                    self.tailnetPrepError = error.localizedDescription
+                }
+            }
+            self.preparingTailnet = false
+        }
+    }
+
     func verifyAndConnect(_ raw: String) async throws -> URL {
         let url = try Self.normalize(raw)
-        let healthURL = url.appendingPathComponent("api/v1/health")
+        let probeBase: URL
+        if tailnet.enabled {
+            probeBase = try await tailnet.setTarget(url)
+        } else {
+            probeBase = url
+        }
+
+        let healthURL = probeBase.appendingPathComponent("api/v1/health")
 
         var req = URLRequest(url: healthURL)
-        req.timeoutInterval = 8
+        req.timeoutInterval = tailnet.enabled ? 12 : 8
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
         do {
@@ -87,10 +143,15 @@ final class ServerStore: ObservableObject {
         } catch let err as ServerError {
             throw err
         } catch {
-            throw ServerError.unreachable("Could not reach \(Self.displayLabel(for: url)). Check the address or tunnel.")
+            let hint = tailnet.enabled
+                ? "Could not reach \(Self.displayLabel(for: url)) over Built-in Tailnet."
+                : "Could not reach \(Self.displayLabel(for: url)). Check the address or tunnel."
+            throw ServerError.unreachable(hint)
         }
 
         activeURL = url
+        proxyURL = tailnet.enabled ? probeBase : nil
+        tailnetPrepError = nil
         UserDefaults.standard.set(url.absoluteString, forKey: Self.activeKey)
         remember(url.absoluteString)
         return url
@@ -98,6 +159,9 @@ final class ServerStore: ObservableObject {
 
     func disconnect() {
         activeURL = nil
+        proxyURL = nil
+        preparingTailnet = false
+        tailnetPrepError = nil
         UserDefaults.standard.removeObject(forKey: Self.activeKey)
     }
 
