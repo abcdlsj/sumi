@@ -334,6 +334,7 @@ function ImageLightbox({
   const copyTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const mobileTouch = useIsMobile() && !isDesktopShell();
@@ -483,7 +484,7 @@ function ImageLightbox({
 
   useSwipeDownDismiss(overlayRef, contentRef, {
     enabled: mobileTouch && scale <= 1,
-    baseBackdropAlpha: fullscreen ? 1 : 0.8,
+    backdropRef,
     onDismiss: () => {
       if (fullscreenRef.current) exitFullscreen();
       onCloseRef.current();
@@ -523,9 +524,14 @@ function ImageLightbox({
       data-fullscreen={fullscreen ? "true" : undefined}
       onClick={fullscreen ? undefined : onClose}
       className={`fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in ${
-        fullscreen ? "bg-black p-0" : "bg-black/80 p-6"
+        fullscreen ? "p-0" : "p-6"
       }`}
     >
+      <div
+        ref={backdropRef}
+        aria-hidden="true"
+        className={`fixed inset-0 -z-10 pointer-events-none ${fullscreen ? "bg-black" : "bg-black/80"}`}
+      />
       {hasMultiple && (
         <>
           <button

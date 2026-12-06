@@ -67,15 +67,26 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       startTime: number;
       lastX: number;
       lastTime: number;
+      width: number;
       locked: null | "horizontal" | "vertical";
     } | null = null;
     let settleTimer: number | null = null;
+    let rafID: number | null = null;
+    let pendingOffset = 0;
+    let activeListeners = false;
+
+    const cancelFrame = () => {
+      if (rafID !== null) {
+        window.cancelAnimationFrame(rafID);
+        rafID = null;
+      }
+    };
 
     const clearStyles = () => {
+      cancelFrame();
       el.style.transform = "";
       el.style.transition = "";
       el.style.willChange = "";
-      el.style.boxShadow = "";
     };
 
     const cancelPendingTimer = () => {
@@ -85,7 +96,16 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       }
     };
 
+    const detachActiveListeners = () => {
+      if (!activeListeners) return;
+      activeListeners = false;
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+    };
+
     const snapBack = () => {
+      cancelFrame();
       cancelPendingTimer();
       el.style.transition = `transform ${SNAP_BACK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
       el.style.transform = "translate3d(0, 0, 0)";
@@ -95,12 +115,22 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       }, SNAP_BACK_DURATION_MS + 20);
     };
 
+    const scheduleTransform = (offset: number) => {
+      pendingOffset = offset;
+      if (rafID !== null) return;
+      rafID = window.requestAnimationFrame(() => {
+        rafID = null;
+        el.style.transform = `translate3d(${pendingOffset}px, 0, 0)`;
+      });
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
       if (t.clientX > edgeWidth) return;
       if (isInsideNestedDialog(e.target, el)) return;
       if (hasHorizontalScrollBackParent(e.target, el)) return;
+      cancelFrame();
       cancelPendingTimer();
       const now = Date.now();
       tracking = {
@@ -109,8 +139,17 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
         startTime: now,
         lastX: t.clientX,
         lastTime: now,
+        width: el.clientWidth || window.innerWidth || 390,
         locked: null,
       };
+      // Pre-promote layer during the initial touch slop so the first drag frame doesn't stall.
+      el.style.willChange = "transform";
+      if (!activeListeners) {
+        activeListeners = true;
+        el.addEventListener("touchmove", onTouchMove, { passive: false });
+        el.addEventListener("touchend", onTouchEnd, { passive: true });
+        el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+      }
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -118,7 +157,12 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       if (e.touches.length !== 1) {
         const wasHorizontal = tracking.locked === "horizontal";
         tracking = null;
-        if (wasHorizontal) snapBack();
+        detachActiveListeners();
+        if (wasHorizontal) {
+          snapBack();
+        } else {
+          clearStyles();
+        }
         return;
       }
       const t = e.touches[0];
@@ -131,32 +175,36 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
         if (Math.abs(dx) < HORIZONTAL_SLOP && Math.abs(dy) < VERTICAL_SLOP) return;
         if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 0.9) {
           tracking.locked = "vertical";
+          tracking = null;
+          detachActiveListeners();
+          clearStyles();
           return;
         }
         tracking.locked = "horizontal";
-        el.style.willChange = "transform";
         el.style.transition = "none";
-        el.style.boxShadow = "-12px 0 28px rgba(0, 0, 0, 0.14)";
       }
 
       if (tracking.locked === "horizontal") {
         e.preventDefault();
-        const offset = Math.max(0, dx);
-        el.style.transform = `translate3d(${offset}px, 0, 0)`;
+        scheduleTransform(Math.max(0, dx));
       }
     };
 
     const finish = (cancelled: boolean) => {
+      detachActiveListeners();
       if (!tracking) return;
       const state = tracking;
       tracking = null;
-      if (state.locked !== "horizontal") return;
+      if (state.locked !== "horizontal") {
+        clearStyles();
+        return;
+      }
 
+      cancelFrame();
       const dx = Math.max(0, state.lastX - state.startX);
       const elapsed = Math.max(1, state.lastTime - state.startTime);
       const vx = dx / elapsed;
-      const width = el.clientWidth || window.innerWidth || 390;
-      const shouldCommit = !cancelled && (dx >= Math.min(110, width * 0.28) || (dx >= 40 && vx >= 0.45));
+      const shouldCommit = !cancelled && (dx >= Math.min(110, state.width * 0.28) || (dx >= 40 && vx >= 0.45));
 
       if (!shouldCommit) {
         snapBack();
@@ -180,16 +228,11 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
     const onTouchCancel = () => finish(true);
 
     el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
     return () => {
+      detachActiveListeners();
       cancelPendingTimer();
       clearStyles();
       el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchCancel);
     };
   }, [ref, enabled, edgeWidth]);
 }
@@ -199,7 +242,7 @@ export interface SwipeDownDismissOptions {
   onDismiss: () => void;
   onSwipeLeft?: () => void;
   onSwipeRight?: () => void;
-  baseBackdropAlpha?: number;
+  backdropRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -209,7 +252,7 @@ export interface SwipeDownDismissOptions {
 export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement>(
   overlayRef: RefObject<O | null>,
   contentRef: RefObject<C | null>,
-  { enabled, onDismiss, onSwipeLeft, onSwipeRight, baseBackdropAlpha = 0.8 }: SwipeDownDismissOptions,
+  { enabled, onDismiss, onSwipeLeft, onSwipeRight, backdropRef }: SwipeDownDismissOptions,
 ): void {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -233,14 +276,31 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
       locked: null | "down" | "horizontal" | "ignore";
     } | null = null;
     let settleTimer: number | null = null;
+    let rafID: number | null = null;
+    let pendingY = 0;
+    let activeListeners = false;
+
+    const getBackdrop = () => backdropRef?.current ?? null;
+
+    const cancelFrame = () => {
+      if (rafID !== null) {
+        window.cancelAnimationFrame(rafID);
+        rafID = null;
+      }
+    };
 
     const clearStyles = () => {
+      cancelFrame();
       content.style.transform = "";
       content.style.transition = "";
       content.style.opacity = "";
       content.style.willChange = "";
-      overlay.style.backgroundColor = "";
-      overlay.style.transition = "";
+      const backdrop = getBackdrop();
+      if (backdrop) {
+        backdrop.style.opacity = "";
+        backdrop.style.transition = "";
+        backdrop.style.willChange = "";
+      }
     };
 
     const cancelPendingTimer = () => {
@@ -250,23 +310,51 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
       }
     };
 
+    const detachActiveListeners = () => {
+      if (!activeListeners) return;
+      activeListeners = false;
+      overlay.removeEventListener("touchmove", onTouchMove);
+      overlay.removeEventListener("touchend", onTouchEnd);
+      overlay.removeEventListener("touchcancel", onTouchCancel);
+    };
+
     const snapBack = () => {
+      cancelFrame();
       cancelPendingTimer();
       content.style.transition = `transform ${SNAP_BACK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${SNAP_BACK_DURATION_MS}ms ease`;
       content.style.transform = "translate3d(0, 0, 0) scale(1)";
       content.style.opacity = "1";
-      overlay.style.transition = `background-color ${SNAP_BACK_DURATION_MS}ms ease`;
-      overlay.style.backgroundColor = "";
+      const backdrop = getBackdrop();
+      if (backdrop) {
+        backdrop.style.transition = `opacity ${SNAP_BACK_DURATION_MS}ms ease`;
+        backdrop.style.opacity = "1";
+      }
       settleTimer = window.setTimeout(() => {
         settleTimer = null;
         clearStyles();
       }, SNAP_BACK_DURATION_MS + 20);
     };
 
+    const scheduleDownDrag = (offsetY: number) => {
+      pendingY = offsetY;
+      if (rafID !== null) return;
+      rafID = window.requestAnimationFrame(() => {
+        rafID = null;
+        const progress = Math.min(1, pendingY / 260);
+        const scale = 1 - progress * 0.12;
+        content.style.transform = `translate3d(0, ${pendingY}px, 0) scale(${scale.toFixed(3)})`;
+        const backdrop = getBackdrop();
+        if (backdrop) {
+          backdrop.style.opacity = (1 - progress * 0.65).toFixed(3);
+        }
+      });
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("button, a, input, textarea")) return;
+      cancelFrame();
       cancelPendingTimer();
       const t = e.touches[0];
       const now = Date.now();
@@ -279,6 +367,17 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
         lastTime: now,
         locked: null,
       };
+      content.style.willChange = "transform";
+      const backdrop = getBackdrop();
+      if (backdrop) {
+        backdrop.style.willChange = "opacity";
+      }
+      if (!activeListeners) {
+        activeListeners = true;
+        overlay.addEventListener("touchmove", onTouchMove, { passive: false });
+        overlay.addEventListener("touchend", onTouchEnd, { passive: true });
+        overlay.addEventListener("touchcancel", onTouchCancel, { passive: true });
+      }
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -286,7 +385,12 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
       if (e.touches.length !== 1) {
         const wasDown = tracking.locked === "down";
         tracking = null;
-        if (wasDown) snapBack();
+        detachActiveListeners();
+        if (wasDown) {
+          snapBack();
+        } else {
+          clearStyles();
+        }
         return;
       }
       const t = e.touches[0];
@@ -300,33 +404,36 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
         if (Math.abs(dx) < HORIZONTAL_SLOP && Math.abs(dy) < VERTICAL_SLOP) return;
         if (dy > 0 && dy > Math.abs(dx) * 1.1) {
           tracking.locked = "down";
-          content.style.willChange = "transform";
           content.style.transition = "none";
-          overlay.style.transition = "none";
+          const backdrop = getBackdrop();
+          if (backdrop) {
+            backdrop.style.transition = "none";
+          }
         } else if (Math.abs(dx) > Math.abs(dy) * 1.1 && (onSwipeLeftRef.current || onSwipeRightRef.current)) {
           tracking.locked = "horizontal";
         } else {
           tracking.locked = "ignore";
+          tracking = null;
+          detachActiveListeners();
+          clearStyles();
           return;
         }
       }
 
       if (tracking.locked === "down") {
         e.preventDefault();
-        const offsetY = Math.max(0, dy);
-        const progress = Math.min(1, offsetY / 260);
-        const scale = 1 - progress * 0.12;
-        content.style.transform = `translate3d(0, ${offsetY}px, 0) scale(${scale.toFixed(3)})`;
-        overlay.style.backgroundColor = `rgba(0, 0, 0, ${(baseBackdropAlpha * (1 - progress * 0.65)).toFixed(3)})`;
+        scheduleDownDrag(Math.max(0, dy));
       }
     };
 
     const finish = (cancelled: boolean) => {
+      detachActiveListeners();
       if (!tracking) return;
       const state = tracking;
       tracking = null;
 
       if (state.locked === "horizontal") {
+        clearStyles();
         if (cancelled) return;
         const dx = state.lastX - state.startX;
         if (dx <= -56 && onSwipeLeftRef.current) {
@@ -337,8 +444,12 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
         return;
       }
 
-      if (state.locked !== "down") return;
+      if (state.locked !== "down") {
+        clearStyles();
+        return;
+      }
 
+      cancelFrame();
       const dy = Math.max(0, state.lastY - state.startY);
       const elapsed = Math.max(1, state.lastTime - state.startTime);
       const vy = dy / elapsed;
@@ -353,8 +464,11 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
       content.style.transition = "transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease";
       content.style.transform = `translate3d(0, ${Math.max(dy + 90, 180)}px, 0) scale(0.84)`;
       content.style.opacity = "0";
-      overlay.style.transition = "background-color 150ms ease";
-      overlay.style.backgroundColor = "rgba(0, 0, 0, 0)";
+      const backdrop = getBackdrop();
+      if (backdrop) {
+        backdrop.style.transition = "opacity 150ms ease";
+        backdrop.style.opacity = "0";
+      }
       settleTimer = window.setTimeout(() => {
         settleTimer = null;
         clearStyles();
@@ -366,16 +480,11 @@ export function useSwipeDownDismiss<O extends HTMLElement, C extends HTMLElement
     const onTouchCancel = () => finish(true);
 
     overlay.addEventListener("touchstart", onTouchStart, { passive: true });
-    overlay.addEventListener("touchmove", onTouchMove, { passive: false });
-    overlay.addEventListener("touchend", onTouchEnd, { passive: true });
-    overlay.addEventListener("touchcancel", onTouchCancel, { passive: true });
     return () => {
+      detachActiveListeners();
       cancelPendingTimer();
       clearStyles();
       overlay.removeEventListener("touchstart", onTouchStart);
-      overlay.removeEventListener("touchmove", onTouchMove);
-      overlay.removeEventListener("touchend", onTouchEnd);
-      overlay.removeEventListener("touchcancel", onTouchCancel);
     };
-  }, [overlayRef, contentRef, enabled, baseBackdropAlpha]);
+  }, [overlayRef, contentRef, backdropRef, enabled]);
 }
