@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.11.0] - 2026-12-06
+
+This release adds a channel-level Artifacts header button and side drawer, clickable inline `artifact:<slug>` chips across message streams and comments, and a universal expand/collapse toggle for the right-hand DetailPane so Artifacts, threads, tasks, and channel drawers can be read comfortably side by side.
+
+### Added
+- **Channel Artifacts header shortcut & side drawer**: Added an **Artifacts** button (with channel artifact count) next to Tasks/Members in the channel header that opens a `ChannelArtifactsDetail` drawer supporting `All` / `Pinned` filtering, quick channel-scoped artifact creation, and back-navigation from individual artifact views.
+- **Inline `artifact:<slug>` clickable chips**: Automatically recognizes `artifact:<slug>` references in plain text, inline code, and `[label](artifact:slug)` links across channel messages, thread/task comments, and artifact bodies, rendering compact chips with resolved titles/versions that open the target Artifact directly in the right-hand detail pane.
+- **Universal DetailPane expand & collapse**: Added an expand/collapse toggle button (`«` / `»`) to `PaneHeader` for all right-hand detail panes (Artifacts, Threads, Tasks, Agents, Channel Artifacts/Tasks/Members), widening the pane for comfortable reading (temporarily collapsing the left sidebar to a 56px rail on narrower viewports) and restoring the previous width and sidebar state on collapse or close.
+
 ## [6.10.0] - 2026-12-06
 
 This release adds in-file search for text/code attachment and local file previews, fullscreen mode (up to 600% zoom) for the image lightbox, inline attachment placeholders with draft persistence across conversations, a redesigned Desktop and iOS server picker, a full-bleed iOS app icon with mobile ergonomics fixes, and Go-derived macOS deployment target metadata.
