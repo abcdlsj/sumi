@@ -14,6 +14,7 @@ import {
   FileText,
   FolderInput,
   Hash,
+  KeyboardOff,
   Link2,
   ListPlus,
   Lock,
@@ -116,6 +117,7 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     if (kind === "channel_created") return `created #${p.slug ?? ""}`;
     if (kind === "channel_archived") return `archived #${p.slug ?? ""}`;
     if (kind === "channel_unarchived") return `unarchived #${p.slug ?? ""}`;
+    if (kind === "channel_member_joined") return p.self ? `joined #${p.slug ?? ""}` : `added ${p.display_name ?? "a member"}`;
     if (kind === "task_event") {
       if (p.op === "created") return `created #${p.task_number}`;
       if (p.op === "claimed") return `claimed #${p.task_number}`;
@@ -631,9 +633,17 @@ function MessageComposer({
   }
 
   const mobile = useIsMobile();
+  const [focused, setFocused] = useState(false);
 
   return (
-    <form onSubmit={(e) => void handleSend(e)} className={mobile ? "px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]" : "px-5 pt-1 pb-3.5"}>
+    <form
+      onSubmit={(e) => void handleSend(e)}
+      className={
+        mobile
+          ? "px-2.5 pt-1 pb-[max(0.375rem,calc(env(safe-area-inset-bottom,0px)-0.75rem))] focus-within:pb-1"
+          : "px-5 pt-1 pb-3.5"
+      }
+    >
       <div
         {...draft.dropProps}
         className={`relative bg-card border-[1.5px] rounded-[10px] focus-within:border-ink transition-[border-color,background-color] ${
@@ -712,7 +722,11 @@ function MessageComposer({
           }}
           onClick={mentions.detect}
           onPaste={draft.handlePaste}
-          onBlur={mentions.close}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            mentions.close();
+          }}
           onKeyDown={(e) => {
             if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
             if (mentions.handleKeyDown(e)) return;
@@ -741,7 +755,7 @@ function MessageComposer({
               <AtSign className="size-[18px]" />
             </button>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 md:gap-3">
             <span className={`font-mono text-label text-fg-4 hidden ${composer ? "" : "md:inline"}`}>
               {sendKey === "mod_enter" ? (
                 <>
@@ -753,6 +767,18 @@ function MessageComposer({
                 </>
               )}
             </span>
+            {mobile && focused && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => textRef.current?.blur()}
+                title="Hide keyboard"
+                aria-label="Hide keyboard"
+                className="size-[30px] rounded-control hover:bg-hover active:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
+              >
+                <KeyboardOff className="size-[17px]" />
+              </button>
+            )}
             <button
               type="submit"
               aria-label="Send"

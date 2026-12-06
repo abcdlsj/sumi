@@ -137,11 +137,25 @@ func (s *Service) InviteToChannel(ctx context.Context, actor domain.Member, chan
 		if err != nil || target.SpaceID != actor.SpaceID || target.RetiredAt != nil {
 			return domain.NewError(domain.CodeNotFound, "target member not found")
 		}
-		if _, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO conversation_members (conversation_id, space_id, member_id, joined_at) VALUES (?, ?, ?, ?)`,
 			c.ID, actor.SpaceID, target.ID, store.FormatTime(time.Now().UTC()),
-		); err != nil {
+		)
+		if err != nil {
 			return domain.WrapError(domain.CodeInternal, "invite member", err)
+		}
+		if rows, _ := res.RowsAffected(); rows > 0 {
+			_, evMsg, err := insertActionMessageTx(ctx, tx, actor, c.ID, domain.ActionChannelMemberJoined, map[string]any{
+				"channel_id":   c.ID,
+				"slug":         c.Slug,
+				"member_id":    target.ID,
+				"display_name": target.DisplayName,
+				"self":         actor.ID == target.ID,
+			})
+			if err != nil {
+				return err
+			}
+			events = append(events, evMsg)
 		}
 		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.members_changed", map[string]any{
 			"conversation_id": c.ID,

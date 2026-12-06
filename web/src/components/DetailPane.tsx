@@ -1,6 +1,6 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, KeyboardOff, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
@@ -404,8 +404,11 @@ export function ReplyBox({
     }
   }
 
+  const mobile = useIsMobile();
+  const [focused, setFocused] = useState(false);
+
   return (
-    <form onSubmit={submit} className="p-3 border-t border-line shrink-0">
+    <form onSubmit={submit} className="p-3 focus-within:pb-1.5 md:focus-within:pb-3 border-t border-line shrink-0">
       <div
         {...draft.dropProps}
         className={`relative rounded-container border bg-card focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
@@ -440,7 +443,11 @@ export function ReplyBox({
             }}
             onClick={mentions.detect}
             onPaste={draft.handlePaste}
-            onBlur={mentions.close}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
+              mentions.close();
+            }}
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
               if (mentions.handleKeyDown(e)) return;
@@ -453,6 +460,18 @@ export function ReplyBox({
             aria-label={placeholder}
             className="flex-1 min-h-8 px-1.5 py-1.5 text-callout leading-relaxed bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin"
           />
+          {mobile && focused && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => textRef.current?.blur()}
+              aria-label="Hide keyboard"
+              title="Hide keyboard"
+              className="size-8 rounded-chip hover:bg-hover active:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors shrink-0"
+            >
+              <KeyboardOff className="size-4" />
+            </button>
+          )}
           <button
             type="submit"
             aria-label="Send"

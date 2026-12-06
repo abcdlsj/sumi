@@ -68,14 +68,15 @@ const (
 type ActionKind string
 
 const (
-	ActionChannelCreated    ActionKind = "channel_created"
-	ActionChannelArchived   ActionKind = "channel_archived"
-	ActionChannelUnarchived ActionKind = "channel_unarchived"
-	ActionAgentCreated      ActionKind = "agent_created"
-	ActionTaskEvent         ActionKind = "task_event"
-	ActionActionCard        ActionKind = "action_card"
-	ActionWakePaused        ActionKind = "wake_paused"
-	ActionArtifactRef       ActionKind = "artifact_ref"
+	ActionChannelCreated      ActionKind = "channel_created"
+	ActionChannelArchived     ActionKind = "channel_archived"
+	ActionChannelUnarchived   ActionKind = "channel_unarchived"
+	ActionChannelMemberJoined ActionKind = "channel_member_joined"
+	ActionAgentCreated        ActionKind = "agent_created"
+	ActionTaskEvent           ActionKind = "task_event"
+	ActionActionCard          ActionKind = "action_card"
+	ActionWakePaused          ActionKind = "wake_paused"
+	ActionArtifactRef         ActionKind = "artifact_ref"
 )
 
 type ActionCardType string

@@ -90,12 +90,26 @@ func TestChannelMembershipIsExplicitForAgents(t *testing.T) {
 	}
 	spy.mu.Unlock()
 
-	// Inviting Kira grants access and enables wakes.
+	// Inviting Kira grants access, emits a single join action message, and enables wakes.
 	if err := svc.InviteToChannel(ctx, owner, ch.ID, kira.ID); err != nil {
 		t.Fatalf("invite Kira: %v", err)
 	}
-	if _, err := svc.ListMessages(ctx, kira, ListMessagesInput{ConversationID: ch.ID}); err != nil {
+	// Re-inviting an already-present member is a no-op and must not duplicate the join notice.
+	if err := svc.InviteToChannel(ctx, owner, ch.ID, kira.ID); err != nil {
+		t.Fatalf("re-invite Kira: %v", err)
+	}
+	listed, err := svc.ListMessages(ctx, kira, ListMessagesInput{ConversationID: ch.ID})
+	if err != nil {
 		t.Fatalf("invited Kira should read #design: %v", err)
+	}
+	var joinNotices int
+	for _, m := range listed.Messages {
+		if m.Kind == domain.MessageKindAction && m.ActionKind == domain.ActionChannelMemberJoined {
+			joinNotices++
+		}
+	}
+	if joinNotices != 1 {
+		t.Fatalf("expected 1 channel_member_joined action message, got %d", joinNotices)
 	}
 	res2, err := svc.SendMessage(ctx, owner, SendMessageInput{
 		ConversationID: ch.ID,

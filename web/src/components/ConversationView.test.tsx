@@ -526,4 +526,51 @@ describe("live agent status and DM header details", () => {
     fireEvent.click(within(heading).getByRole("button", { name: "Lin" }));
     expect(onOpenDetail).toHaveBeenCalledWith({ kind: "agent", memberID: errLin.id });
   });
+
+  it("renders channel_member_joined as a compact system divider bar", async () => {
+    messages = [
+      msg(1),
+      {
+        ...msg(2, lisi, ""),
+        kind: "action",
+        action_kind: "channel_member_joined",
+        payload_json: JSON.stringify({ channel_id: conv.id, slug: "eng", member_id: sam.id, display_name: "Sam", self: false }),
+      },
+    ];
+    renderView();
+    expect(await screen.findByText(/Lisi added Sam/)).toBeTruthy();
+  });
+
+  it("shows a Hide keyboard button in mobile composer only while focused and blurs on click", async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("max-width"),
+      media: q,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      renderView();
+      await screen.findByText("message 2");
+      const box = screen.getByRole("textbox", { name: "Message #engineering" });
+      expect(screen.queryByRole("button", { name: "Hide keyboard" })).toBeNull();
+
+      fireEvent.focus(box);
+      const hideBtn = screen.getByRole("button", { name: "Hide keyboard" });
+      expect(hideBtn).toBeTruthy();
+
+      const blurSpy = vi.spyOn(box, "blur");
+      fireEvent.click(hideBtn);
+      expect(blurSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.blur(box);
+      expect(screen.queryByRole("button", { name: "Hide keyboard" })).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
 });

@@ -1,3 +1,4 @@
+import ObjectiveC.runtime
 import SwiftUI
 import WebKit
 
@@ -130,6 +131,8 @@ private struct SumiWebView: UIViewRepresentable {
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.hideInputAccessoryView()
 
         context.coordinator.loadedURL = url
         context.coordinator.lastReloadToken = reloadToken
@@ -281,5 +284,45 @@ private struct SumiWebView: UIViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+private final class NoInputAccessoryTarget: NSObject {
+    @objc var inputAccessoryView: AnyObject? { nil }
+}
+
+private extension WKWebView {
+    /// Suppress WKContentView's default form accessory bar (`^ v ✓`) so the chat composer sits flush above the keyboard.
+    func hideInputAccessoryView() {
+        guard let target = scrollView.subviews.first(where: {
+            String(describing: type(of: $0)).hasPrefix("WKContent")
+        }) else {
+            return
+        }
+
+        let currentClass: AnyClass = type(of: target)
+        let currentName = String(cString: class_getName(currentClass))
+        let subclassName = "\(currentName)_SumiNoInputAccessory"
+        guard !currentName.hasSuffix("_SumiNoInputAccessory") else { return }
+
+        let subclass: AnyClass
+        if let existing = objc_lookUpClass(subclassName) {
+            subclass = existing
+        } else {
+            guard let created = objc_allocateClassPair(currentClass, subclassName, 0),
+                  let method = class_getInstanceMethod(
+                    NoInputAccessoryTarget.self,
+                    #selector(getter: NoInputAccessoryTarget.inputAccessoryView)
+                  ) else {
+                return
+            }
+            let imp = method_getImplementation(method)
+            let types = method_getTypeEncoding(method)
+            class_addMethod(created, #selector(getter: UIResponder.inputAccessoryView), imp, types)
+            objc_registerClassPair(created)
+            subclass = created
+        }
+
+        object_setClass(target, subclass)
     }
 }

@@ -1402,7 +1402,7 @@ export function Workbench({
           )}
 
           {detail && (
-            <div className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-safe animate-slide-in">
+            <div className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in">
               <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
                 <DetailPane
                   key={detailKey(detail)}
