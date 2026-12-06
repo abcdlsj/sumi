@@ -13,4 +13,5 @@
 .env.*
 !.env.example
 .DS_Store
+xcuserdata/
 /internal/webui/assets/dist/
