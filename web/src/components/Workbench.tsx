@@ -60,6 +60,7 @@ import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, type DetailTarget } from "./DetailPane";
+import { MobileHomeView } from "./MobileHome";
 import { ComputerStep } from "./Setup";
 import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
 import { WorkbenchSkeleton } from "./Skeletons";
@@ -1169,140 +1170,34 @@ export function Workbench({
             <>
               <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
                 {mobileTab === "home" && (
-                  <div className="h-full flex flex-col bg-nav min-h-0">
-                    <header className="h-[52px] px-3 border-b border-nav-line flex items-center justify-between gap-2 shrink-0">
-                      <Menu
-                        width={220}
-                        trigger={(open, toggle) => (
-                          <button
-                            type="button"
-                            onClick={toggle}
-                            aria-expanded={open}
-                            aria-label="Switch space"
-                            className="min-w-0 flex items-center gap-2 h-9 px-1.5 -ml-1 rounded-control hover:bg-nav-hover text-nav-fg-strong"
-                          >
-                            <span className="relative shrink-0">
-                              <span
-                                className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center"
-                                style={{ background: accentSwatch(boot.space.accent), color: accentForeground(boot.space.accent) }}
-                              >
-                                {(boot.space.name[0] ?? "S").toUpperCase()}
-                              </span>
-                              {spaces.some((sp) => sp.slug !== spaceSlug && (sp.needs_attention || sp.has_unread)) && (
-                                <span
-                                  aria-hidden
-                                  className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-[2px] ring-2 ring-[var(--nav)] ${
-                                    spaces.some((sp) => sp.slug !== spaceSlug && sp.needs_attention) ? "bg-accent" : "bg-nav-fg-2"
-                                  }`}
-                                />
-                              )}
-                            </span>
-                            <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
-                            <ChevronDown className="size-4 text-nav-fg-3 shrink-0" />
-                          </button>
-                        )}
-                      >
-                        {(close) => (
-                          <>
-                            {spaces.map((sp) => (
-                              <MenuItem
-                                key={sp.id}
-                                active={sp.slug === spaceSlug}
-                                onSelect={() => {
-                                  close();
-                                  if (sp.slug !== spaceSlug) onSwitchSpace?.(sp.slug);
-                                }}
-                              >
-                                <span className="flex items-center justify-between gap-2 w-full">
-                                  <span className="truncate">{sp.name}</span>
-                                  {sp.slug !== spaceSlug && (sp.needs_attention || sp.has_unread) && (
-                                    <span
-                                      aria-hidden
-                                      className={`size-2 rounded-[2px] shrink-0 ${sp.needs_attention ? "bg-accent" : "bg-nav-fg-2"}`}
-                                    />
-                                  )}
-                                </span>
-                              </MenuItem>
-                            ))}
-                            <MenuItem
-                              icon={<Plus />}
-                              onSelect={() => {
-                                close();
-                                setDialog("space");
-                              }}
-                            >
-                              New space
-                            </MenuItem>
-                          </>
-                        )}
-                      </Menu>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setDialog("jump")}
-                          aria-label="Jump to…"
-                          className="size-9 rounded-control text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
-                        >
-                          <Search className="size-[18px]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTheme(nextThemePref(theme))}
-                          aria-label={`Theme: ${currentThemeMeta.label} (switch to ${currentThemeMeta.nextLabel})`}
-                          title={`Theme: ${currentThemeMeta.label} · Click for ${currentThemeMeta.nextLabel}`}
-                          className="size-9 rounded-control text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
-                        >
-                          {theme === "system" ? <SunMoon className="size-[18px]" /> : theme === "light" ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
-                        </button>
-                      </div>
-                    </header>
-
-                    <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 scroll-nav">
-                      <SectionLabel
-                        action={canGovern ? <SectionAdd label="New channel" onClick={() => setDialog("channel")} /> : undefined}
-                      >
-                        Channels
-                      </SectionLabel>
-                      <div className="side-list">{ungroupedChannels.map(renderChannelRow)}</div>
-
-                      {channelGroups.map((g) => {
-                        const items = sortChannelsList(
-                          g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
-                          channelSort,
-                        );
-                        return (
-                          <div key={g.id} className="mt-1">
-                            <SectionLabel>{g.name}</SectionLabel>
-                            <div className="side-list">{items.map(renderChannelRow)}</div>
-                          </div>
-                        );
-                      })}
-
-                      <div className="mt-1">
-                        <SectionLabel action={canGovern ? <SectionAdd label="New agent" onClick={() => openNewAgentDialog()} /> : undefined}>
-                          Agents
-                        </SectionLabel>
-                        <div className="side-list">{agents.map(memberRow)}</div>
-                      </div>
-
-                      {people.length > 0 && (
-                        <div className="mt-1">
-                          <SectionLabel>People</SectionLabel>
-                          <div className="side-list">{people.map(memberRow)}</div>
-                        </div>
-                      )}
-                    </div>
-
-                    {reconnecting && (
-                      <div
-                        role="status"
-                        className="mx-3 mb-2 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center gap-2 text-footnote font-medium"
-                      >
-                        <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
-                        <span>Reconnecting…</span>
-                      </div>
-                    )}
-                  </div>
+                  <MobileHomeView
+                    boot={boot}
+                    spaces={spaces}
+                    spaceSlug={spaceSlug}
+                    onSwitchSpace={onSwitchSpace}
+                    onNewSpace={() => setDialog("space")}
+                    theme={theme}
+                    themeMeta={currentThemeMeta}
+                    onToggleTheme={() => setTheme(nextThemePref(theme))}
+                    ungroupedChannels={ungroupedChannels}
+                    channelGroups={channelGroups}
+                    channelByID={channelByID}
+                    channelSort={channelSort}
+                    onChannelSort={setChannelSort}
+                    sortChannels={sortChannelsList}
+                    onToggleGroupCollapse={toggleGroupCollapse}
+                    agents={agents}
+                    people={people}
+                    dms={dms}
+                    draftConvIDs={draftConvIDs}
+                    canGovern={canGovern}
+                    reconnecting={reconnecting}
+                    onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
+                    onOpenDM={(memberID) => void openOrCreateDM(memberID)}
+                    onOpenJump={() => setDialog("jump")}
+                    onNewChannel={() => setDialog("channel")}
+                    onNewAgent={() => openNewAgentDialog()}
+                  />
                 )}
 
                 {mobileTab === "inbox" && (
