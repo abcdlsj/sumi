@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.12.0] - 2026-12-07
+
+This release redesigns the mobile Home view with collapsible grouped channel lists and quick jump, adds iOS touch gestures (left-edge swipe back and lightbox swipe-down dismiss) and a downward-arrow keyboard dismiss button, unifies hover tooltips with a Sumi-styled `TooltipHost`, aligns the Tasks grid and mobile headers, and emits channel join notices.
+
+### Added
+- **Redesigned mobile Home view**: Rebuilt mobile Home with `--bg` grouped cards, a top `Jump to channel or agent…` bar, channel sorting (`Unread first` / `Default order` / `A–Z`), synced collapsible Channel Groups with rolled-up unread/@ badges, automatic folding of overflow read channels (`Show N more`), and richer Agent activity rows.
+- **iOS touch navigation gestures**: Added touch-only left-edge swipe-right back navigation for full-screen `DetailPane` and `ConversationView` (disabling WKWebView back/forward gestures so in-app swipes take priority) plus downward-swipe dismiss and horizontal gallery swipes in `ImageLightbox`, without affecting desktop.
+- **Mobile composer & channel header ergonomics**: Added a downward-arrow keyboard dismiss button while typing on mobile, an inline channel switcher in compact headers, collapsed secondary header actions into a `More` menu, and tuned mobile typography and safe-area spacing.
+- **Unified `TooltipHost` & channel join notices**: Replaced raw browser hover tooltips with a Sumi-styled `TooltipHost` (using native `750ms` hover delay), and emitted subtle channel join system notices when members join a channel.
+
+### Fixed
+- **Tasks grid alignment & mobile `ViewHeader` overflow**: Aligned `TasksView` headers and rows on a shared CSS Grid on desktop, switched to a compact two-line mobile layout, prevented `HeaderTabs` wrapping, and split mobile `ViewHeader` into two rows so action buttons are never pushed off-screen.
+- **Compact channel header title truncation**: Fixed premature channel title truncation in compact mobile headers.
+
 ## [6.11.0] - 2026-12-06
 
 This release adds a channel-level Artifacts header button and side drawer, clickable inline `artifact:<slug>` chips across message streams and comments, and a universal expand/collapse toggle for the right-hand DetailPane so Artifacts, threads, tasks, and channel drawers can be read comfortably side by side.
