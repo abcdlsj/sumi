@@ -499,7 +499,14 @@ function MessageComposer({
         el.setSelectionRange(next.length, next.length);
       });
     };
-    textRef.current?.focus();
+    // Avoid popping the software keyboard when opening/switching conversations on touch/mobile devices.
+    const isTouchOrMobile =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      (window.matchMedia("(max-width: 767px)").matches || window.matchMedia("(pointer: coarse)").matches);
+    if (!isTouchOrMobile) {
+      textRef.current?.focus();
+    }
     return () => {
       focusRef.current = null;
       quoteRef.current = null;

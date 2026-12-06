@@ -29,35 +29,35 @@ var offlinePageTmpl = template.Must(template.New("offline").Parse(`<!doctype htm
 <title>Sumi — Server Disconnected</title>
 <style>
   :root {
-    --bg: #f6f6f8;
+    --bg: #f7f6f3;
     --card: #ffffff;
-    --subtle: #f1f2f5;
-    --line: rgba(15, 23, 42, 0.10);
-    --line-strong: rgba(15, 23, 42, 0.16);
-    --fg: #111318;
-    --fg-2: #475060;
-    --fg-3: #768091;
-    --accent: #e55b3c;
-    --accent-hover: #d14d30;
-    --accent-soft: rgba(229, 91, 60, 0.11);
-    --danger: #d94646;
-    --danger-soft: rgba(217, 70, 70, 0.10);
+    --subtle: #f5f4f1;
+    --line: rgba(23, 21, 21, 0.12);
+    --line-strong: rgba(23, 21, 21, 0.28);
+    --fg: #171515;
+    --fg-2: rgba(23, 21, 21, 0.8);
+    --fg-3: rgba(23, 21, 21, 0.58);
+    --accent: #f0602f;
+    --accent-hover: #dc5323;
+    --accent-soft: #fde8df;
+    --danger: #cf3a1c;
+    --danger-soft: #fdebe5;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141416;
-      --card: #1c1d20;
-      --subtle: #24262b;
-      --line: rgba(255, 255, 255, 0.09);
-      --line-strong: rgba(255, 255, 255, 0.16);
-      --fg: #f3f4f6;
-      --fg-2: #b4bac6;
-      --fg-3: #838a98;
-      --accent: #f26c4f;
-      --accent-hover: #e55b3c;
-      --accent-soft: rgba(242, 108, 79, 0.14);
-      --danger: #f87171;
-      --danger-soft: rgba(248, 113, 113, 0.12);
+      --bg: #151514;
+      --card: #1d1d1b;
+      --subtle: #262624;
+      --line: rgba(250, 250, 245, 0.10);
+      --line-strong: rgba(250, 250, 245, 0.22);
+      --fg: #e6e6e2;
+      --fg-2: rgba(230, 230, 226, 0.78);
+      --fg-3: rgba(230, 230, 226, 0.54);
+      --accent: #f0602f;
+      --accent-hover: #dc5323;
+      --accent-soft: rgba(240, 96, 47, 0.16);
+      --danger: #f2784b;
+      --danger-soft: rgba(242, 120, 75, 0.14);
     }
   }
   * { box-sizing: border-box; }

@@ -1,4 +1,121 @@
 import SwiftUI
+import UIKit
+
+enum SumiTheme {
+    static let bg = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0x15 / 255.0, green: 0x15 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+            : UIColor(red: 0xF7 / 255.0, green: 0xF6 / 255.0, blue: 0xF3 / 255.0, alpha: 1)
+    })
+
+    static let panel = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0x1D / 255.0, green: 0x1D / 255.0, blue: 0x1B / 255.0, alpha: 1)
+            : UIColor.white
+    })
+
+    static let subtle = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0x26 / 255.0, green: 0x26 / 255.0, blue: 0x24 / 255.0, alpha: 1)
+            : UIColor(red: 0xF5 / 255.0, green: 0xF4 / 255.0, blue: 0xF1 / 255.0, alpha: 1)
+    })
+
+    static let line = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xF5 / 255.0, alpha: 0.11)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.12)
+    })
+
+    static let lineStrong = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xF5 / 255.0, alpha: 0.22)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.24)
+    })
+
+    static let fg = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xE6 / 255.0, green: 0xE6 / 255.0, blue: 0xE2 / 255.0, alpha: 1)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 1)
+    })
+
+    static let fgSecondary = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xE6 / 255.0, green: 0xE6 / 255.0, blue: 0xE2 / 255.0, alpha: 0.64)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.60)
+    })
+
+    static let fgTertiary = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xE6 / 255.0, green: 0xE6 / 255.0, blue: 0xE2 / 255.0, alpha: 0.44)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.44)
+    })
+
+    static let accent = Color(red: 0xF0 / 255.0, green: 0x60 / 255.0, blue: 0x2F / 255.0)
+    static let accentSoft = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xF0 / 255.0, green: 0x60 / 255.0, blue: 0x2F / 255.0, alpha: 0.16)
+            : UIColor(red: 0xFD / 255.0, green: 0xE8 / 255.0, blue: 0xDF / 255.0, alpha: 1)
+    })
+
+    static let online = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0x86 / 255.0, green: 0xD3 / 255.0, blue: 0x47 / 255.0, alpha: 1)
+            : UIColor(red: 0x2F / 255.0, green: 0x7D / 255.0, blue: 0x14 / 255.0, alpha: 1)
+    })
+
+    static let danger = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xF2 / 255.0, green: 0x78 / 255.0, blue: 0x4B / 255.0, alpha: 1)
+            : UIColor(red: 0xCF / 255.0, green: 0x3A / 255.0, blue: 0x1C / 255.0, alpha: 1)
+    })
+
+    static let dangerSoft = Color(UIColor { t in
+        t.userInterfaceStyle == .dark
+            ? UIColor(red: 0xF2 / 255.0, green: 0x78 / 255.0, blue: 0x4B / 255.0, alpha: 0.14)
+            : UIColor(red: 0xFD / 255.0, green: 0xEB / 255.0, blue: 0xE5 / 255.0, alpha: 1)
+    })
+}
+
+struct SumiBrandMark: View {
+    var size: CGFloat = 38
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.506, blue: 0.322),
+                            Color(red: 0.941, green: 0.376, blue: 0.180),
+                            Color(red: 0.831, green: 0.259, blue: 0.102),
+                        ],
+                        center: UnitPoint(x: 0.28, y: 0.16),
+                        startRadius: 0,
+                        endRadius: size * 0.95
+                    )
+                )
+
+            // Two interlocking Sumi dialogue slabs (Human rounded + Agent architectural).
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.13, style: .continuous)
+                    .fill(Color(red: 1.0, green: 0.984, blue: 0.957))
+                    .frame(width: size * 0.42, height: size * 0.28)
+                    .offset(x: -size * 0.11, y: -size * 0.12)
+
+                RoundedRectangle(cornerRadius: size * 0.09, style: .continuous)
+                    .fill(Color(red: 0.98, green: 0.91, blue: 0.88))
+                    .frame(width: size * 0.36, height: size * 0.27)
+                    .offset(x: size * 0.12, y: size * 0.13)
+            }
+            .rotationEffect(.degrees(-8))
+        }
+        .frame(width: size, height: size)
+        .overlay(
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+        )
+    }
+}
 
 struct ConnectView: View {
     @ObservedObject var store: ServerStore
@@ -6,219 +123,286 @@ struct ConnectView: View {
     var onDismiss: (() -> Void)?
 
     @State private var inputURL: String = ""
-    @State private var busy = false
+    @State private var connectingTarget: String?
     @State private var errorMessage: String?
     @FocusState private var fieldFocused: Bool
 
-    private let accent = Color(red: 0.96, green: 0.44, blue: 0.22)
+    private var busy: Bool { connectingTarget != nil }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(uiColor: .systemBackground)
+                SumiTheme.bg
                     .ignoresSafeArea()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         header
-                        connectCard
                         if !store.recentServers.isEmpty {
                             recentSection
                         }
+                        connectCard
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.top, isModal ? 12 : 44)
-                    .padding(.bottom, 32)
+                    .padding(.horizontal, 20)
+                    .padding(.top, isModal ? 12 : 40)
+                    .padding(.bottom, 36)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if isModal {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { onDismiss?() }
+                        Button("Close") { onDismiss?() }
+                            .foregroundStyle(SumiTheme.fg)
                     }
                 }
             }
             .onAppear {
-                if inputURL.isEmpty {
-                    inputURL = store.activeURL?.absoluteString ?? store.recentServers.first ?? ""
+                if inputURL.isEmpty && store.recentServers.isEmpty {
+                    inputURL = store.activeURL?.absoluteString ?? ""
                 }
             }
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(accent)
-                    .frame(width: 34, height: 34)
-                    .overlay(
-                        Image(systemName: "bubble.left.and.bubble.right.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                    )
-                Text("Sumi")
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-            }
-
-            Text(isModal ? "Switch Sumi server" : "Connect to your Sumi server")
-                .font(.system(size: 26, weight: .bold))
-                .tracking(-0.4)
-                .padding(.top, 4)
-
-            Text("Enter the address of your remote Sumi server (HTTPS, Tailscale, or LAN) to open your spaces and agents.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var connectCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("SERVER URL")
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                Image(systemName: "globe")
-                    .foregroundStyle(.secondary)
-                TextField(text: $inputURL, prompt: Text(verbatim: "https://sumi.example.com")) {
-                    Text("Server URL")
-                }
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .font(.system(.subheadline, design: .monospaced))
-                    .focused($fieldFocused)
-                    .onSubmit { connect() }
-
-                if !inputURL.isEmpty {
-                    Button {
-                        inputURL = ""
-                        errorMessage = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 11) {
+                SumiBrandMark(size: 38)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Sumi")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(SumiTheme.fg)
+                    if let active = store.activeURL, isModal {
+                        Text(ServerStore.displayLabel(for: active))
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(SumiTheme.fgSecondary)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
                 }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(fieldFocused ? accent : Color(uiColor: .separator).opacity(0.6), lineWidth: fieldFocused ? 1.5 : 1)
-            )
-
-            if let errorMessage {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundStyle(.red)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            Button(action: connect) {
-                HStack(spacing: 8) {
-                    if busy {
-                        ProgressView()
-                            .tint(.white)
-                    }
-                    Text(busy ? "Connecting…" : "Connect")
-                        .font(.headline)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy ? accent.opacity(0.45) : accent)
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(isModal ? "Switch server" : "Connect to a server")
+                    .font(.system(size: 26, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(SumiTheme.fg)
+
+                Text("Use HTTPS, Tailscale MagicDNS, or a LAN address.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(SumiTheme.fgSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .disabled(inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+            .padding(.top, 2)
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 1)
-        )
     }
 
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("RECENT SERVERS")
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("SERVERS")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .tracking(0.6)
+                .foregroundStyle(SumiTheme.fgTertiary)
+                .padding(.leading, 2)
 
             VStack(spacing: 0) {
                 ForEach(Array(store.recentServers.enumerated()), id: \.element) { idx, raw in
-                    HStack(spacing: 10) {
+                    let isActive = store.activeURL?.absoluteString == raw
+                    let parsed = URL(string: raw)
+                    let hostLabel = parsed.map(ServerStore.displayLabel(for:)) ?? raw
+                    let scheme = parsed?.scheme?.uppercased()
+
+                    HStack(spacing: 12) {
                         Button {
-                            inputURL = raw
-                            connect()
+                            connect(to: raw, targetKey: raw)
                         } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: store.activeURL?.absoluteString == raw ? "checkmark.circle.fill" : "clock")
-                                    .foregroundStyle(store.activeURL?.absoluteString == raw ? accent : .secondary)
-                                Text(raw)
-                                    .font(.system(.subheadline, design: .monospaced))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(isActive ? SumiTheme.online : SumiTheme.lineStrong)
+                                    .frame(width: 8, height: 8)
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(hostLabel)
+                                            .font(.system(size: 15.5, weight: .semibold))
+                                            .foregroundStyle(SumiTheme.fg)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+
+                                        if let scheme, scheme == "HTTPS" || scheme == "HTTP" {
+                                            Text(scheme)
+                                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                                .foregroundStyle(SumiTheme.fgSecondary)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 2)
+                                                .background(SumiTheme.subtle, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        }
+                                    }
+
+                                    Text(raw)
+                                        .font(.system(size: 12.5, design: .monospaced))
+                                        .foregroundStyle(SumiTheme.fgSecondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+
+                                Spacer(minLength: 4)
+
+                                if connectingTarget == raw {
+                                    ProgressView()
+                                        .tint(SumiTheme.accent)
+                                } else if isActive {
+                                    Text("Active")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(SumiTheme.online)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(busy)
 
-                        Button {
-                            store.removeRecent(raw)
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .padding(6)
+                        if !isActive {
+                            Button {
+                                store.removeRecent(raw)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(SumiTheme.fgTertiary)
+                                    .frame(width: 30, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                            .accessibilityLabel("Remove \(hostLabel)")
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
+                    .padding(.vertical, 13)
 
                     if idx < store.recentServers.count - 1 {
-                        Divider().padding(.leading, 40)
+                        Rectangle()
+                            .fill(SumiTheme.line)
+                            .frame(height: 1)
+                            .padding(.leading, 34)
                     }
                 }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 1)
+                    .strokeBorder(SumiTheme.line, lineWidth: 1)
             )
         }
     }
 
-    private func connect() {
-        let candidate = inputURL
-        busy = true
+    private var connectCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(store.recentServers.isEmpty ? "SERVER ADDRESS" : "CONNECT TO ANOTHER SERVER")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .tracking(0.6)
+                .foregroundStyle(SumiTheme.fgTertiary)
+                .padding(.leading, 2)
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    TextField(text: $inputURL, prompt: Text(verbatim: "https://sumi.example.com").foregroundColor(SumiTheme.fgTertiary)) {
+                        Text("Server URL")
+                    }
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .font(.system(size: 15, design: .monospaced))
+                    .foregroundStyle(SumiTheme.fg)
+                    .focused($fieldFocused)
+                    .onSubmit {
+                        connect(to: inputURL, targetKey: "custom")
+                    }
+
+                    if !inputURL.isEmpty {
+                        Button {
+                            inputURL = ""
+                            errorMessage = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(SumiTheme.fgTertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 13)
+                .frame(height: 46)
+                .background(SumiTheme.subtle, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(fieldFocused ? SumiTheme.accent : SumiTheme.lineStrong, lineWidth: fieldFocused ? 1.5 : 1)
+                )
+
+                if let errorMessage {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 14))
+                            .padding(.top, 1)
+                        Text(errorMessage)
+                            .font(.system(size: 13.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(SumiTheme.danger)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(SumiTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+
+                Button {
+                    connect(to: inputURL, targetKey: "custom")
+                } label: {
+                    HStack(spacing: 8) {
+                        if connectingTarget == "custom" {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(connectingTarget == "custom" ? "Connecting…" : "Connect")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(
+                        inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy
+                            ? SumiTheme.accent.opacity(0.45)
+                            : SumiTheme.accent,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .foregroundStyle(.white)
+                }
+                .disabled(inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+            }
+            .padding(16)
+            .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(SumiTheme.line, lineWidth: 1)
+            )
+        }
+    }
+
+    private func connect(to candidate: String, targetKey: String) {
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !busy else { return }
+        connectingTarget = targetKey
         errorMessage = nil
         fieldFocused = false
         Task {
             do {
-                _ = try await store.verifyAndConnect(candidate)
-                busy = false
+                _ = try await store.verifyAndConnect(trimmed)
+                connectingTarget = nil
                 onDismiss?()
             } catch {
                 errorMessage = error.localizedDescription
-                busy = false
+                connectingTarget = nil
             }
         }
     }

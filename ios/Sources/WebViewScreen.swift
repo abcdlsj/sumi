@@ -11,80 +11,86 @@ struct WebViewScreen: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemBackground)
+            SumiTheme.bg
                 .ignoresSafeArea()
 
             SumiWebView(
                 url: serverURL,
                 reloadToken: reloadToken,
                 isLoading: $isLoading,
-                loadError: $loadError
+                loadError: $loadError,
+                onSwitchServer: onSwitchServer,
+                onReload: {
+                    loadError = nil
+                    reloadToken = UUID()
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(edges: .bottom)
 
             if isLoading && loadError == nil {
                 ProgressView()
-                    .tint(Color(red: 0.96, green: 0.44, blue: 0.22))
+                    .tint(SumiTheme.accent)
             }
 
             if let loadError {
                 offlineOverlay(message: loadError)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            Menu {
-                Section(ServerStore.displayLabel(for: serverURL)) {
-                    Button {
-                        loadError = nil
-                        reloadToken = UUID()
-                    } label: {
-                        Label("Reload", systemImage: "arrow.clockwise")
-                    }
-                    Button(action: onSwitchServer) {
-                        Label("Switch Server", systemImage: "globe")
-                    }
-                }
-            } label: {
-                Image(systemName: "globe")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5))
-            }
-            .accessibilityLabel("Server options")
-            .padding(.top, 10)
-            .padding(.trailing, 12)
-        }
     }
 
     private func offlineOverlay(message: String) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 30))
-                .foregroundStyle(.secondary)
-            Text("Couldn't reach Sumi server")
-                .font(.headline)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-            HStack(spacing: 12) {
-                Button("Retry") {
+        VStack(spacing: 16) {
+            SumiBrandMark(size: 46)
+                .opacity(0.9)
+
+            VStack(spacing: 6) {
+                Text("Couldn't reach server")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(SumiTheme.fg)
+
+                Text(ServerStore.displayLabel(for: serverURL))
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(SumiTheme.fgSecondary)
+
+                Text(message)
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(SumiTheme.fgSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 4)
+                    .padding(.horizontal, 28)
+            }
+
+            HStack(spacing: 10) {
+                Button {
                     loadError = nil
                     reloadToken = UUID()
+                } label: {
+                    Text("Retry")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                        .frame(height: 44)
+                        .background(SumiTheme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.96, green: 0.44, blue: 0.22))
 
-                Button("Switch Server", action: onSwitchServer)
-                    .buttonStyle(.bordered)
+                Button(action: onSwitchServer) {
+                    Text("Switch Server")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(SumiTheme.fg)
+                        .padding(.horizontal, 18)
+                        .frame(height: 44)
+                        .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(SumiTheme.lineStrong, lineWidth: 1)
+                        )
+                }
             }
-            .padding(.top, 4)
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
+        .background(SumiTheme.bg.ignoresSafeArea())
     }
 }
 
@@ -93,9 +99,17 @@ private struct SumiWebView: UIViewRepresentable {
     let reloadToken: UUID
     @Binding var isLoading: Bool
     @Binding var loadError: String?
+    let onSwitchServer: () -> Void
+    let onReload: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(serverOrigin: originString(url), isLoading: $isLoading, loadError: $loadError)
+        Coordinator(
+            serverOrigin: originString(url),
+            isLoading: $isLoading,
+            loadError: $loadError,
+            onSwitchServer: onSwitchServer,
+            onReload: onReload
+        )
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -103,13 +117,19 @@ private struct SumiWebView: UIViewRepresentable {
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
 
+        let controller = WKUserContentController()
+        controller.add(context.coordinator, name: "sumiIOS")
+        controller.addUserScript(Self.bridgeUserScript(for: url))
+        config.userContentController = controller
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.isOpaque = false
         webView.backgroundColor = .clear
-        webView.scrollView.contentInsetAdjustmentBehavior = .automatic
+        webView.scrollView.backgroundColor = .clear
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
 
         context.coordinator.loadedURL = url
         context.coordinator.lastReloadToken = reloadToken
@@ -119,11 +139,37 @@ private struct SumiWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.serverOrigin = originString(url)
+        context.coordinator.onSwitchServer = onSwitchServer
+        context.coordinator.onReload = onReload
         if context.coordinator.loadedURL != url || context.coordinator.lastReloadToken != reloadToken {
+            webView.configuration.userContentController.removeAllUserScripts()
+            webView.configuration.userContentController.addUserScript(Self.bridgeUserScript(for: url))
             context.coordinator.loadedURL = url
             context.coordinator.lastReloadToken = reloadToken
             webView.load(URLRequest(url: url))
         }
+    }
+
+    private static func bridgeUserScript(for url: URL) -> WKUserScript {
+        let label = ServerStore.displayLabel(for: url)
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let raw = url.absoluteString
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let js = """
+        window.__SUMI_IOS__ = {
+          serverLabel: "\(label)",
+          serverUrl: "\(raw)",
+          openServerPicker: function() {
+            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "switchServer" });
+          },
+          reload: function() {
+            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "reload" });
+          }
+        };
+        """
+        return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
     private func originString(_ url: URL) -> String {
@@ -134,17 +180,40 @@ private struct SumiWebView: UIViewRepresentable {
         return comps.string ?? url.absoluteString
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var serverOrigin: String
         var loadedURL: URL?
         var lastReloadToken: UUID?
         @Binding var isLoading: Bool
         @Binding var loadError: String?
+        var onSwitchServer: () -> Void
+        var onReload: () -> Void
 
-        init(serverOrigin: String, isLoading: Binding<Bool>, loadError: Binding<String?>) {
+        init(
+            serverOrigin: String,
+            isLoading: Binding<Bool>,
+            loadError: Binding<String?>,
+            onSwitchServer: @escaping () -> Void,
+            onReload: @escaping () -> Void
+        ) {
             self.serverOrigin = serverOrigin
             self._isLoading = isLoading
             self._loadError = loadError
+            self.onSwitchServer = onSwitchServer
+            self.onReload = onReload
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "sumiIOS",
+                  let body = message.body as? [String: Any],
+                  let action = body["action"] as? String else { return }
+            DispatchQueue.main.async {
+                if action == "switchServer" {
+                    self.onSwitchServer()
+                } else if action == "reload" {
+                    self.onReload()
+                }
+            }
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

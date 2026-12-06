@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DesktopServerTrigger } from "./DesktopServer";
 import {
   Archive,
   ArchiveRestore,
@@ -847,7 +848,7 @@ function AgentList({
                         type="button"
                         onClick={() => onInspect(m.id)}
                         aria-current={selected || undefined}
-                        className="min-w-0 flex-1 pl-6 pr-2 py-3 flex items-center gap-3 text-left"
+                        className="min-w-0 flex-1 pl-4 pr-4 @[640px]:pl-6 @[640px]:pr-2 py-3.5 @[640px]:py-3 flex items-center gap-3.5 @[640px]:gap-3 text-left"
                       >
                         <MemberAvatar
                           id={m.id}
@@ -859,10 +860,10 @@ function AgentList({
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2 min-w-0">
-                            <span className="text-callout font-semibold text-fg truncate">{m.display_name}</span>
+                            <span className="text-callout font-semibold text-fg shrink-0 max-w-full truncate">{m.display_name}</span>
                             {st === "working" || st === "error" ? (
                               <span
-                                className={`text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
+                                className={`hidden @[640px]:inline text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
                                 title={[agentStatusText(boot, m), st === "working" ? activityLabel(ag?.activity) : ag?.last_error_detail].filter(Boolean).join(" · ")}
                               >
                                 {agentStatusText(boot, m)}
@@ -872,6 +873,13 @@ function AgentList({
                               </span>
                             ) : null}
                           </span>
+                          {(st === "working" || st === "error") && (
+                            <span
+                              className={`@[640px]:hidden block text-footnote truncate mt-0.5 ${st === "error" ? "text-danger" : "text-busy"}`}
+                            >
+                              {agentStatusText(boot, m)}
+                            </span>
+                          )}
                           <span className="block text-footnote text-fg-3 truncate mt-0.5" title={ag?.role_text}>
                             {ag?.role_text || "No role defined."}
                           </span>
@@ -898,7 +906,7 @@ function AgentList({
                           <span className="truncate">{comp?.name ?? "No computer"}</span>
                         </span>
                       </button>
-                      <div className="pr-5 w-[84px] flex items-center justify-end gap-0.5 shrink-0">
+                      <div className="hidden @[640px]:flex pr-5 w-[84px] items-center justify-end gap-0.5 shrink-0">
                         {onOpenDM && (
                           <IconButton
                             label={`Message ${m.display_name}`}
@@ -2229,9 +2237,12 @@ export function AdminPanel({
                       <div className="font-mono text-caption text-fg-4 truncate">@{boot.current_member.display_name}</div>
                     </div>
                   </div>
-                  <Button variant="danger" size="sm" icon={<LogOut />} onClick={onLogout}>
-                    Sign out
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <DesktopServerTrigger variant="pill" />
+                    <Button variant="danger" size="sm" icon={<LogOut />} onClick={onLogout}>
+                      Sign out
+                    </Button>
+                  </div>
                 </div>
               </section>
 

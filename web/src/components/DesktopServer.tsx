@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Globe, Server } from "lucide-react";
+import { AlertCircle, Check, Globe, Loader2, Server, X } from "lucide-react";
 import {
   fetchDesktopServer,
   formatServerLabel,
@@ -7,9 +7,70 @@ import {
   switchDesktopServer,
   type DesktopServerState,
 } from "../shell";
-import { Button, Field, Modal, Segmented } from "./ui";
+import { Button, Modal } from "./ui";
+
+declare global {
+  interface Window {
+    __SUMI_IOS__?: {
+      serverLabel?: string;
+      serverUrl?: string;
+      openServerPicker: () => void;
+      reload?: () => void;
+    };
+  }
+}
 
 export const DEFAULT_LOCAL_SERVER_URL = "http://127.0.0.1:8087";
+const RECENT_SERVERS_KEY = "sumi.desktop.recent_servers";
+const MAX_RECENT_SERVERS = 6;
+
+function readRecentServers(defaultLocalUrl: string): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SERVERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>([defaultLocalUrl]);
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== "string") continue;
+      const trimmed = item.trim().replace(/\/+$/, "");
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+      if (out.length >= MAX_RECENT_SERVERS) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentServers(list: string[]) {
+  try {
+    localStorage.setItem(RECENT_SERVERS_KEY, JSON.stringify(list.slice(0, MAX_RECENT_SERVERS)));
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+}
+
+function rememberRemoteServer(url: string, defaultLocalUrl: string): string[] {
+  const normalized = url.trim().replace(/\/+$/, "");
+  const existing = readRecentServers(defaultLocalUrl);
+  if (!normalized || normalized === defaultLocalUrl) return existing;
+  const next = [normalized, ...existing.filter((u) => u !== normalized)].slice(0, MAX_RECENT_SERVERS);
+  writeRecentServers(next);
+  return next;
+}
+
+function schemeLabel(rawUrl: string): string | null {
+  try {
+    const scheme = new URL(rawUrl).protocol.replace(":", "").toUpperCase();
+    return scheme === "HTTPS" || scheme === "HTTP" ? scheme : null;
+  } catch {
+    return null;
+  }
+}
 
 export function useDesktopServer() {
   const bridge = getDesktopBridge();
@@ -42,13 +103,29 @@ export function useDesktopServer() {
 export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "rail" | "pill"; surface?: "page" | "nav" }) {
   const { bridge, setState, defaultLocalUrl, currentUrl, isLocal, label } = useDesktopServer();
   const [open, setOpen] = useState(false);
+  const iosBridge = typeof window !== "undefined" ? window.__SUMI_IOS__ : undefined;
 
-  if (!bridge) return null;
+  if (!bridge && !iosBridge) return null;
 
   const pillClasses =
     surface === "nav"
       ? "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-nav-fg-2 hover:text-nav-fg-strong hover:bg-nav-hover border border-nav-line transition-colors"
       : "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-container text-footnote text-fg-2 hover:text-fg hover:bg-hover bg-card border border-line transition-colors";
+
+  if (!bridge && iosBridge) {
+    const iosLabel = iosBridge.serverLabel || formatServerLabel(iosBridge.serverUrl || window.location.origin, false);
+    return (
+      <button
+        type="button"
+        onClick={() => iosBridge.openServerPicker()}
+        aria-label={`Server: ${iosLabel}`}
+        className={pillClasses}
+      >
+        <Globe className="size-3.5 text-accent" />
+        <span className="font-mono truncate max-w-[220px]">{iosLabel}</span>
+      </button>
+    );
+  }
 
   return (
     <>
@@ -85,7 +162,11 @@ export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "
         defaultLocalUrl={defaultLocalUrl}
         isLocal={isLocal}
         onSwitch={async (target) => {
+          if (!bridge) return;
           const next = await switchDesktopServer(bridge, target);
+          if (!next.is_local) {
+            rememberRemoteServer(next.server_url, next.default_local_url || defaultLocalUrl);
+          }
           setState(next);
           setOpen(false);
         }}
@@ -109,86 +190,215 @@ function DesktopServerDialog({
   isLocal: boolean;
   onSwitch: (target: string) => Promise<void>;
 }) {
-  const [mode, setMode] = useState<"local" | "remote">(isLocal ? "local" : "remote");
-  const [remoteUrl, setRemoteUrl] = useState(isLocal ? "" : currentUrl);
-  const [busy, setBusy] = useState(false);
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [recentServers, setRecentServers] = useState<string[]>([]);
+  const [switchingTarget, setSwitchingTarget] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setMode(isLocal ? "local" : "remote");
-      setRemoteUrl(isLocal ? "" : currentUrl);
-      setError("");
-      setBusy(false);
-    }
-  }, [open, isLocal, currentUrl]);
+    if (!open) return;
+    const recents = isLocal ? readRecentServers(defaultLocalUrl) : rememberRemoteServer(currentUrl, defaultLocalUrl);
+    setRecentServers(recents);
+    setRemoteUrl("");
+    setError("");
+    setSwitchingTarget(null);
+  }, [open, isLocal, currentUrl, defaultLocalUrl]);
 
-  const target = mode === "local" ? defaultLocalUrl : remoteUrl.trim();
-  const unchanged = target === currentUrl;
+  const busy = switchingTarget !== null;
+  const trimmedInput = remoteUrl.trim();
+  const normalizedInput = trimmedInput.replace(/\/+$/, "");
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (busy || unchanged) return;
-    setBusy(true);
+  async function runSwitch(target: string, displayTarget: string) {
+    if (busy) return;
+    setSwitchingTarget(displayTarget);
     setError("");
     try {
-      await onSwitch(mode === "local" ? "local" : remoteUrl.trim());
+      await onSwitch(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to switch server");
-      setBusy(false);
+      setSwitchingTarget(null);
     }
   }
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!trimmedInput || normalizedInput === currentUrl.replace(/\/+$/, "")) return;
+    void runSwitch(trimmedInput, "custom");
+  }
+
+  function handleRemoveRecent(url: string) {
+    const next = recentServers.filter((item) => item !== url);
+    setRecentServers(next);
+    writeRecentServers(next);
+  }
+
   return (
-    <Modal open={open} onClose={onClose} label="Server" width={420}>
-      <div className="pl-6 pr-12 pt-5 pb-3 border-b border-line">
-        <h2 className="text-headline font-semibold text-fg">Server</h2>
-        <p className="mt-0.5 text-footnote font-mono text-fg-3 truncate">{currentUrl}</p>
-      </div>
-      <form onSubmit={(e) => void submit(e)} className="px-6 py-5 space-y-4">
-        <Segmented
-          value={mode}
-          onChange={(v) => {
-            setMode(v);
-            setError("");
-          }}
-          options={[
-            { value: "local", label: "Local" },
-            { value: "remote", label: "Remote" },
-          ]}
-        />
-        {mode === "local" ? (
-          <p className="text-footnote text-fg-2">
-            Connect to this machine&apos;s built-in server at <span className="font-mono text-fg">{defaultLocalUrl}</span>.
-          </p>
-        ) : (
-          <Field
-            label="Server URL"
-            autoFocus
-            value={remoteUrl}
-            onChange={(e) => {
-              setRemoteUrl(e.target.value);
-              setError("");
-            }}
-            placeholder="https://sumi.example.com"
-            className="font-mono"
-            required
-          />
-        )}
-        {error && (
-          <p role="alert" className="text-footnote text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={busy} disabled={unchanged || (mode === "remote" && !remoteUrl.trim())}>
-            Switch
-          </Button>
+    <Modal open={open} onClose={onClose} label="Server" width={460}>
+      <div className="pl-6 pr-12 pt-5 pb-3.5 border-b border-line">
+        <div className="flex items-center gap-2">
+          <h2 className="text-headline font-semibold text-fg">Server</h2>
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-online-soft text-online text-caption font-medium">
+            <span className="size-1.5 rounded-full bg-[var(--dot-online)]" />
+            {isLocal ? "Local" : "Remote"}
+          </span>
         </div>
-      </form>
+        <p className="mt-1 text-footnote font-mono text-fg-3 truncate">{currentUrl}</p>
+      </div>
+
+      <div className="px-6 py-5 space-y-5">
+        <div className="space-y-2">
+          <p className="text-caption font-mono uppercase tracking-[0.06em] text-fg-3">Servers</p>
+          <div className="rounded-container border border-line bg-subtle/40 divide-y divide-line overflow-hidden">
+            {/* Built-in local server */}
+            <button
+              type="button"
+              disabled={busy || isLocal}
+              onClick={() => void runSwitch("local", defaultLocalUrl)}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                isLocal ? "bg-card cursor-default" : "hover:bg-hover disabled:opacity-60"
+              }`}
+            >
+              <div
+                className={`size-8 rounded-control flex items-center justify-center shrink-0 border ${
+                  isLocal ? "bg-accent-soft border-accent/25 text-accent-text" : "bg-card border-line text-fg-3"
+                }`}
+              >
+                <Server className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-subheadline font-medium text-fg">Local</span>
+                  <span className="text-caption text-fg-3">This machine</span>
+                </div>
+                <p className="text-caption font-mono text-fg-3 truncate">{defaultLocalUrl}</p>
+              </div>
+              <div className="shrink-0 flex items-center gap-1.5">
+                {switchingTarget === defaultLocalUrl ? (
+                  <Loader2 className="size-4 text-fg-3 animate-spin" />
+                ) : isLocal ? (
+                  <span className="inline-flex items-center gap-1 text-caption font-medium text-online">
+                    <Check className="size-3.5" />
+                    Active
+                  </span>
+                ) : (
+                  <span className="text-caption text-fg-3">Switch</span>
+                )}
+              </div>
+            </button>
+
+            {/* Saved remote servers */}
+            {recentServers.map((url) => {
+              const active = !isLocal && currentUrl.replace(/\/+$/, "") === url;
+              const host = formatServerLabel(url, false);
+              const scheme = schemeLabel(url);
+              return (
+                <div
+                  key={url}
+                  className={`group flex items-center gap-2 px-3.5 py-2.5 transition-colors ${
+                    active ? "bg-card" : "hover:bg-hover"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={busy || active}
+                    onClick={() => void runSwitch(url, url)}
+                    className="min-w-0 flex-1 flex items-center gap-3 text-left disabled:cursor-default"
+                  >
+                    <div
+                      className={`size-8 rounded-control flex items-center justify-center shrink-0 border ${
+                        active ? "bg-accent-soft border-accent/25 text-accent-text" : "bg-card border-line text-fg-3"
+                      }`}
+                    >
+                      <Globe className="size-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-subheadline font-medium text-fg truncate">{host}</span>
+                        {scheme && (
+                          <span className="px-1.5 py-px rounded text-[10px] font-mono bg-hover text-fg-3 shrink-0">
+                            {scheme}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-caption font-mono text-fg-3 truncate">{url}</p>
+                    </div>
+                  </button>
+                  <div className="shrink-0 flex items-center gap-1">
+                    {switchingTarget === url ? (
+                      <Loader2 className="size-4 text-fg-3 animate-spin" />
+                    ) : active ? (
+                      <span className="inline-flex items-center gap-1 text-caption font-medium text-online pr-1">
+                        <Check className="size-3.5" />
+                        Active
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void runSwitch(url, url)}
+                          className="text-caption text-fg-3 hover:text-fg px-1.5 py-1 rounded transition-colors"
+                        >
+                          Switch
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleRemoveRecent(url)}
+                          aria-label={`Remove ${host}`}
+                          title="Remove from recent servers"
+                          className="size-6 rounded flex items-center justify-center text-fg-4 hover:text-fg hover:bg-press opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-2">
+          <label htmlFor="desktop-server-url" className="block text-caption font-mono uppercase tracking-[0.06em] text-fg-3">
+            Connect to another server
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="desktop-server-url"
+              aria-label="Server URL"
+              type="url"
+              value={remoteUrl}
+              onChange={(e) => {
+                setRemoteUrl(e.target.value);
+                setError("");
+              }}
+              placeholder="https://sumi.example.com"
+              className="flex-1 min-w-0 h-9 px-3 rounded-control border border-line-strong bg-card text-subheadline font-mono text-fg placeholder:text-fg-4 focus:outline-none focus:border-accent focus:shadow-[var(--ring)] transition-colors"
+              required
+            />
+            <Button
+              type="submit"
+              loading={switchingTarget === "custom"}
+              disabled={busy || !trimmedInput || normalizedInput === currentUrl.replace(/\/+$/, "")}
+            >
+              Connect
+            </Button>
+          </div>
+          <p className="text-caption text-fg-3">Supports HTTPS, Tailscale MagicDNS, or LAN URLs.</p>
+        </form>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-control border border-danger/25 bg-danger-soft px-3 py-2.5 text-footnote text-danger"
+          >
+            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{error}</span>
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

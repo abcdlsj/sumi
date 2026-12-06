@@ -917,6 +917,41 @@ html.desktop .titlebar-drag textarea {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Mobile-first readable scale & comfortable touch targets on iOS/phones (desktop unchanged). */
+@media (max-width: 767px) {
+  :root {
+    --text-label: 12px;
+    --text-label--line-height: 16px;
+    --text-caption: 13px;
+    --text-caption--line-height: 18px;
+    --text-footnote: 14px;
+    --text-footnote--line-height: 20px;
+    --text-callout: 15.5px;
+    --text-callout--line-height: 22px;
+    --text-subhead: 16.5px;
+    --text-subhead--line-height: 24px;
+    --text-headline: 18px;
+    --text-headline--line-height: 25px;
+  }
+  .side-row {
+    min-height: 44px;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 15.5px;
+    line-height: 22px;
+    gap: 10px;
+  }
+  .side-row-sub {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .side-section-head {
+    min-height: 30px;
+    padding-top: 12px;
+    font-size: 13px;
+  }
+}
 .no-scrollbar {
   scrollbar-width: none;
 }
