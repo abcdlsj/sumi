@@ -339,7 +339,7 @@ export function ArtifactsView({
           </Button>
         }
       >
-        <span className="w-px h-4 bg-line shrink-0" />
+        <span className="hidden md:inline-block w-px h-4 bg-line shrink-0" />
         <HeaderTabs
           value={filter}
           onChange={onFilter}

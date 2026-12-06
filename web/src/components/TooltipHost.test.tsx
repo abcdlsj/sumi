@@ -37,7 +37,12 @@ describe("TooltipHost", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
 
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(260);
     });
 
     const tip = screen.getByRole("tooltip");
@@ -62,14 +67,14 @@ describe("TooltipHost", () => {
 
     pointerOver(btn, "touch");
     act(() => {
-      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(900);
     });
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(btn.getAttribute("title")).toBe("Pin channel");
 
     pointerOver(btn, "mouse");
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(760);
     });
     expect(screen.getByRole("tooltip")).toBeTruthy();
 

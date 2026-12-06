@@ -732,7 +732,7 @@ export function HeaderTabs<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             aria-selected={active}
-            className={`relative px-2.5 text-callout inline-flex items-center gap-1.5 transition-colors duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
+            className={`relative px-2.5 text-callout whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
               active ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
             }`}
           >

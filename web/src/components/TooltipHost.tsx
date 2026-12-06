@@ -2,9 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 const TIP_ATTR = "data-sumi-tip";
-const COLD_DELAY_MS = 280;
-const WARM_DELAY_MS = 70;
-const WARM_WINDOW_MS = 350;
+const SHOW_DELAY_MS = 750;
 const VIEWPORT_PAD = 10;
 const GAP = 8;
 
@@ -70,7 +68,6 @@ export function TooltipHost() {
   const tipRef = useRef<HTMLDivElement | null>(null);
   const hoveredElRef = useRef<HTMLElement | null>(null);
   const timerRef = useRef<number | null>(null);
-  const lastShownAtRef = useRef<number>(0);
 
   useEffect(() => {
     const clearTimer = () => {
@@ -80,14 +77,11 @@ export function TooltipHost() {
       }
     };
 
-    const dismiss = (markHidden = true) => {
+    const dismiss = () => {
       clearTimer();
       restoreTitle(hoveredElRef.current);
       hoveredElRef.current = null;
-      setTip((prev) => {
-        if (prev && markHidden) lastShownAtRef.current = Date.now();
-        return null;
-      });
+      setTip(null);
     };
 
     const onPointerOver = (e: PointerEvent) => {
@@ -102,6 +96,7 @@ export function TooltipHost() {
       clearTimer();
       restoreTitle(hoveredElRef.current);
       hoveredElRef.current = target;
+      setTip(null);
 
       const text = stashTitle(target).trim();
       if (!text) {
@@ -110,15 +105,12 @@ export function TooltipHost() {
         return;
       }
 
-      const warm = Date.now() - lastShownAtRef.current < WARM_WINDOW_MS;
-      const delay = warm ? WARM_DELAY_MS : COLD_DELAY_MS;
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         if (hoveredElRef.current !== target || !target.isConnected) return;
-        lastShownAtRef.current = Date.now();
         setPos({ left: -9999, top: -9999, ready: false });
         setTip({ el: target, text });
-      }, delay);
+      }, SHOW_DELAY_MS);
     };
 
     const onPointerOut = (e: PointerEvent) => {
@@ -130,7 +122,7 @@ export function TooltipHost() {
 
     const onImmediateDismiss = () => {
       if (hoveredElRef.current || timerRef.current !== null) {
-        dismiss(false);
+        dismiss();
       }
     };
 
