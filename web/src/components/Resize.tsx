@@ -7,8 +7,10 @@ export const SIDEBAR_MAX = 420;
 const SIDEBAR_DEFAULT = 260;
 export const DETAIL_MIN = 340;
 const DETAIL_DEFAULT = 440;
-const DETAIL_CAP = 880;
+const DETAIL_CAP = 960;
+const DETAIL_EXPANDED_CAP = 1120;
 const MAIN_MIN = 440;
+const MAIN_MIN_EXPANDED = 320;
 
 type Saved = { sidebar?: number; detail?: number };
 
@@ -49,12 +51,19 @@ function useViewportWidth() {
  * Sidebar and detail-pane widths. The detail pane opens at a calm default width so opening it
  * doesn't violently reflow the main conversation; any dragged width is remembered.
  */
-export function usePaneWidths() {
+export function usePaneWidths(sidebarCollapsed = false) {
   const vw = useViewportWidth();
   const [saved, setSaved] = useState<Saved>(load);
   const sidebar = clamp(saved.sidebar ?? SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX);
-  const detailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_CAP, vw - RAIL - sidebar - MAIN_MIN));
+  const effectiveSidebar = sidebarCollapsed ? 0 : sidebar;
+  const detailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_CAP, vw - RAIL - effectiveSidebar - MAIN_MIN));
   const detail = clamp(saved.detail ?? DETAIL_DEFAULT, DETAIL_MIN, detailMax);
+  const expandedAvail = Math.max(DETAIL_MIN, vw - RAIL - effectiveSidebar - MAIN_MIN_EXPANDED);
+  const detailExpanded = clamp(
+    Math.round((vw - RAIL - effectiveSidebar) * 0.62),
+    Math.min(detailMax, 680),
+    Math.min(DETAIL_EXPANDED_CAP, expandedAvail),
+  );
   const update = useCallback((patch: Saved) => {
     setSaved((prev) => {
       const next = { ...prev, ...patch };
@@ -63,9 +72,11 @@ export function usePaneWidths() {
     });
   }, []);
   return {
+    vw,
     sidebar,
     detail,
     detailMax,
+    detailExpanded,
     setSidebar: (w: number) => update({ sidebar: clamp(Math.round(w), SIDEBAR_MIN, SIDEBAR_MAX) }),
     setDetail: (w: number) => update({ detail: clamp(Math.round(w), DETAIL_MIN, detailMax) }),
     resetSidebar: () => update({ sidebar: undefined }),

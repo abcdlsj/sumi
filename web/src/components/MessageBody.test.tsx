@@ -267,4 +267,46 @@ describe("MessageBody @mentions", () => {
     fireEvent.click(taskBtn);
     expect(onSelectTask).toHaveBeenLastCalledWith(task1);
   });
+
+  it("renders artifact:<slug> references in prose, inline code, and links as clickable openers", () => {
+    const onSelectArtifact = vi.fn();
+    const art = {
+      id: "art-1",
+      space_id: "s",
+      slug: "midnight-teppan-m3-asset-survey",
+      title: "Midnight Teppan M3 Asset Survey",
+      summary: "Asset inventory",
+      pinned: true,
+      current_version: 3,
+      creator_member_id: lisi.id,
+      updated_by_member_id: lisi.id,
+      message_count: 2,
+      created_at: "2026-11-20T00:00:00Z",
+      updated_at: "2026-11-20T01:00:00Z",
+    };
+
+    render(
+      <MessageBody
+        body="See artifact:midnight-teppan-m3-asset-survey, `artifact:unloaded-spec`, and [Survey Link](artifact:midnight-teppan-m3-asset-survey)."
+        members={members}
+        artifacts={[art]}
+        selfID={lisi.id}
+        onSelectArtifact={onSelectArtifact}
+      />,
+    );
+
+    const knownBtn = screen.getByRole("button", { name: /Midnight Teppan M3 Asset Survey/i });
+    expect(knownBtn.getAttribute("data-artifact-ref")).toBe("midnight-teppan-m3-asset-survey");
+    fireEvent.click(knownBtn);
+    expect(onSelectArtifact).toHaveBeenLastCalledWith("art-1");
+
+    const unknownBtn = screen.getByRole("button", { name: /artifact:unloaded-spec/i });
+    expect(unknownBtn.getAttribute("data-artifact-ref")).toBe("unloaded-spec");
+    fireEvent.click(unknownBtn);
+    expect(onSelectArtifact).toHaveBeenLastCalledWith("unloaded-spec");
+
+    const link = screen.getByRole("link", { name: "Survey Link" });
+    fireEvent.click(link);
+    expect(onSelectArtifact).toHaveBeenLastCalledWith("art-1");
+  });
 });

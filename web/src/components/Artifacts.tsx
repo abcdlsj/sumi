@@ -29,7 +29,7 @@ import {
   type Message,
 } from "../api";
 import { MemberAvatar } from "./Avatar";
-import { CompactMessage, PaneHeader, ReplyBox, type DetailTarget } from "./DetailPane";
+import { CompactMessage, memberDetailTarget, PaneHeader, ReplyBox, type DetailTarget } from "./DetailPane";
 import { MessageBody } from "./MessageBody";
 import { useReactionToggle } from "./Reactions";
 import { formatQuoteMarkdown, SelectionQuotePopover } from "./SelectionQuote";
@@ -439,26 +439,32 @@ export function ArtifactsView({
   );
 }
 
-function NewArtifactModal({
+export function NewArtifactModal({
   open,
   onClose,
   spaceSlug,
   channels,
+  defaultChannelID = "",
   onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   spaceSlug: string;
   channels: { id: string; slug?: string }[];
+  defaultChannelID?: string;
   onCreated: (a: Artifact) => void;
 }) {
   const toast = useToast();
   const { busy, run } = useAction();
   const [title, setTitle] = useState("");
-  const [channelID, setChannelID] = useState("");
+  const [channelID, setChannelID] = useState(defaultChannelID);
   const [summary, setSummary] = useState("");
   const [body, setBody] = useState("");
   const [pinned, setPinned] = useState(false);
+
+  useEffect(() => {
+    if (open) setChannelID(defaultChannelID);
+  }, [open, defaultChannelID]);
 
   const channelOptions = useMemo<SelectOption[]>(
     () => [{ value: "", label: "Space-wide (all members)" }, ...channels.map((c) => ({ value: c.id, label: `#${c.slug}` }))],
@@ -556,6 +562,7 @@ export function ArtifactDetail({
   boot,
   mode = "pane",
   backLabel = "Artifacts",
+  onBack,
   onClose,
   onExpand,
   onCollapse,
@@ -567,6 +574,7 @@ export function ArtifactDetail({
   boot: BootstrapData;
   mode?: "pane" | "expanded";
   backLabel?: string;
+  onBack?: () => void;
   onClose: () => void;
   onExpand?: (artifactID: string) => void;
   onCollapse?: () => void;
@@ -885,6 +893,11 @@ export function ArtifactDetail({
           )
         }
       >
+        {onBack && (
+          <IconButton label="Back to channel artifacts" onClick={onBack}>
+            <ArrowLeft />
+          </IconButton>
+        )}
         <FileText className="size-4 text-fg-3 shrink-0" />
         <span className="font-semibold text-fg shrink-0">Artifact</span>
         {versionMenu}
@@ -1025,6 +1038,9 @@ export function ArtifactDetail({
                           tasks={boot.tasks}
                           boot={boot}
                           selfID={boot.current_member.id}
+                          onSelectMember={(member) => onSelectTarget(memberDetailTarget(member))}
+                          onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
+                          onSelectArtifact={(idOrSlug) => onSelectTarget({ kind: "artifact", artifactID: idOrSlug })}
                         />
                         <SelectionQuotePopover
                           containerRef={bodyContainerRef}

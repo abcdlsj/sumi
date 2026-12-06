@@ -1,10 +1,19 @@
 import { Component, memo, useMemo, useRef, type ReactNode } from "react";
+import { FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
-import type { Attachment, BootstrapData, Member, Task } from "../api";
+import type { Artifact, Attachment, BootstrapData, Member, Task } from "../api";
 import { MemberHoverCard } from "./AgentVisibility";
 import { CodeBlock } from "./CodeHighlight";
+
+const EMPTY_ARTIFACTS: Artifact[] = [];
+const ARTIFACT_REF_EXACT_RE = /^artifact:([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])$/i;
+
+export function parseArtifactRefSlug(raw: string): string | null {
+  const m = ARTIFACT_REF_EXACT_RE.exec(raw.trim());
+  return m ? m[1].toLowerCase() : null;
+}
 
 const WORKSPACE_FILE_EXTS = new Set([
   "md", "markdown", "mdx", "txt", "rst", "adoc",
@@ -195,8 +204,12 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
   const nameAlt = uniqueNames.map(escapeRegex).join("|");
   const numAlt = taskNumbers.length > 0 ? Array.from(new Set(taskNumbers)).sort((a, b) => b - a).join("|") : "";
 
-  // Group 1: boundary prefix; Group 2: [Image #N]/[File #N: name] token; Group 3: attachment index; Group 4: @mention name; Group 5: #task number.
-  const branches = [`(\\[(?:Image|File)\\s+#(\\d+)(?::\\s*[^\\]]+)?\\])`, `@(${nameAlt})(?![A-Za-z0-9_])`];
+  // Group 1: boundary prefix; Group 2: [Image #N]/[File #N: name] token; Group 3: attachment index; Group 4: artifact:<slug>; Group 5: @mention name; Group 6: #task number.
+  const branches = [
+    `(\\[(?:Image|File)\\s+#(\\d+)(?::\\s*[^\\]]+)?\\])`,
+    `artifact:([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])(?![A-Za-z0-9_-])`,
+    `@(${nameAlt})(?![A-Za-z0-9_])`,
+  ];
   if (numAlt) branches.push(`#(${numAlt})(?![0-9A-Za-z_])`);
   const pattern = new RegExp(`(^|[^A-Za-z0-9_#])(?:${branches.join("|")})`, "giu");
 
@@ -324,8 +337,9 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
         const prefix = match[1];
         const attToken = match[2];
         const attNum = match[3];
-        const mention = match[4];
-        const taskNum = match[5];
+        const artSlug = match[4];
+        const mention = match[5];
+        const taskNum = match[6];
         const start = match.index + prefix.length;
         if (start > cursor) {
           const chunk = value.slice(cursor, start);
@@ -343,6 +357,16 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
             children: [{ type: "text", value: attToken }],
           });
           cursor = start + attToken.length;
+        } else if (artSlug) {
+          out.push({
+            type: "sumiArtifactRef",
+            data: {
+              hName: "span",
+              hProperties: { "data-artifact-ref": artSlug.toLowerCase() },
+            },
+            children: [{ type: "text", value: `artifact:${artSlug}` }],
+          });
+          cursor = start + 9 + artSlug.length;
         } else if (mention) {
           out.push({
             type: "sumiMention",
@@ -387,30 +411,56 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
             changed = true;
             continue;
           }
-        } else if ((detectFiles || detectLocalFiles) && child.type === "inlineCode" && typeof child.value === "string") {
-          const resolved = resolveToken(child.value);
-          if (resolved) {
+        } else if (child.type === "inlineCode" && typeof child.value === "string") {
+          const artSlug = parseArtifactRefSlug(child.value);
+          if (artSlug) {
             next.push({
-              type: "sumiFileRef",
+              type: "sumiArtifactRef",
               data: {
                 hName: "span",
-                hProperties: { [resolved.attr]: resolved.path },
+                hProperties: { "data-artifact-ref": artSlug },
               },
-              children: [{ type: "text", value: child.value }],
+              children: [{ type: "text", value: child.value.trim() }],
             });
             changed = true;
             continue;
           }
-        } else if ((detectFiles || detectLocalFiles) && child.type === "link" && typeof child.url === "string") {
-          const resolved = resolveToken(child.url);
-          if (resolved) {
+          if (detectFiles || detectLocalFiles) {
+            const resolved = resolveToken(child.value);
+            if (resolved) {
+              next.push({
+                type: "sumiFileRef",
+                data: {
+                  hName: "span",
+                  hProperties: { [resolved.attr]: resolved.path },
+                },
+                children: [{ type: "text", value: child.value }],
+              });
+              changed = true;
+              continue;
+            }
+          }
+        } else if (child.type === "link" && typeof child.url === "string") {
+          const artSlug = parseArtifactRefSlug(child.url);
+          if (artSlug) {
             child.data = {
               ...child.data,
               hProperties: {
                 ...(child.data?.hProperties ?? {}),
-                [resolved.attr]: resolved.path,
+                "data-artifact-ref": artSlug,
               },
             };
+          } else if (detectFiles || detectLocalFiles) {
+            const resolved = resolveToken(child.url);
+            if (resolved) {
+              child.data = {
+                ...child.data,
+                hProperties: {
+                  ...(child.data?.hProperties ?? {}),
+                  [resolved.attr]: resolved.path,
+                },
+              };
+            }
           }
         } else {
           walk(child);
@@ -509,11 +559,13 @@ export const MessageBody = memo(function MessageBody({
   body,
   members,
   tasks = [],
+  artifacts,
   attachments = [],
   boot,
   selfID,
   onSelectMember,
   onSelectTask,
+  onSelectArtifact,
   onSelectAttachment,
   onOpenWorkspaceFile,
   onOpenLocalFile,
@@ -523,21 +575,26 @@ export const MessageBody = memo(function MessageBody({
   body: string;
   members: Member[];
   tasks?: Task[];
+  artifacts?: Artifact[];
   attachments?: Attachment[];
   boot?: BootstrapData;
   selfID?: string;
   onSelectMember?: (member: Member) => void;
   onSelectTask?: (task: Task) => void;
+  onSelectArtifact?: (artifactIDOrSlug: string) => void;
   onSelectAttachment?: (attachment: Attachment) => void;
   onOpenWorkspaceFile?: (filePath: string) => void;
   onOpenLocalFile?: (filePath: string) => void;
   highlightQuery?: string;
   highlightCaseSensitive?: boolean;
 }) {
+  const effectiveArtifacts = artifacts ?? boot?.artifacts ?? EMPTY_ARTIFACTS;
   const membersRef = useRef(members);
   membersRef.current = members;
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  const artifactsRef = useRef(effectiveArtifacts);
+  artifactsRef.current = effectiveArtifacts;
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   const bootRef = useRef(boot);
@@ -546,6 +603,7 @@ export const MessageBody = memo(function MessageBody({
   // Key by names and task numbers only so agent state ticks never re-parse markdown.
   const memberSig = useMemo(() => members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0"), [members]);
   const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0"), [tasks]);
+  const artifactSig = useMemo(() => effectiveArtifacts.map((a) => `${a.id}:${a.slug}:${a.title}:${a.current_version}`).join("\0"), [effectiveArtifacts]);
   const attachmentSig = useMemo(() => attachments.map((a, i) => `${a.id}:${a.index ?? i + 1}:${a.name}`).join("\0"), [attachments]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
   const clickableLocalFile = Boolean(onOpenLocalFile);
@@ -561,6 +619,12 @@ export const MessageBody = memo(function MessageBody({
     for (const t of tasksRef.current) map.set(String(t.number), t);
     return map;
   }, [taskSig]);
+
+  const artifactBySlug = useMemo(() => {
+    const map = new Map<string, Artifact>();
+    for (const a of artifactsRef.current) map.set(a.slug.toLowerCase(), a);
+    return map;
+  }, [artifactSig]);
 
   const attachmentByNum = useMemo(() => {
     const map = new Map<string, Attachment>();
@@ -585,6 +649,8 @@ export const MessageBody = memo(function MessageBody({
   onSelectMemberRef.current = onSelectMember;
   const onSelectTaskRef = useRef(onSelectTask);
   onSelectTaskRef.current = onSelectTask;
+  const onSelectArtifactRef = useRef(onSelectArtifact);
+  onSelectArtifactRef.current = onSelectArtifact;
   const onSelectAttachmentRef = useRef(onSelectAttachment);
   onSelectAttachmentRef.current = onSelectAttachment;
   const onOpenWorkspaceFileRef = useRef(onOpenWorkspaceFile);
@@ -593,6 +659,7 @@ export const MessageBody = memo(function MessageBody({
   onOpenLocalFileRef.current = onOpenLocalFile;
   const clickableMember = Boolean(onSelectMember);
   const clickableTask = Boolean(onSelectTask);
+  const clickableArtifact = Boolean(onSelectArtifact);
   const clickableAttachment = Boolean(onSelectAttachment);
 
   const components = useMemo<Components>(
@@ -613,6 +680,23 @@ export const MessageBody = memo(function MessageBody({
       },
       a({ node: _node, children, href, ...props }) {
         const record = props as Record<string, unknown>;
+        const artSlug = record["data-artifact-ref"];
+        if (typeof artSlug === "string" && clickableArtifact) {
+          const art = artifactBySlug.get(artSlug.toLowerCase());
+          return (
+            <a
+              {...props}
+              href={`#artifact:${encodeURIComponent(artSlug)}`}
+              title={art ? `${art.title} (artifact:${art.slug} · v${art.current_version})` : `Open artifact:${artSlug}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onSelectArtifactRef.current?.(art?.id ?? artSlug);
+              }}
+            >
+              {children}
+            </a>
+          );
+        }
         const localFile = record["data-local-file"];
         if (typeof localFile === "string" && clickableLocalFile) {
           return (
@@ -714,6 +798,47 @@ export const MessageBody = memo(function MessageBody({
           );
         }
 
+        const artSlug = record["data-artifact-ref"];
+        if (typeof artSlug === "string") {
+          const art = artifactBySlug.get(artSlug.toLowerCase());
+          const cls =
+            "inline-flex items-center gap-1 align-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-chip text-[0.88em] font-medium bg-subtle text-fg border border-line transition-colors max-w-full";
+          const content =
+            art && !highlightQuery ? (
+              <>
+                <FileText className="size-3 text-fg-3 shrink-0" />
+                <span className="truncate">{art.title}</span>
+                <span className="font-mono text-[0.86em] text-fg-3 shrink-0">v{art.current_version}</span>
+              </>
+            ) : (
+              <>
+                <FileText className="size-3 text-fg-3 shrink-0" />
+                <span className="font-mono truncate">{children}</span>
+              </>
+            );
+          const tooltip = art
+            ? `${art.title} (artifact:${art.slug} · v${art.current_version})`
+            : `Open artifact:${artSlug}`;
+          if (!clickableArtifact) {
+            return (
+              <span data-artifact-ref={artSlug} title={tooltip} className={cls}>
+                {content}
+              </span>
+            );
+          }
+          return (
+            <button
+              type="button"
+              data-artifact-ref={artSlug}
+              title={tooltip}
+              onClick={() => onSelectArtifactRef.current?.(art?.id ?? artSlug)}
+              className={`${cls} hover:border-accent hover:text-accent-text`}
+            >
+              {content}
+            </button>
+          );
+        }
+
         const taskKey = record["data-task-ref"];
         if (typeof taskKey === "string") {
           const task = taskByNum.get(taskKey);
@@ -794,7 +919,7 @@ export const MessageBody = memo(function MessageBody({
         return btn;
       },
     }),
-    [memberByKey, taskByNum, attachmentByNum, selfID, clickableMember, clickableTask, clickableAttachment, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
+    [memberByKey, taskByNum, artifactBySlug, attachmentByNum, selfID, clickableMember, clickableTask, clickableArtifact, clickableAttachment, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
   );
 
   const rendered = useMemo(

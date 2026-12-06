@@ -1,14 +1,14 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Copy, Dices, Eraser, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
+import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
-import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
+import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage, NewArtifactModal } from "./Artifacts";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
 import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
 import {
@@ -34,12 +34,13 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Segm
 
 export type DetailTarget =
   | { kind: "task"; taskID: string }
-  | { kind: "artifact"; artifactID: string }
+  | { kind: "artifact"; artifactID: string; fromChannelID?: string }
   | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string }
   | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
   | { kind: "members"; convID: string }
-  | { kind: "channel_tasks"; convID: string };
+  | { kind: "channel_tasks"; convID: string }
+  | { kind: "channel_artifacts"; convID: string };
 
 export function memberDetailTarget(member: Pick<Member, "id" | "kind">): DetailTarget {
   return member.kind === "agent" ? { kind: "agent", memberID: member.id } : { kind: "human", memberID: member.id };
@@ -52,8 +53,11 @@ const PERMISSIONS: { code: Permission; label: string; hint: string }[] = [
 ];
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "in_review", "done", "closed"];
 
+const DetailPaneLayoutContext = createContext<{ expanded: boolean; onToggleExpand: () => void } | null>(null);
+
 export function PaneHeader({ children, onClose, actions }: { children: ReactNode; onClose: () => void; actions?: ReactNode }) {
   const mobile = useIsMobile();
+  const layout = useContext(DetailPaneLayoutContext);
   return (
     <header className={`h-[52px] ${mobile ? "px-3" : "px-4"} border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag`}>
       <div className="flex items-center gap-2 min-w-0 text-callout">
@@ -66,6 +70,15 @@ export function PaneHeader({ children, onClose, actions }: { children: ReactNode
       </div>
       <div className="flex items-center gap-1 shrink-0">
         {actions}
+        {!mobile && layout && (
+          <IconButton
+            label={layout.expanded ? "Shrink panel" : "Expand panel"}
+            active={layout.expanded}
+            onClick={layout.onToggleExpand}
+          >
+            {layout.expanded ? <ChevronsRight /> : <ChevronsLeft />}
+          </IconButton>
+        )}
         {!mobile && (
           <IconButton label="Close panel" onClick={onClose}>
             <X />
@@ -199,9 +212,11 @@ export const CompactMessage = memo(function CompactMessage({
             members={boot.members}
             tasks={boot.tasks}
             attachments={m.attachments}
+            boot={boot}
             selfID={boot.current_member.id}
             onSelectMember={(member) => onSelectTarget(memberDetailTarget(member))}
             onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
+            onSelectArtifact={(idOrSlug) => onSelectTarget({ kind: "artifact", artifactID: idOrSlug })}
             onSelectAttachment={(att) => openAttachmentRef.current?.(att.id)}
             onOpenWorkspaceFile={
               m.author_kind === "agent"
@@ -457,6 +472,8 @@ export function DetailPane({
   spaceSlug,
   boot,
   target,
+  expanded = false,
+  onToggleExpand,
   onClose,
   onSelectTarget,
   onOpenConversation,
@@ -468,6 +485,8 @@ export function DetailPane({
   spaceSlug: string;
   boot: BootstrapData;
   target: DetailTarget;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
   onOpenConversation?: (convID: string) => void;
@@ -476,7 +495,12 @@ export function DetailPane({
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
   onExpandArtifact?: (artifactID: string) => void;
 }) {
+  const layoutCtx = useMemo(
+    () => (onToggleExpand ? { expanded, onToggleExpand } : null),
+    [expanded, onToggleExpand],
+  );
   return (
+    <DetailPaneLayoutContext.Provider value={layoutCtx}>
     <aside className="h-full bg-panel border-l border-line flex flex-col min-h-0">
       {target.kind === "artifact" && (
         <ArtifactDetail
@@ -484,6 +508,11 @@ export function DetailPane({
           artifactID={target.artifactID}
           boot={boot}
           mode="pane"
+          onBack={
+            target.fromChannelID
+              ? () => onSelectTarget({ kind: "channel_artifacts", convID: target.fromChannelID! })
+              : undefined
+          }
           onClose={onClose}
           onExpand={onExpandArtifact}
           onSelectTarget={onSelectTarget}
@@ -514,6 +543,7 @@ export function DetailPane({
       )}
       {target.kind === "members" && <MembersDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
       {target.kind === "channel_tasks" && <ChannelTasksDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
+      {target.kind === "channel_artifacts" && <ChannelArtifactsDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
       {target.kind === "agent" && (
         <AgentDetail
           key={target.memberID}
@@ -540,6 +570,139 @@ export function DetailPane({
         />
       )}
     </aside>
+    </DetailPaneLayoutContext.Provider>
+  );
+}
+
+function ChannelArtifactsDetail({
+  spaceSlug,
+  boot,
+  convID,
+  onClose,
+  onSelectTarget,
+}: {
+  spaceSlug: string;
+  boot: BootstrapData;
+  convID: string;
+  onClose: () => void;
+  onSelectTarget: (t: DetailTarget) => void;
+}) {
+  const qc = useQueryClient();
+  const [scope, setScope] = useState<"all" | "pinned">("all");
+  const [newOpen, setNewOpen] = useState(false);
+
+  const conv = boot.conversations.find((c) => c.id === convID);
+  const isArchived = !conv || Boolean(conv.archived_at);
+  const channels = useMemo(
+    () => boot.conversations.filter((c) => (c.kind === "public" || c.kind === "private") && !c.archived_at),
+    [boot.conversations],
+  );
+  const artifactsQ = useQuery({
+    queryKey: ["channel-artifacts", spaceSlug, convID],
+    queryFn: () => api.listArtifacts(spaceSlug, { channel_id: convID }).then((r) => r.artifacts),
+  });
+  const allChannelArtifacts = useMemo(() => {
+    const list = artifactsQ.data ?? (boot.artifacts ?? []).filter((a) => a.channel_id === convID);
+    return [...list].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+    });
+  }, [artifactsQ.data, boot.artifacts, convID]);
+
+  const pinnedCount = useMemo(() => allChannelArtifacts.filter((a) => a.pinned).length, [allChannelArtifacts]);
+  const visible = useMemo(
+    () => (scope === "pinned" ? allChannelArtifacts.filter((a) => a.pinned) : allChannelArtifacts),
+    [allChannelArtifacts, scope],
+  );
+
+  return (
+    <>
+      <PaneHeader
+        onClose={onClose}
+        actions={
+          !isArchived ? (
+            <IconButton label="New artifact" onClick={() => setNewOpen(true)}>
+              <Plus />
+            </IconButton>
+          ) : undefined
+        }
+      >
+        <FileText className="size-4 text-fg-3 shrink-0" />
+        <span className="font-semibold text-fg truncate">#{conv?.slug}</span>
+        <span className="text-fg-3">· Artifacts</span>
+      </PaneHeader>
+
+      <div className="px-4 py-2.5 border-b border-line shrink-0 bg-panel">
+        <Segmented
+          full
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "all", label: allChannelArtifacts.length > 0 ? `All (${allChannelArtifacts.length})` : "All" },
+            { value: "pinned", label: pinnedCount > 0 ? `Pinned (${pinnedCount})` : "Pinned" },
+          ]}
+        />
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-3">
+        {visible.length === 0 ? (
+          <EmptyState
+            icon={<FileText />}
+            title={scope === "pinned" ? "No pinned artifacts" : `No artifacts in #${conv?.slug ?? "channel"}`}
+            body="Create a channel artifact or run `sumi artifact create --channel` to publish shared specs and notes here."
+          />
+        ) : (
+          <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
+            {visible.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => onSelectTarget({ kind: "artifact", artifactID: a.id, fromChannelID: convID })}
+                className="w-full px-3 py-2.5 hover:bg-subtle text-left transition-colors block"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {a.pinned ? (
+                    <Pin className="size-3.5 text-accent-text shrink-0" />
+                  ) : (
+                    <FileText className="size-3.5 text-fg-4 shrink-0" />
+                  )}
+                  <span className="text-callout font-medium text-fg truncate flex-1">{a.title}</span>
+                  <span className="font-mono tabular text-caption text-fg-4 shrink-0">v{a.current_version}</span>
+                </div>
+                {a.summary && (
+                  <p className="mt-1 pl-[22px] text-footnote text-fg-3 line-clamp-2 leading-snug">{a.summary}</p>
+                )}
+                <div className="mt-1 pl-[22px] flex items-center gap-2 text-caption text-fg-4 min-w-0">
+                  <span className="font-mono truncate">artifact:{a.slug}</span>
+                  <span className="shrink-0">·</span>
+                  <span className="shrink-0">{formatShortTime(a.updated_at)}</span>
+                  {a.message_count > 0 && (
+                    <>
+                      <span className="shrink-0">·</span>
+                      <span className="tabular shrink-0">{a.message_count}</span>
+                    </>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <NewArtifactModal
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        spaceSlug={spaceSlug}
+        channels={channels}
+        defaultChannelID={convID}
+        onCreated={(created) => {
+          void qc.invalidateQueries({ queryKey: ["channel-artifacts", spaceSlug, convID] });
+          void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+          void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          onSelectTarget({ kind: "artifact", artifactID: created.id, fromChannelID: convID });
+        }}
+      />
+    </>
   );
 }
 

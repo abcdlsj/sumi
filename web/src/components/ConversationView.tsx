@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Copy,
   CornerUpLeft,
+  FileText,
   FolderInput,
   Hash,
   Link2,
@@ -969,6 +970,7 @@ const MessageRow = memo(function MessageRow({
                     selfID={boot.current_member.id}
                     onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
                     onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
+                    onSelectArtifact={(idOrSlug) => onOpenDetail({ kind: "artifact", artifactID: idOrSlug })}
                     onSelectAttachment={(att) => openAttachmentRef.current?.(att.id)}
                     onOpenWorkspaceFile={
                       m.author_kind === "agent"
@@ -1363,6 +1365,10 @@ export function ConversationView({
     () => boot.tasks.filter((t) => t.channel_id === conv.id && t.status !== "done" && t.status !== "closed").length,
     [boot.tasks, conv.id],
   );
+  const channelArtifactsCount = useMemo(
+    () => (boot.artifacts ?? []).filter((a) => a.channel_id === conv.id).length,
+    [boot.artifacts, conv.id],
+  );
   const clearReply = useCallback(() => setReplyingTo(null), []);
   const quickEmoji = useQuickReactionEmoji();
   const memberByID = useMemo(() => new Map(boot.members.map((m) => [m.id, m])), [boot.members]);
@@ -1581,6 +1587,22 @@ export function ConversationView({
                 ))
               }
             </Menu>
+          )}
+          {isChannel && (
+            <button
+              onClick={() => onOpenDetail({ kind: "channel_artifacts", convID: conv.id })}
+              aria-label="Channel artifacts"
+              aria-pressed={activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id}
+              title="Channel artifacts"
+              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
+                activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id
+                  ? "bg-subtle border-line-strong text-fg font-medium"
+                  : "border-transparent text-fg-2 hover:bg-hover"
+              }`}
+            >
+              <FileText className="size-4 text-fg-3" />
+              <span className="tabular min-w-[1ch] text-center">{channelArtifactsCount}</span>
+            </button>
           )}
           {isChannel && (
             <button

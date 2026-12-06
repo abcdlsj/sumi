@@ -157,7 +157,9 @@ function detailKey(d: DetailTarget) {
             ? `h:${d.memberID}`
             : d.kind === "channel_tasks"
               ? `ct:${d.convID}`
-              : `m:${d.convID}`;
+              : d.kind === "channel_artifacts"
+                ? `ca:${d.convID}`
+                : `m:${d.convID}`;
 }
 
 function NavItem({
@@ -289,6 +291,8 @@ export function Workbench({
   const [reconnecting, setReconnecting] = useState(false);
   const [channelSort, setChannelSort] = useChannelSort();
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
+  const [detailExpanded, setDetailExpanded] = useState(false);
+  const sidebarCollapsedBeforeExpandRef = useRef<boolean | null>(null);
   const [recentConvIDs, setRecentConvIDs] = useState<string[]>(() => readRecentConvs(spaceSlug));
   const [ctxMenu, setCtxMenu] = useState<{ conv: Conversation; x: number; y: number } | null>(null);
   const [agentCtxMenu, setAgentCtxMenu] = useState<{ member: Member; x: number; y: number } | null>(null);
@@ -297,7 +301,35 @@ export function Workbench({
   const landed = useRef(false);
   const historyRef = useRef<{ stack: MainView[]; index: number }>({ stack: [initialViewRef.current], index: 0 });
   const boot = bootQ.data;
-  const panes = usePaneWidths();
+  const panes = usePaneWidths(sidebarCollapsed);
+
+  useEffect(() => {
+    if (!detail && detailExpanded) {
+      setDetailExpanded(false);
+      if (sidebarCollapsedBeforeExpandRef.current !== null) {
+        setSidebarCollapsed(sidebarCollapsedBeforeExpandRef.current);
+        sidebarCollapsedBeforeExpandRef.current = null;
+      }
+    }
+  }, [detail, detailExpanded, setSidebarCollapsed]);
+
+  const toggleDetailExpanded = useCallback(() => {
+    setDetailExpanded((prev) => {
+      const next = !prev;
+      if (next) {
+        if (!sidebarCollapsed && window.innerWidth < 1600) {
+          sidebarCollapsedBeforeExpandRef.current = false;
+          setSidebarCollapsed(true);
+        } else {
+          sidebarCollapsedBeforeExpandRef.current = null;
+        }
+      } else if (sidebarCollapsedBeforeExpandRef.current !== null) {
+        setSidebarCollapsed(sidebarCollapsedBeforeExpandRef.current);
+        sidebarCollapsedBeforeExpandRef.current = null;
+      }
+      return next;
+    });
+  }, [sidebarCollapsed, setSidebarCollapsed]);
   const draftConvIDs = useDraftConvIDs();
   const handoffAppliedRef = useRef(false);
   const { status: updateStatus, triggerUpdate, checkForUpdates } = useAutoUpdate({
@@ -1102,12 +1134,13 @@ export function Workbench({
 
   const mobile = isMobileViewport && !desktop;
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
+  const detailWidth = detail ? (detailExpanded ? panes.detailExpanded : panes.detail) : 0;
 
   return (
     <AvatarSeedProvider members={boot.members}>
     <div
       className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe" : "h-full grid bg-bg"}
-      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detail ? panes.detail : 0}px` }}
+      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailWidth}px` }}
     >
       {mobile ? (
         <>
@@ -1951,21 +1984,38 @@ export function Workbench({
           <ResizeHandle
             label="Resize panel"
             edge="left"
-            value={panes.detail}
+            value={detailWidth}
             min={DETAIL_MIN}
             max={panes.detailMax}
-            onResize={panes.setDetail}
-            onReset={panes.resetDetail}
+            onResize={(w) => {
+              if (detailExpanded) {
+                setDetailExpanded(false);
+                sidebarCollapsedBeforeExpandRef.current = null;
+              }
+              panes.setDetail(w);
+            }}
+            onReset={() => {
+              if (detailExpanded) {
+                setDetailExpanded(false);
+                if (sidebarCollapsedBeforeExpandRef.current !== null) {
+                  setSidebarCollapsed(sidebarCollapsedBeforeExpandRef.current);
+                  sidebarCollapsedBeforeExpandRef.current = null;
+                }
+              }
+              panes.resetDetail();
+            }}
           />
         )}
         {detail && (
-          <div className="h-full overflow-hidden animate-slide-in" style={{ width: panes.detail }}>
+          <div className="h-full overflow-hidden animate-slide-in" style={{ width: detailWidth }}>
             <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
               <DetailPane
                 key={detailKey(detail)}
                 spaceSlug={spaceSlug}
                 boot={boot}
                 target={detail}
+                expanded={detailExpanded}
+                onToggleExpand={toggleDetailExpanded}
                 onClose={() => setDetail(null)}
                 onSelectTarget={setDetail}
                 onOpenConversation={handleOpenConversation}

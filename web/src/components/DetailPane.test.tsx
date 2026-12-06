@@ -794,4 +794,97 @@ describe("HumanDetail and thread @mentions", () => {
     expect(onOpenConversation).toHaveBeenCalledWith(task.channel_id);
     expect(await screen.findByRole("button", { name: "Copy message text" })).toBeTruthy();
   });
+
+  it("lists channel artifacts, filters pinned items, opens artifact with back context, and exposes expand/shrink toggle", async () => {
+    const onSelectTarget = vi.fn();
+    const onToggleExpand = vi.fn();
+    const conv = {
+      id: "conv-eng",
+      space_id: "s",
+      kind: "public" as const,
+      slug: "engineering",
+      created_at: "2026-11-19T00:00:00Z",
+    };
+    const a1 = {
+      id: "art-1",
+      space_id: "s",
+      slug: "m3-asset-survey",
+      title: "M3 Asset Survey",
+      summary: "Inventory of assets",
+      channel_id: "conv-eng",
+      channel_slug: "engineering",
+      pinned: true,
+      current_version: 2,
+      creator_member_id: lisi.id,
+      updated_by_member_id: lisi.id,
+      message_count: 1,
+      created_at: "2026-11-19T10:00:00Z",
+      updated_at: "2026-11-19T11:00:00Z",
+    };
+    const a2 = {
+      id: "art-2",
+      space_id: "s",
+      slug: "release-notes",
+      title: "Release Notes",
+      summary: "",
+      channel_id: "conv-eng",
+      channel_slug: "engineering",
+      pinned: false,
+      current_version: 1,
+      creator_member_id: lisi.id,
+      updated_by_member_id: lisi.id,
+      message_count: 0,
+      created_at: "2026-11-19T09:00:00Z",
+      updated_at: "2026-11-19T09:30:00Z",
+    };
+    vi.spyOn(api, "listArtifacts").mockResolvedValue({ artifacts: [a1, a2] });
+    const data = { ...roster, conversations: [conv], artifacts: [a1, a2] } as unknown as BootstrapData;
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <DetailPane
+          spaceSlug="s"
+          boot={data}
+          target={{ kind: "channel_artifacts", convID: "conv-eng" }}
+          expanded={false}
+          onToggleExpand={onToggleExpand}
+          onClose={() => {}}
+          onSelectTarget={onSelectTarget}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("M3 Asset Survey")).toBeTruthy();
+    expect(screen.getByText("Release Notes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+    expect(onToggleExpand).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <QueryClientProvider client={qc}>
+        <DetailPane
+          spaceSlug="s"
+          boot={data}
+          target={{ kind: "channel_artifacts", convID: "conv-eng" }}
+          expanded={true}
+          onToggleExpand={onToggleExpand}
+          onClose={() => {}}
+          onSelectTarget={onSelectTarget}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Shrink panel" })).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Pinned (1)"));
+    expect(screen.getByText("M3 Asset Survey")).toBeTruthy();
+    expect(screen.queryByText("Release Notes")).toBeNull();
+
+    fireEvent.click(screen.getByText("M3 Asset Survey"));
+    expect(onSelectTarget).toHaveBeenCalledWith({
+      kind: "artifact",
+      artifactID: "art-1",
+      fromChannelID: "conv-eng",
+    });
+  });
 });
