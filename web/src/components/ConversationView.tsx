@@ -46,7 +46,16 @@ import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
 import { memberDetailTarget, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
 import { agentFocus, agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
-import { AttachmentDraftRow, AttachmentPicker, MessageAttachments, useAttachmentDraft } from "./Attachments";
+import {
+  AttachmentDraftRow,
+  AttachmentPicker,
+  formatAttachmentPlaceholder,
+  hasAttachmentPlaceholder,
+  insertAttachmentPlaceholders,
+  MessageAttachments,
+  removeAttachmentPlaceholder,
+  useAttachmentDraft,
+} from "./Attachments";
 import { CollapsibleMessage } from "./CollapsibleMessage";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
@@ -405,7 +414,6 @@ function MessageComposer({
   const [composer, setComposer] = useState(() => readDraft(conv.id)?.text ?? "");
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
-  const draft = useAttachmentDraft(spaceSlug);
   const send = useAction();
   const inviteAct = useAction();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
@@ -414,8 +422,6 @@ function MessageComposer({
   composerRef.current = composer;
   const replyingToRef = useRef(replyingTo);
   replyingToRef.current = replyingTo;
-  const uploadingRef = useRef(draft.uploading);
-  uploadingRef.current = draft.uploading;
 
   const setComposerValue = useCallback((next: string) => {
     composerRef.current = next;
@@ -425,12 +431,46 @@ function MessageComposer({
     setComposer(next);
   }, []);
 
+  const draft = useAttachmentDraft(spaceSlug, {
+    initial: readDraft(conv.id)?.attachments,
+    onAdded: (items) => {
+      const el = textRef.current;
+      const current = el?.value ?? composerRef.current;
+      const start = el ? (el.selectionStart ?? current.length) : current.length;
+      const end = el ? (el.selectionEnd ?? start) : start;
+      const placeholders = items.map(({ attachment, index }) => formatAttachmentPlaceholder(index, attachment));
+      const { nextText, nextCursor } = insertAttachmentPlaceholders(current, start, end, placeholders);
+      setComposerValue(nextText);
+      requestAnimationFrame(() => {
+        const input = textRef.current;
+        if (!input) return;
+        input.focus();
+        input.setSelectionRange(nextCursor, nextCursor);
+      });
+    },
+    onRemoved: (removedIndex) => {
+      const current = textRef.current?.value ?? composerRef.current;
+      const nextText = removeAttachmentPlaceholder(current, removedIndex);
+      if (nextText !== current) {
+        setComposerValue(nextText);
+      }
+    },
+  });
+  const uploadingRef = useRef(draft.uploading);
+  uploadingRef.current = draft.uploading;
+  const pendingAttachmentsRef = useRef(draft.pending);
+  pendingAttachmentsRef.current = draft.pending;
+
   useEffect(() => {
     return updateFlushRegistry.register({
       id: `composer:${conv.id}`,
       getBlockingReason: () => (uploadingRef.current ? "Attachment upload in progress" : null),
       flushBeforeRestart: async () => {
-        writeDraft(conv.id, { text: composerRef.current, replyTo: replyingToRef.current });
+        writeDraft(conv.id, {
+          text: composerRef.current,
+          replyTo: replyingToRef.current,
+          attachments: pendingAttachmentsRef.current,
+        });
       },
     });
   }, [conv.id]);
@@ -438,13 +478,14 @@ function MessageComposer({
   // Hydrate an update-handoff draft if it arrives asynchronously after mount while composer is empty.
   useEffect(() => {
     const sync = () => {
-      if (composerRef.current || composingRef.current) return;
+      if (composerRef.current || composingRef.current || pendingAttachmentsRef.current.length > 0) return;
       const saved = readDraft(conv.id);
       if (saved?.text) setComposerValue(saved.text);
+      if (saved?.attachments?.length) draft.replacePending(saved.attachments);
     };
     window.addEventListener("sumi:drafts", sync);
     return () => window.removeEventListener("sumi:drafts", sync);
-  }, [conv.id, setComposerValue]);
+  }, [conv.id, setComposerValue, draft.replacePending]);
 
   useEffect(() => {
     focusRef.current = () => textRef.current?.focus();
@@ -466,8 +507,8 @@ function MessageComposer({
   }, [conv.id, focusRef, quoteRef, setComposerValue]);
 
   useEffect(() => {
-    writeDraft(conv.id, { text: composer, replyTo: replyingTo });
-  }, [conv.id, composer, replyingTo]);
+    writeDraft(conv.id, { text: composer, replyTo: replyingTo, attachments: draft.pending });
+  }, [conv.id, composer, replyingTo, draft.pending]);
 
   useLayoutEffect(() => {
     if (composingRef.current) return;
@@ -797,6 +838,7 @@ const MessageRow = memo(function MessageRow({
 }) {
   const toolbarPinned = reactionPickerOpen || moreMenuOpen;
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
+  const openAttachmentRef = useRef<((attachmentID: string) => void) | null>(null);
   return (
     <div data-message-id={m.id} className={animateArrival ? "animate-rise-in" : undefined}>
       {showDay && <DayDivider iso={m.created_at} />}
@@ -915,10 +957,12 @@ const MessageRow = memo(function MessageRow({
                     body={m.body_markdown}
                     members={boot.members}
                     tasks={boot.tasks}
+                    attachments={m.attachments}
                     boot={boot}
                     selfID={boot.current_member.id}
                     onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
                     onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
+                    onSelectAttachment={(att) => openAttachmentRef.current?.(att.id)}
                     onOpenWorkspaceFile={
                       m.author_kind === "agent"
                         ? (filePath) =>
@@ -952,7 +996,12 @@ const MessageRow = memo(function MessageRow({
               />
             )}
 
-            <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} />
+            <MessageAttachments
+              spaceSlug={spaceSlug}
+              attachments={m.attachments}
+              showIndexBadges={hasAttachmentPlaceholder(m.body_markdown)}
+              openAttachmentRef={openAttachmentRef}
+            />
 
             <MessageReactions
               reactions={m.reactions}

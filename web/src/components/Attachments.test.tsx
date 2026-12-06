@@ -1,9 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../api";
+import { clearAllDraftsForTests, readDraft, writeDraft } from "../drafts";
 import { resetLayers } from "../layers";
 import { installWindowCloseHandler } from "../shell";
-import { MessageAttachments } from "./Attachments";
+import {
+  formatAttachmentPlaceholder,
+  insertAttachmentPlaceholders,
+  MessageAttachments,
+  removeAttachmentPlaceholder,
+} from "./Attachments";
 
 const img1: Attachment = {
   id: "att-1",
@@ -212,5 +218,37 @@ describe("closing overlays with the window shortcut", () => {
       const copyCalls = fetchSpy.mock.calls.filter(([input]) => String(input).endsWith("/desktop/copy-image"));
       expect(copyCalls.length).toBeGreaterThanOrEqual(3);
     });
+  });
+});
+
+describe("attachment placeholders and draft persistence", () => {
+  afterEach(() => {
+    clearAllDraftsForTests();
+  });
+
+  it("formats, inserts at cursor, and renumbers placeholders on removal", () => {
+    expect(formatAttachmentPlaceholder(1, { name: "image.png", media_type: "image/png" })).toBe("[Image #1]");
+    expect(formatAttachmentPlaceholder(2, { name: "spec.md", media_type: "text/markdown" })).toBe("[File #2: spec.md]");
+
+    const inserted = insertAttachmentPlaceholders("Before After", 6, 6, ["[Image #1]"]);
+    expect(inserted.nextText).toBe("Before [Image #1] After");
+
+    const second = insertAttachmentPlaceholders("See [Image #1] and [File #2: spec.md] and [Image #3]", 0, 0, []);
+    expect(removeAttachmentPlaceholder(second.nextText.trim(), 2)).toBe("See [Image #1] and and [Image #2]");
+    expect(removeAttachmentPlaceholder("[Image #1] ", 1)).toBe("");
+  });
+
+  it("persists attachment drafts across conversation switches", () => {
+    writeDraft("conv-a", { text: "Check [Image #1] ", replyTo: null, attachments: [img1] });
+    writeDraft("conv-b", { text: "Other", replyTo: null });
+
+    const restored = readDraft("conv-a");
+    expect(restored?.text).toBe("Check [Image #1] ");
+    expect(restored?.attachments).toHaveLength(1);
+    expect(restored?.attachments?.[0].id).toBe("att-1");
+
+    // Attachment-only draft (even if user deleted placeholder text) is still retained.
+    writeDraft("conv-a", { text: "", replyTo: null, attachments: [img1] });
+    expect(readDraft("conv-a")?.attachments?.[0].id).toBe("att-1");
   });
 });

@@ -247,6 +247,7 @@ export interface ArtifactRefPayload {
 
 export interface Attachment {
   id: string;
+  index?: number;
   space_id: string;
   uploader_member_id: string;
   name: string;

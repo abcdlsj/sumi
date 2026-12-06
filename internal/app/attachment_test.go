@@ -31,16 +31,29 @@ func TestAttachmentUploadBindAndVisibility(t *testing.T) {
 		t.Fatalf("uploader should read own attachment: %v", err)
 	}
 
+	att2, err := svc.UploadAttachment(ctx, owner, "image.png", "image/png", strings.NewReader("png-bytes"))
+	if err != nil {
+		t.Fatalf("upload second: %v", err)
+	}
+
 	res, err := svc.SendMessage(ctx, owner, SendMessageInput{
 		ConversationID: conv.ID,
-		BodyMarkdown:   "with attachment",
-		AttachmentIDs:  []string{att.ID},
+		BodyMarkdown:   "with [File #1: notes.txt] and [Image #2]",
+		AttachmentIDs:  []string{att.ID, att2.ID},
 	})
 	if err != nil {
 		t.Fatalf("send with attachment: %v", err)
 	}
-	if len(res.Message.Attachments) != 1 || res.Message.Attachments[0].ID != att.ID {
-		t.Fatalf("message should carry the bound attachment: %+v", res.Message.Attachments)
+	if len(res.Message.Attachments) != 2 || res.Message.Attachments[0].ID != att.ID || res.Message.Attachments[0].Index != 1 || res.Message.Attachments[1].ID != att2.ID || res.Message.Attachments[1].Index != 2 {
+		t.Fatalf("message should carry bound attachments with 1-based indices: %+v", res.Message.Attachments)
+	}
+
+	listed, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: conv.ID, Limit: 10})
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	if len(listed.Messages) != 1 || len(listed.Messages[0].Attachments) != 2 || listed.Messages[0].Attachments[0].Index != 1 || listed.Messages[0].Attachments[1].Index != 2 {
+		t.Fatalf("read messages should preserve 1-based attachment indices: %+v", listed.Messages)
 	}
 
 	// Rebinding the same attachment must be rejected.

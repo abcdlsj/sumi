@@ -1,8 +1,40 @@
 import { useEffect, useState } from "react";
+import type { Attachment } from "./api";
 
 export interface ComposerDraft {
   text: string;
   replyTo: string | null;
+  attachments?: Attachment[];
+}
+
+function sanitizeAttachments(raw: unknown): Attachment[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: Attachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id !== "string" || !rec.id || typeof rec.name !== "string") continue;
+    out.push({
+      id: rec.id,
+      index: typeof rec.index === "number" ? rec.index : undefined,
+      space_id: typeof rec.space_id === "string" ? rec.space_id : "",
+      uploader_member_id: typeof rec.uploader_member_id === "string" ? rec.uploader_member_id : "",
+      name: rec.name,
+      media_type: typeof rec.media_type === "string" ? rec.media_type : "application/octet-stream",
+      size_bytes: typeof rec.size_bytes === "number" ? rec.size_bytes : 0,
+      message_id: typeof rec.message_id === "string" ? rec.message_id : undefined,
+      created_at: typeof rec.created_at === "string" ? rec.created_at : "",
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function hasDraftContent(d?: ComposerDraft | null): boolean {
+  return Boolean(d && (d.text.trim() || d.replyTo || (d.attachments && d.attachments.length > 0)));
+}
+
+function hasDraftBadgeContent(d?: ComposerDraft | null): boolean {
+  return Boolean(d && (d.text.trim() || (d.attachments && d.attachments.length > 0)));
 }
 
 const STORAGE_KEY = "sumi.drafts.v1";
@@ -44,25 +76,31 @@ export function readDraft(convID: string): ComposerDraft | undefined {
 }
 
 export function writeDraft(convID: string, draft: ComposerDraft) {
-  const empty = !draft.text.trim() && !draft.replyTo;
+  const attachments = sanitizeAttachments(draft.attachments);
+  const normalized: ComposerDraft = attachments
+    ? { text: draft.text, replyTo: draft.replyTo, attachments }
+    : { text: draft.text, replyTo: draft.replyTo };
+  const empty = !hasDraftContent(normalized);
   const prev = memory.get(convID);
-  const hadDraft = Boolean(prev?.text.trim() || prev?.replyTo);
+  const hadDraft = hasDraftContent(prev);
+  const hadBadge = hasDraftBadgeContent(prev);
+  const hasBadge = hasDraftBadgeContent(normalized);
   if (empty) {
     memory.delete(convID);
     const all = loadAll();
     if (!(convID in all)) {
-      if (hadDraft) window.dispatchEvent(new Event(EVENT));
+      if (hadDraft || hadBadge) window.dispatchEvent(new Event(EVENT));
       return;
     }
     delete all[convID];
     saveAll(all);
   } else {
-    memory.set(convID, draft);
+    memory.set(convID, normalized);
     const all = loadAll();
-    all[convID] = draft;
+    all[convID] = normalized;
     saveAll(all);
   }
-  if (hadDraft !== !empty) {
+  if (hadDraft !== !empty || hadBadge !== hasBadge) {
     window.dispatchEvent(new Event(EVENT));
   }
 }
@@ -84,8 +122,11 @@ export function readAllDrafts(): Record<string, ComposerDraft> {
   }
   const out: Record<string, ComposerDraft> = {};
   for (const [id, d] of Object.entries(merged)) {
-    if (d && (d.text.trim() || d.replyTo)) {
-      out[id] = { text: d.text, replyTo: d.replyTo ?? null };
+    const attachments = sanitizeAttachments(d?.attachments);
+    if (d && (d.text.trim() || d.replyTo || attachments)) {
+      out[id] = attachments
+        ? { text: d.text, replyTo: d.replyTo ?? null, attachments }
+        : { text: d.text, replyTo: d.replyTo ?? null };
     }
   }
   return out;
@@ -100,10 +141,11 @@ export function restoreDrafts(drafts: Record<string, ComposerDraft>): void {
   for (const [convID, d] of entries) {
     if (!convID || !d || typeof d.text !== "string") continue;
     const replyTo = typeof d.replyTo === "string" ? d.replyTo : null;
-    if (!d.text.trim() && !replyTo) continue;
+    const attachments = sanitizeAttachments(d.attachments);
+    if (!d.text.trim() && !replyTo && !attachments) continue;
     const existing = memory.get(convID) ?? all[convID];
-    if (existing && (existing.text.trim() || existing.replyTo)) continue;
-    const restored: ComposerDraft = { text: d.text, replyTo };
+    if (hasDraftContent(existing)) continue;
+    const restored: ComposerDraft = attachments ? { text: d.text, replyTo, attachments } : { text: d.text, replyTo };
     memory.set(convID, restored);
     all[convID] = restored;
     changed = true;
@@ -114,16 +156,16 @@ export function restoreDrafts(drafts: Record<string, ComposerDraft>): void {
   }
 }
 
-/** Reactive set of conversation IDs that currently hold a non-empty unsaved text draft. */
+/** Reactive set of conversation IDs that currently hold a non-empty unsaved text or attachment draft. */
 export function useDraftConvIDs(): Set<string> {
   const compute = () => {
     const all = loadAll();
     const ids = new Set<string>();
     for (const [id, d] of Object.entries(all)) {
-      if (d?.text?.trim()) ids.add(id);
+      if (hasDraftBadgeContent(d)) ids.add(id);
     }
     for (const [id, d] of memory) {
-      if (d?.text?.trim()) ids.add(id);
+      if (hasDraftBadgeContent(d)) ids.add(id);
       else ids.delete(id);
     }
     return ids;

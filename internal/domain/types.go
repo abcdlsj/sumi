@@ -280,6 +280,7 @@ type Conversation struct {
 
 type Attachment struct {
 	ID               string    `json:"id"`
+	Index            int       `json:"index,omitempty"`
 	SpaceID          string    `json:"space_id"`
 	UploaderMemberID string    `json:"uploader_member_id"`
 	Name             string    `json:"name"`

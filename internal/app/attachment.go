@@ -152,7 +152,7 @@ func bindAttachmentsTx(ctx context.Context, tx *sql.Tx, actor domain.Member, mes
 func (s *Service) loadMessageAttachments(ctx context.Context, msgs []domain.Message) {
 	for i := range msgs {
 		rows, err := s.store.ReadDB().QueryContext(ctx,
-			`SELECT a.id, a.space_id, a.uploader_member_id, a.name, a.media_type, a.size_bytes, a.created_at
+			`SELECT a.id, a.space_id, a.uploader_member_id, a.name, a.media_type, a.size_bytes, a.created_at, ma.position
 			 FROM message_attachments ma
 			 JOIN attachments a ON a.id = ma.attachment_id
 			 WHERE ma.message_id = ?
@@ -165,9 +165,11 @@ func (s *Service) loadMessageAttachments(ctx context.Context, msgs []domain.Mess
 		for rows.Next() {
 			var att domain.Attachment
 			var createdAt string
-			if err := rows.Scan(&att.ID, &att.SpaceID, &att.UploaderMemberID, &att.Name, &att.MediaType, &att.SizeBytes, &createdAt); err != nil {
+			var pos int
+			if err := rows.Scan(&att.ID, &att.SpaceID, &att.UploaderMemberID, &att.Name, &att.MediaType, &att.SizeBytes, &createdAt, &pos); err != nil {
 				break
 			}
+			att.Index = pos + 1
 			att.MessageID = msgs[i].ID
 			att.MediaType = inferAttachmentMediaType(att.Name, att.MediaType)
 			att.CreatedAt = store.ParseTime(createdAt)

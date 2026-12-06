@@ -2,7 +2,7 @@ import { Component, memo, useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
-import type { BootstrapData, Member, Task } from "../api";
+import type { Attachment, BootstrapData, Member, Task } from "../api";
 import { MemberHoverCard } from "./AgentVisibility";
 import { CodeBlock } from "./CodeHighlight";
 
@@ -195,8 +195,8 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
   const nameAlt = uniqueNames.map(escapeRegex).join("|");
   const numAlt = taskNumbers.length > 0 ? Array.from(new Set(taskNumbers)).sort((a, b) => b - a).join("|") : "";
 
-  // Group 1: boundary prefix; Group 2: @mention name; Group 3: #task number.
-  const branches = [`@(${nameAlt})(?![A-Za-z0-9_])`];
+  // Group 1: boundary prefix; Group 2: [Image #N]/[File #N: name] token; Group 3: attachment index; Group 4: @mention name; Group 5: #task number.
+  const branches = [`(\\[(?:Image|File)\\s+#(\\d+)(?::\\s*[^\\]]+)?\\])`, `@(${nameAlt})(?![A-Za-z0-9_])`];
   if (numAlt) branches.push(`#(${numAlt})(?![0-9A-Za-z_])`);
   const pattern = new RegExp(`(^|[^A-Za-z0-9_#])(?:${branches.join("|")})`, "giu");
 
@@ -322,8 +322,10 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
       let cursor = 0;
       while (match) {
         const prefix = match[1];
-        const mention = match[2];
-        const taskNum = match[3];
+        const attToken = match[2];
+        const attNum = match[3];
+        const mention = match[4];
+        const taskNum = match[5];
         const start = match.index + prefix.length;
         if (start > cursor) {
           const chunk = value.slice(cursor, start);
@@ -331,7 +333,17 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
           if (fileParts) out.push(...fileParts);
           else out.push({ type: "text", value: chunk });
         }
-        if (mention) {
+        if (attToken && attNum) {
+          out.push({
+            type: "sumiAttachmentRef",
+            data: {
+              hName: "span",
+              hProperties: { "data-attachment-ref": attNum },
+            },
+            children: [{ type: "text", value: attToken }],
+          });
+          cursor = start + attToken.length;
+        } else if (mention) {
           out.push({
             type: "sumiMention",
             data: {
@@ -436,20 +448,24 @@ export const MessageBody = memo(function MessageBody({
   body,
   members,
   tasks = [],
+  attachments = [],
   boot,
   selfID,
   onSelectMember,
   onSelectTask,
+  onSelectAttachment,
   onOpenWorkspaceFile,
   onOpenLocalFile,
 }: {
   body: string;
   members: Member[];
   tasks?: Task[];
+  attachments?: Attachment[];
   boot?: BootstrapData;
   selfID?: string;
   onSelectMember?: (member: Member) => void;
   onSelectTask?: (task: Task) => void;
+  onSelectAttachment?: (attachment: Attachment) => void;
   onOpenWorkspaceFile?: (filePath: string) => void;
   onOpenLocalFile?: (filePath: string) => void;
 }) {
@@ -457,12 +473,15 @@ export const MessageBody = memo(function MessageBody({
   membersRef.current = members;
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const bootRef = useRef(boot);
   bootRef.current = boot;
 
   // Key by names and task numbers only so agent state ticks never re-parse markdown.
   const memberSig = useMemo(() => members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0"), [members]);
   const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0"), [tasks]);
+  const attachmentSig = useMemo(() => attachments.map((a, i) => `${a.id}:${a.index ?? i + 1}:${a.name}`).join("\0"), [attachments]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
   const clickableLocalFile = Boolean(onOpenLocalFile);
 
@@ -478,6 +497,14 @@ export const MessageBody = memo(function MessageBody({
     return map;
   }, [taskSig]);
 
+  const attachmentByNum = useMemo(() => {
+    const map = new Map<string, Attachment>();
+    attachmentsRef.current.forEach((a, i) => {
+      map.set(String(a.index ?? i + 1), a);
+    });
+    return map;
+  }, [attachmentSig]);
+
   const plugins = useMemo(() => {
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
@@ -489,12 +516,15 @@ export const MessageBody = memo(function MessageBody({
   onSelectMemberRef.current = onSelectMember;
   const onSelectTaskRef = useRef(onSelectTask);
   onSelectTaskRef.current = onSelectTask;
+  const onSelectAttachmentRef = useRef(onSelectAttachment);
+  onSelectAttachmentRef.current = onSelectAttachment;
   const onOpenWorkspaceFileRef = useRef(onOpenWorkspaceFile);
   onOpenWorkspaceFileRef.current = onOpenWorkspaceFile;
   const onOpenLocalFileRef = useRef(onOpenLocalFile);
   onOpenLocalFileRef.current = onOpenLocalFile;
   const clickableMember = Boolean(onSelectMember);
   const clickableTask = Boolean(onSelectTask);
+  const clickableAttachment = Boolean(onSelectAttachment);
 
   const components = useMemo<Components>(
     () => ({
@@ -585,6 +615,32 @@ export const MessageBody = memo(function MessageBody({
           );
         }
 
+        const attKey = record["data-attachment-ref"];
+        if (typeof attKey === "string") {
+          const att = attachmentByNum.get(attKey);
+          if (!att) return <span {...props}>{children}</span>;
+          const cls =
+            "inline-flex items-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-chip font-mono text-[0.88em] font-medium bg-subtle text-fg-2 border border-line transition-colors";
+          if (!clickableAttachment) {
+            return (
+              <span data-attachment-ref={attKey} title={att.name} className={cls}>
+                {children}
+              </span>
+            );
+          }
+          return (
+            <button
+              type="button"
+              data-attachment-ref={attKey}
+              title={`Preview ${att.name}`}
+              onClick={() => onSelectAttachmentRef.current?.(att)}
+              className={`${cls} hover:border-accent hover:text-fg`}
+            >
+              {children}
+            </button>
+          );
+        }
+
         const taskKey = record["data-task-ref"];
         if (typeof taskKey === "string") {
           const task = taskByNum.get(taskKey);
@@ -665,7 +721,7 @@ export const MessageBody = memo(function MessageBody({
         return btn;
       },
     }),
-    [memberByKey, taskByNum, selfID, clickableMember, clickableTask, clickableFile, clickableLocalFile],
+    [memberByKey, taskByNum, attachmentByNum, selfID, clickableMember, clickableTask, clickableAttachment, clickableFile, clickableLocalFile],
   );
 
   const rendered = useMemo(

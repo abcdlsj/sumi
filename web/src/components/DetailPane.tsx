@@ -5,12 +5,22 @@ import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTe
 import { activityLabel, api, formatClock, formatDay, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { useIsMobile } from "../mobile";
+import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
 import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
-import { AttachmentDraftRow, AttachmentPicker, MessageAttachments, useAttachmentDraft } from "./Attachments";
+import {
+  AttachmentDraftRow,
+  AttachmentPicker,
+  formatAttachmentPlaceholder,
+  hasAttachmentPlaceholder,
+  insertAttachmentPlaceholders,
+  MessageAttachments,
+  removeAttachmentPlaceholder,
+  useAttachmentDraft,
+} from "./Attachments";
 import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraft, validateDriver, type DriverDraft } from "./AgentForm";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { describeAction } from "./ConversationView";
@@ -96,6 +106,7 @@ export const CompactMessage = memo(function CompactMessage({
 }) {
   const toast = useToast();
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
+  const openAttachmentRef = useRef<((attachmentID: string) => void) | null>(null);
   const canGovern = boot.current_member.access_level !== "member";
   if (isActionCardMessage(m)) {
     const author = boot.members.find((x) => x.id === m.author_member_id);
@@ -187,9 +198,11 @@ export const CompactMessage = memo(function CompactMessage({
             body={m.body_markdown}
             members={boot.members}
             tasks={boot.tasks}
+            attachments={m.attachments}
             selfID={boot.current_member.id}
             onSelectMember={(member) => onSelectTarget(memberDetailTarget(member))}
             onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
+            onSelectAttachment={(att) => openAttachmentRef.current?.(att.id)}
             onOpenWorkspaceFile={
               m.author_kind === "agent"
                 ? (filePath) =>
@@ -213,7 +226,12 @@ export const CompactMessage = memo(function CompactMessage({
             onClose={() => setLocalPreviewPath(null)}
           />
         )}
-        <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} />
+        <MessageAttachments
+          spaceSlug={spaceSlug}
+          attachments={m.attachments}
+          showIndexBadges={hasAttachmentPlaceholder(m.body_markdown)}
+          openAttachmentRef={openAttachmentRef}
+        />
         <MessageReactions
           reactions={m.reactions}
           members={boot.members}
@@ -265,17 +283,17 @@ export function ReplyBox({
   quoteInsert?: { text: string; nonce: number } | null;
   onSend: (body: string, attachmentIDs: string[]) => Promise<void>;
 }) {
-  const [reply, setReply] = useState(() => (draftKey ? takePendingReplyDraft(draftKey) ?? "" : ""));
+  const [reply, setReply] = useState(() => {
+    if (!draftKey) return "";
+    return takePendingReplyDraft(draftKey) ?? readDraft(draftKey)?.text ?? "";
+  });
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
-  const draft = useAttachmentDraft(spaceSlug);
   const { busy, run } = useAction();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const composingRef = useRef(false);
   const replyRef = useRef(reply);
   replyRef.current = reply;
-  const uploadingRef = useRef(draft.uploading);
-  uploadingRef.current = draft.uploading;
   const setReplyValue = useCallback((next: string) => {
     replyRef.current = next;
     if (textRef.current && textRef.current.value !== next) {
@@ -283,7 +301,41 @@ export function ReplyBox({
     }
     setReply(next);
   }, []);
+  const draft = useAttachmentDraft(spaceSlug, {
+    initial: draftKey ? readDraft(draftKey)?.attachments : undefined,
+    onAdded: (items) => {
+      const el = textRef.current;
+      const current = el?.value ?? replyRef.current;
+      const start = el ? (el.selectionStart ?? current.length) : current.length;
+      const end = el ? (el.selectionEnd ?? start) : start;
+      const placeholders = items.map(({ attachment, index }) => formatAttachmentPlaceholder(index, attachment));
+      const { nextText, nextCursor } = insertAttachmentPlaceholders(current, start, end, placeholders);
+      setReplyValue(nextText);
+      requestAnimationFrame(() => {
+        const input = textRef.current;
+        if (!input) return;
+        input.focus();
+        input.setSelectionRange(nextCursor, nextCursor);
+      });
+    },
+    onRemoved: (removedIndex) => {
+      const current = textRef.current?.value ?? replyRef.current;
+      const nextText = removeAttachmentPlaceholder(current, removedIndex);
+      if (nextText !== current) {
+        setReplyValue(nextText);
+      }
+    },
+  });
+  const uploadingRef = useRef(draft.uploading);
+  uploadingRef.current = draft.uploading;
+  const pendingAttachmentsRef = useRef(draft.pending);
+  pendingAttachmentsRef.current = draft.pending;
   const mentions = useMentionPicker({ members, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
+
+  useEffect(() => {
+    if (!draftKey) return;
+    writeDraft(draftKey, { text: reply, replyTo: null, attachments: draft.pending });
+  }, [draftKey, reply, draft.pending]);
 
   useEffect(() => {
     if (!quoteInsert?.text) return;
@@ -304,6 +356,13 @@ export function ReplyBox({
     return updateFlushRegistry.register({
       id: `reply-box:${draftKey}`,
       getBlockingReason: () => (uploadingRef.current ? "Attachment upload in progress" : null),
+      flushBeforeRestart: async () => {
+        writeDraft(draftKey, {
+          text: replyRef.current,
+          replyTo: null,
+          attachments: pendingAttachmentsRef.current,
+        });
+      },
       captureState: () =>
         replyRef.current.trim() ? { reply_box_draft: { key: draftKey, text: replyRef.current } } : {},
     });
@@ -1204,6 +1263,7 @@ function TaskDetail({
       </div>
 
       <ReplyBox
+        key={`task:${task.id}`}
         spaceSlug={spaceSlug}
         draftKey={`task:${task.id}`}
         placeholder={`Reply in #${task.number}…`}
@@ -1371,6 +1431,7 @@ function ThreadDetail({
         <NewMessagesPill count={stream.newCount} farFromEnd={stream.farFromEnd} onClick={stream.jumpToEnd} />
       </div>
       <ReplyBox
+        key={`thread:${threadConvID}`}
         spaceSlug={spaceSlug}
         draftKey={`thread:${threadConvID}`}
         placeholder="Reply in thread…"

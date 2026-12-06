@@ -205,4 +205,66 @@ describe("MessageBody @mentions", () => {
     expect(screen.queryByRole("link", { name: "~/Workspace/gh/abcdlsj/ryn/.env" })).toBeNull();
     expect(onWorkspace).not.toHaveBeenCalled();
   });
+
+  it("renders inline attachment placeholders as clickable chips without colliding with task refs", () => {
+    const onSelectAttachment = vi.fn();
+    const onSelectTask = vi.fn();
+    const task1: Task = {
+      id: "t-1",
+      space_id: "s",
+      number: 1,
+      channel_id: "c1",
+      title: "First task",
+      description: "",
+      status: "todo",
+      creator_member_id: lisi.id,
+      revision: 1,
+      message_count: 0,
+      created_at: "2026-11-20T00:00:00Z",
+      updated_at: "2026-11-20T00:00:00Z",
+    };
+    const att1 = {
+      id: "att-1",
+      index: 1,
+      space_id: "s",
+      uploader_member_id: lisi.id,
+      name: "image.png",
+      media_type: "image/png",
+      size_bytes: 1024,
+      created_at: "2026-11-20T00:00:00Z",
+    };
+    const att2 = {
+      id: "att-2",
+      index: 2,
+      space_id: "s",
+      uploader_member_id: lisi.id,
+      name: "report.pdf",
+      media_type: "application/pdf",
+      size_bytes: 4096,
+      created_at: "2026-11-20T00:00:00Z",
+    };
+
+    render(
+      <MessageBody
+        body="See [Image #1], [File #2: report.pdf], and task #1."
+        members={members}
+        tasks={[task1]}
+        attachments={[att1, att2]}
+        selfID={lisi.id}
+        onSelectTask={onSelectTask}
+        onSelectAttachment={onSelectAttachment}
+      />,
+    );
+
+    const imgBtn = screen.getByRole("button", { name: "[Image #1]" });
+    const fileBtn = screen.getByRole("button", { name: "[File #2: report.pdf]" });
+    const taskBtn = screen.getByRole("button", { name: "#1" });
+
+    fireEvent.click(imgBtn);
+    expect(onSelectAttachment).toHaveBeenLastCalledWith(att1);
+    fireEvent.click(fileBtn);
+    expect(onSelectAttachment).toHaveBeenLastCalledWith(att2);
+    fireEvent.click(taskBtn);
+    expect(onSelectTask).toHaveBeenLastCalledWith(task1);
+  });
 });

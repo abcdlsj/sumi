@@ -718,7 +718,7 @@ func queryMessagesTail(ctx context.Context, q queryer, convID string, beforeSeq 
 // loadBoundAttachmentsTx reads attachments just bound inside the same transaction.
 func loadBoundAttachmentsTx(ctx context.Context, tx *sql.Tx, messageID string) []domain.Attachment {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT a.id, a.space_id, a.uploader_member_id, a.name, a.media_type, a.size_bytes, a.created_at
+		`SELECT a.id, a.space_id, a.uploader_member_id, a.name, a.media_type, a.size_bytes, a.created_at, ma.position
 		 FROM message_attachments ma
 		 JOIN attachments a ON a.id = ma.attachment_id
 		 WHERE ma.message_id = ?
@@ -733,9 +733,11 @@ func loadBoundAttachmentsTx(ctx context.Context, tx *sql.Tx, messageID string) [
 	for rows.Next() {
 		var att domain.Attachment
 		var createdAt string
-		if err := rows.Scan(&att.ID, &att.SpaceID, &att.UploaderMemberID, &att.Name, &att.MediaType, &att.SizeBytes, &createdAt); err != nil {
+		var pos int
+		if err := rows.Scan(&att.ID, &att.SpaceID, &att.UploaderMemberID, &att.Name, &att.MediaType, &att.SizeBytes, &createdAt, &pos); err != nil {
 			return nil
 		}
+		att.Index = pos + 1
 		att.MessageID = messageID
 		att.MediaType = inferAttachmentMediaType(att.Name, att.MediaType)
 		att.CreatedAt = store.ParseTime(createdAt)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
@@ -74,27 +74,100 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export const ATTACHMENT_PLACEHOLDER_RE = /\[(Image|File)\s+#(\d+)(?::\s*([^\]]+))?\]/g;
+
+export function formatAttachmentPlaceholder(index: number, att: Pick<Attachment, "name" | "media_type">): string {
+  if (isImage(att.media_type, att.name)) return `[Image #${index}]`;
+  const safeName = att.name.replace(/[\r\n\]]+/g, " ").trim() || "file";
+  return `[File #${index}: ${safeName}]`;
+}
+
+export function hasAttachmentPlaceholder(text: string): boolean {
+  ATTACHMENT_PLACEHOLDER_RE.lastIndex = 0;
+  return ATTACHMENT_PLACEHOLDER_RE.test(text);
+}
+
+/** Inserts one or more attachment placeholders at [selStart, selEnd] with clean surrounding spacing. */
+export function insertAttachmentPlaceholders(
+  text: string,
+  selStart: number,
+  selEnd: number,
+  placeholders: string[],
+): { nextText: string; nextCursor: number } {
+  const start = Math.max(0, Math.min(selStart, text.length));
+  const end = Math.max(start, Math.min(selEnd, text.length));
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const token = placeholders.join(" ");
+  const needLeadSpace = before.length > 0 && !/\s$/.test(before);
+  const needTrailSpace = after.length === 0 ? true : !/^\s/.test(after);
+  const inserted = `${needLeadSpace ? " " : ""}${token}${needTrailSpace ? " " : ""}`;
+  return {
+    nextText: `${before}${inserted}${after}`,
+    nextCursor: before.length + inserted.length,
+  };
+}
+
+/** Removes placeholder for `removedIndex` (1-based) and decrements higher attachment indices in `text`. */
+export function removeAttachmentPlaceholder(
+  text: string,
+  removedIndex: number,
+): string {
+  if (!text) return text;
+  let next = text.replace(ATTACHMENT_PLACEHOLDER_RE, (full, kind: string, numStr: string, name?: string) => {
+    const n = Number(numStr);
+    if (!Number.isFinite(n)) return full;
+    if (n === removedIndex) return "";
+    if (n > removedIndex) {
+      return name !== undefined ? `[${kind} #${n - 1}: ${name}]` : `[${kind} #${n - 1}]`;
+    }
+    return full;
+  });
+  // Collapse horizontal double-spaces left behind by removing a token, without disturbing newlines.
+  next = next.replace(/[ \t]{2,}/g, " ").replace(/^[ \t]+$/gm, "");
+  return next.trim() === "" ? "" : next;
+}
+
+export interface AttachmentDraftOptions {
+  initial?: Attachment[];
+  onAdded?: (items: Array<{ attachment: Attachment; index: number }>) => void;
+  onRemoved?: (removedIndex: number, nextPending: Attachment[]) => void;
+}
+
 /** Picker + paste/drop + chip row shared by every composer that can attach files. */
-export function useAttachmentDraft(spaceSlug: string) {
-  const [pending, setPending] = useState<Attachment[]>([]);
+export function useAttachmentDraft(spaceSlug: string, options?: AttachmentDraftOptions) {
+  const [pending, setPending] = useState<Attachment[]>(() => options?.initial ?? []);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const onAddedRef = useRef(options?.onAdded);
+  onAddedRef.current = options?.onAdded;
+  const onRemovedRef = useRef(options?.onRemoved);
+  onRemovedRef.current = options?.onRemoved;
 
   async function addFiles(files: FileList | File[] | null) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0) return;
     setError("");
     setUploading(true);
+    const added: Array<{ attachment: Attachment; index: number }> = [];
     try {
       for (const file of list) {
         const uploaded = await api.uploadAttachment(spaceSlug, file);
-        setPending((prev) => [...prev, uploaded]);
+        const nextList = [...pendingRef.current, uploaded];
+        pendingRef.current = nextList;
+        setPending(nextList);
+        added.push({ attachment: uploaded, index: nextList.length });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
+      if (added.length > 0) {
+        onAddedRef.current?.(added);
+      }
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";
     }
@@ -133,10 +206,22 @@ export function useAttachmentDraft(spaceSlug: string) {
   };
 
   function remove(id: string) {
-    setPending((prev) => prev.filter((a) => a.id !== id));
+    const prev = pendingRef.current;
+    const idx = prev.findIndex((a) => a.id === id);
+    if (idx < 0) return;
+    const next = prev.filter((a) => a.id !== id);
+    pendingRef.current = next;
+    setPending(next);
+    onRemovedRef.current?.(idx + 1, next);
   }
 
+  const replacePending = useCallback((next: Attachment[]) => {
+    pendingRef.current = next;
+    setPending(next);
+  }, []);
+
   function clear() {
+    pendingRef.current = [];
     setPending([]);
     setError("");
   }
@@ -153,6 +238,7 @@ export function useAttachmentDraft(spaceSlug: string) {
     handlePaste,
     dropProps,
     remove,
+    replacePending,
     clear,
   };
 }
@@ -193,11 +279,12 @@ export function AttachmentDraftRow({
   if (draft.pending.length === 0 && !draft.error) return null;
   return (
     <div className="px-3 pb-1.5 flex flex-wrap items-center gap-1.5">
-      {draft.pending.map((a) => (
+      {draft.pending.map((a, idx) => (
         <span
           key={a.id}
-          className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-1 rounded-container border border-line bg-subtle text-footnote text-fg-2 max-w-[260px] animate-pop-in"
+          className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-1 rounded-container border border-line bg-subtle text-footnote text-fg-2 max-w-[280px] animate-pop-in"
         >
+          <span className="font-mono text-caption text-fg-3 shrink-0">#{idx + 1}</span>
           {isImage(a.media_type, a.name) ? (
             <img
               src={api.attachmentURL(draft.spaceSlug, a.id)}
@@ -726,10 +813,12 @@ function truncateInlinePreview(text: string): { snippet: string; truncated: bool
 function InlineImage({
   spaceSlug,
   attachment,
+  indexBadge,
   onPreview,
 }: {
   spaceSlug: string;
   attachment: Attachment;
+  indexBadge?: number;
   onPreview: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -781,6 +870,11 @@ function InlineImage({
           loaded ? "opacity-100" : "opacity-0"
         }`}
       />
+      {indexBadge !== undefined && (
+        <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/90 backdrop-blur-xs border border-line-strong font-mono text-label text-fg-2 shadow-sm">
+          #{indexBadge}
+        </span>
+      )}
       <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity">
         <button
           type="button"
@@ -825,10 +919,12 @@ function InlineImage({
 function InlineDocumentCard({
   spaceSlug,
   attachment,
+  indexBadge,
   onPreview,
 }: {
   spaceSlug: string;
   attachment: Attachment;
+  indexBadge?: number;
   onPreview: (content: string | null, mode?: "preview" | "code") => void;
 }) {
   const [content, setContent] = useState<string | null>(null);
@@ -876,6 +972,9 @@ function InlineDocumentCard({
     <div className="border border-line rounded-container overflow-hidden max-w-[560px] bg-card">
       <div className="h-9 px-3 border-b border-line bg-subtle/45 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
+          {indexBadge !== undefined && (
+            <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
+          )}
           <FileText className="size-3.5 text-fg-3 shrink-0" />
           <span className="truncate text-footnote font-medium text-fg">{attachment.name}</span>
           <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
@@ -972,9 +1071,13 @@ function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
 export function MessageAttachments({
   spaceSlug,
   attachments,
+  showIndexBadges,
+  openAttachmentRef,
 }: {
   spaceSlug: string;
   attachments?: Attachment[];
+  showIndexBadges?: boolean;
+  openAttachmentRef?: MutableRefObject<((attachmentID: string) => void) | null>;
 }) {
   const [imagePreviewIdx, setImagePreviewIdx] = useState<number | null>(null);
   const [docPreview, setDocPreview] = useState<{ attachment: Attachment; content: string | null; mode: "preview" | "code" } | null>(null);
@@ -1049,10 +1152,44 @@ export function MessageAttachments({
     };
   }, [previewOpen]);
 
+  const images = (attachments ?? []).filter((a) => isImage(a.media_type, a.name));
+  const previewableDocs = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && isPreviewableDocument(a));
+  const otherFiles = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isPreviewableDocument(a));
+
+  useEffect(() => {
+    if (!openAttachmentRef) return;
+    openAttachmentRef.current = (attachmentID: string) => {
+      const imgIdx = images.findIndex((a) => a.id === attachmentID);
+      if (imgIdx >= 0) {
+        captureScroll();
+        setImagePreviewIdx(imgIdx);
+        return;
+      }
+      const doc = previewableDocs.find((a) => a.id === attachmentID);
+      if (doc) {
+        captureScroll();
+        setDocPreview({ attachment: doc, content: null, mode: "preview" });
+        return;
+      }
+      const other = otherFiles.find((a) => a.id === attachmentID);
+      if (other) {
+        const a = document.createElement("a");
+        a.href = api.attachmentURL(spaceSlug, other.id);
+        a.download = other.name;
+        a.click();
+      }
+    };
+    return () => {
+      openAttachmentRef.current = null;
+    };
+  }, [openAttachmentRef, spaceSlug, images, previewableDocs, otherFiles, captureScroll]);
+
   if (!attachments || attachments.length === 0) return null;
-  const images = attachments.filter((a) => isImage(a.media_type, a.name));
-  const previewableDocs = attachments.filter((a) => !isImage(a.media_type, a.name) && isPreviewableDocument(a));
-  const otherFiles = attachments.filter((a) => !isImage(a.media_type, a.name) && !isPreviewableDocument(a));
+  const showIndices = Boolean(showIndexBadges || attachments.length > 1);
+  const indexById = new Map<string, number>();
+  attachments.forEach((a, i) => {
+    indexById.set(a.id, a.index ?? i + 1);
+  });
 
   return (
     <div ref={rootRef} className="mt-2 space-y-2">
@@ -1063,6 +1200,7 @@ export function MessageAttachments({
               key={a.id}
               spaceSlug={spaceSlug}
               attachment={a}
+              indexBadge={showIndices ? indexById.get(a.id) : undefined}
               onPreview={() => {
                 captureScroll();
                 setImagePreviewIdx(idx);
@@ -1078,6 +1216,7 @@ export function MessageAttachments({
               key={a.id}
               spaceSlug={spaceSlug}
               attachment={a}
+              indexBadge={showIndices ? indexById.get(a.id) : undefined}
               onPreview={(content, mode = "preview") => {
                 captureScroll();
                 setDocPreview({ attachment: a, content, mode });
@@ -1090,9 +1229,13 @@ export function MessageAttachments({
         <div className="border border-line rounded-container divide-y divide-line overflow-hidden max-w-[460px] bg-card">
           {otherFiles.map((a) => {
             const url = api.attachmentURL(spaceSlug, a.id);
+            const idxBadge = showIndices ? indexById.get(a.id) : undefined;
             return (
               <div key={a.id} className="h-11 px-3 flex items-center justify-between gap-2 hover:bg-subtle text-callout transition-colors">
                 <a href={url} download={a.name} className="flex items-center gap-2 min-w-0 flex-1">
+                  {idxBadge !== undefined && (
+                    <span className="font-mono text-caption text-fg-3 shrink-0">#{idxBadge}</span>
+                  )}
                   <FileText className="size-4 text-fg-3 shrink-0" />
                   <span className="truncate text-fg">{a.name}</span>
                 </a>
