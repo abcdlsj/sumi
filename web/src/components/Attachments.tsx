@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { copyImageURL } from "../shell";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
+import { DocumentSearchBar, useDocumentSearch } from "./DocumentSearchBar";
 import { MessageBody } from "./MessageBody";
 
 const PREVIEWABLE_EXTS = new Set([
@@ -325,6 +326,7 @@ function ImageLightbox({
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -333,9 +335,48 @@ function ImageLightbox({
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const fullscreenRef = useRef(fullscreen);
+  fullscreenRef.current = fullscreen;
   const attachment = images[index] ?? images[0];
   const hasMultiple = images.length > 1;
   const currentUrl = attachment ? api.attachmentURL(spaceSlug, attachment.id) : "";
+
+  const enterFullscreen = useCallback(() => {
+    setFullscreen(true);
+    const el = overlayRef.current;
+    if (el && typeof el.requestFullscreen === "function" && !document.fullscreenElement) {
+      void el.requestFullscreen().catch(() => {
+        // Fallback to full-viewport CSS mode when native Fullscreen API is restricted (e.g. WKWebView).
+      });
+    }
+  }, []);
+
+  const exitFullscreen = useCallback(() => {
+    setFullscreen(false);
+    if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (fullscreenRef.current) exitFullscreen();
+    else enterFullscreen();
+  }, [enterFullscreen, exitFullscreen]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && fullscreenRef.current) {
+        setFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
+  }, []);
 
   const handleCopyImage = useCallback(() => {
     if (!currentUrl || copying) return;
@@ -383,7 +424,14 @@ function ImageLightbox({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onCloseRef.current();
+        if (fullscreenRef.current) {
+          exitFullscreen();
+        } else {
+          onCloseRef.current();
+        }
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        toggleFullscreen();
       } else if (e.key === "ArrowLeft" && scale <= 1 && index > 0) {
         e.preventDefault();
         setIndex((i) => Math.max(0, i - 1));
@@ -393,7 +441,7 @@ function ImageLightbox({
       } else if (e.key === "0") {
         resetZoom();
       } else if (e.key === "+" || e.key === "=") {
-        setScale((s) => Math.min(4, Number((s + 0.5).toFixed(2))));
+        setScale((s) => Math.min(6, Number((s + 0.5).toFixed(2))));
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
         const selectedText = window.getSelection?.()?.toString() ?? "";
         if (!selectedText) {
@@ -410,7 +458,7 @@ function ImageLightbox({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, images.length, scale, handleCopyImage]);
+  }, [index, images.length, scale, handleCopyImage, exitFullscreen, toggleFullscreen]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -420,7 +468,7 @@ function ImageLightbox({
       if (!imageBoxRef.current?.contains(e.target as Node | null)) return;
       const delta = e.deltaY < 0 ? 0.25 : -0.25;
       setScale((s) => {
-        const next = Math.max(1, Math.min(4, Number((s + delta).toFixed(2))));
+        const next = Math.max(1, Math.min(6, Number((s + delta).toFixed(2))));
         if (next <= 1) setPan({ x: 0, y: 0 });
         return next;
       });
@@ -457,8 +505,11 @@ function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={attachment.name}
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-6 animate-fade-in"
+      data-fullscreen={fullscreen ? "true" : undefined}
+      onClick={fullscreen ? undefined : onClose}
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in ${
+        fullscreen ? "bg-black p-0" : "bg-black/80 p-6"
+      }`}
     >
       {hasMultiple && (
         <>
@@ -470,7 +521,9 @@ function ImageLightbox({
               e.stopPropagation();
               setIndex((i) => Math.max(0, i - 1));
             }}
-            className="fixed left-5 top-1/2 -translate-y-1/2 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity"
+            className={`fixed left-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
+              fullscreen ? "opacity-40 hover:opacity-100" : ""
+            }`}
           >
             <ChevronLeft className="size-5" />
           </button>
@@ -482,7 +535,9 @@ function ImageLightbox({
               e.stopPropagation();
               setIndex((i) => Math.min(images.length - 1, i + 1));
             }}
-            className="fixed right-5 top-1/2 -translate-y-1/2 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity"
+            className={`fixed right-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
+              fullscreen ? "opacity-40 hover:opacity-100" : ""
+            }`}
           >
             <ChevronRight className="size-5" />
           </button>
@@ -490,11 +545,19 @@ function ImageLightbox({
       )}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-[90vw] max-h-[88vh] flex flex-col items-center gap-3"
+        className={
+          fullscreen
+            ? "w-screen h-screen flex flex-col items-center justify-center relative"
+            : "max-w-[90vw] max-h-[88vh] flex flex-col items-center gap-3"
+        }
       >
         <div
           ref={imageBoxRef}
-          className="relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-dialog shadow-lg checkerboard-bg flex items-center justify-center"
+          className={
+            fullscreen
+              ? "relative w-screen h-screen overflow-hidden bg-black flex items-center justify-center"
+              : "relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-dialog shadow-lg checkerboard-bg flex items-center justify-center"
+          }
         >
           <img
             src={url}
@@ -512,10 +575,18 @@ function ImageLightbox({
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
               cursor: scale > 1 ? "grab" : "zoom-in",
             }}
-            className="max-w-[86vw] max-h-[72vh] object-contain select-none transition-transform duration-100"
+            className={`object-contain select-none transition-transform duration-100 ${
+              fullscreen ? "max-w-screen max-h-screen" : "max-w-[86vw] max-h-[72vh]"
+            }`}
           />
         </div>
-        <div className="px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center">
+        <div
+          className={`px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center ${
+            fullscreen
+              ? "fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[92vw] opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+              : ""
+          }`}
+        >
           <span className="font-medium text-fg truncate max-w-[260px]">{attachment.name}</span>
           {hasMultiple && (
             <span className="font-mono tabular text-caption text-fg-3 shrink-0">
@@ -552,11 +623,22 @@ function ImageLightbox({
             <button
               type="button"
               aria-label="Zoom in"
-              disabled={scale >= 4}
-              onClick={() => setScale((s) => Math.min(4, Number((s + 0.5).toFixed(2))))}
+              disabled={scale >= 6}
+              onClick={() => setScale((s) => Math.min(6, Number((s + 0.5).toFixed(2))))}
               className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
             >
               <ZoomIn className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              title={fullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+              onClick={toggleFullscreen}
+              className={`size-7 rounded-control inline-flex items-center justify-center transition-colors ${
+                fullscreen ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
+              }`}
+            >
+              {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
             </button>
           </div>
           <button
@@ -592,7 +674,7 @@ function ImageLightbox({
             <X className="size-4" />
           </button>
         </div>
-        {hasMultiple && (
+        {hasMultiple && !fullscreen && (
           <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-dialog bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
             {images.map((img, i) => (
               <button
@@ -643,6 +725,20 @@ function DocumentPreviewModal({
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const search = useDocumentSearch({
+    enabled: content !== null && !loading && !error,
+    containerRef: contentScrollRef,
+    contentKey: `${attachment.id}:${viewMode}:${content?.length ?? 0}`,
+    onBeforeOpen: () => {
+      if (html) setViewMode("code");
+    },
+  });
+  const searchOpenRef = useRef(search.open);
+  searchOpenRef.current = search.open;
+  const closeSearchRef = useRef(search.closeSearch);
+  closeSearchRef.current = search.closeSearch;
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -650,7 +746,11 @@ function DocumentPreviewModal({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onCloseRef.current();
+        if (searchOpenRef.current) {
+          closeSearchRef.current();
+        } else {
+          onCloseRef.current();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -719,7 +819,10 @@ function DocumentPreviewModal({
               <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center">
                 <button
                   type="button"
-                  onClick={() => setViewMode("preview")}
+                  onClick={() => {
+                    if (html && search.open) search.closeSearch();
+                    setViewMode("preview");
+                  }}
                   className={`h-6 px-2 rounded-chip text-caption font-medium border transition-colors ${
                     viewMode === "preview" ? "bg-card text-fg border-line-strong/80" : "border-transparent text-fg-3 hover:text-fg"
                   }`}
@@ -737,6 +840,20 @@ function DocumentPreviewModal({
                   {html ? "Code" : "Raw"}
                 </button>
               </div>
+            )}
+            {content !== null && (
+              <button
+                type="button"
+                onClick={() => (search.open ? search.closeSearch() : search.openSearch())}
+                aria-label="Search in file"
+                aria-pressed={search.open}
+                title="Find in file (⌘F)"
+                className={`size-7 rounded-control inline-flex items-center justify-center transition-colors ${
+                  search.open ? "bg-subtle text-fg" : "text-fg-3 hover:text-fg hover:bg-hover"
+                }`}
+              >
+                <Search className="size-3.5" />
+              </button>
             )}
             {content !== null && (
               <button
@@ -772,7 +889,8 @@ function DocumentPreviewModal({
             </button>
           </div>
         </div>
-        <div className={`flex-1 min-h-0 bg-bg/40 ${showingHtmlPreview ? "overflow-hidden" : "overflow-auto scroll-thin"}`}>
+        {!showingHtmlPreview && <DocumentSearchBar search={search} placeholder={`Find in ${attachment.name}…`} />}
+        <div ref={contentScrollRef} className={`flex-1 min-h-0 bg-bg/40 ${showingHtmlPreview ? "overflow-hidden" : "overflow-auto scroll-thin"}`}>
           {loading ? (
             <div className="h-44 flex items-center justify-center gap-2 text-callout text-fg-3">
               <Loader2 className="size-4 animate-spin" />
@@ -784,10 +902,22 @@ function DocumentPreviewModal({
             <HtmlPreview title={attachment.name} html={content} />
           ) : content !== null && md && viewMode === "preview" ? (
             <div className="p-5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
-              <MessageBody body={content} members={[]} />
+              <MessageBody
+                body={content}
+                members={[]}
+                highlightQuery={search.open ? search.query : ""}
+                highlightCaseSensitive={search.caseSensitive}
+              />
             </div>
           ) : content !== null ? (
-            <CodeBlock code={content} language={lang} showLineNumbers bare />
+            <CodeBlock
+              code={content}
+              language={lang}
+              showLineNumbers
+              bare
+              searchQuery={search.open ? search.query : ""}
+              searchCaseSensitive={search.caseSensitive}
+            />
           ) : null}
         </div>
       </div>

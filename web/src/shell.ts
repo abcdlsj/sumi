@@ -568,7 +568,7 @@ export function installDesktopBrowserGuards(target: Window = window): () => void
     if (!e.shiftKey && key === "f") {
       e.preventDefault();
       e.stopPropagation();
-      target.dispatchEvent(new CustomEvent("sumi:open-search"));
+      target.dispatchEvent(new CustomEvent("sumi:open-search", { cancelable: true }));
     }
   };
   const onDragOver = (e: DragEvent) => {

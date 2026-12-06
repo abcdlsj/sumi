@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Code2, Copy, Eye, FileText, X } from "lucide-react";
+import { Check, Code2, Copy, Eye, FileText, Search, X } from "lucide-react";
 import { api, type WorkspaceFileContent } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
+import { DocumentSearchBar, useDocumentSearch } from "./DocumentSearchBar";
 import { MessageBody } from "./MessageBody";
 
 function isMarkdownPath(p: string): boolean {
@@ -41,6 +42,24 @@ export function LocalFilePreviewModal({
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const displayPath = file?.path || filePath;
+  const name = baseName(displayPath);
+  const md = isMarkdownPath(name);
+  const lang = languageFromPath(name);
+  const isImage = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("image/"));
+  const canSearch = Boolean(file && !file.binary && !isImage && !loading && !error);
+
+  const search = useDocumentSearch({
+    enabled: canSearch,
+    containerRef: contentScrollRef,
+    contentKey: `${displayPath}:${viewMode}:${file?.content.length ?? 0}`,
+  });
+  const searchOpenRef = useRef(search.open);
+  searchOpenRef.current = search.open;
+  const closeSearchRef = useRef(search.closeSearch);
+  closeSearchRef.current = search.closeSearch;
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -48,7 +67,11 @@ export function LocalFilePreviewModal({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onCloseRef.current();
+        if (searchOpenRef.current) {
+          closeSearchRef.current();
+        } else {
+          onCloseRef.current();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -82,12 +105,6 @@ export function LocalFilePreviewModal({
       cancelled = true;
     };
   }, [spaceSlug, agentID, filePath]);
-
-  const displayPath = file?.path || filePath;
-  const name = baseName(displayPath);
-  const md = isMarkdownPath(name);
-  const lang = languageFromPath(name);
-  const isImage = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("image/"));
 
   function copyContent() {
     if (!file || file.binary || isImage) return;
@@ -149,6 +166,21 @@ export function LocalFilePreviewModal({
               </div>
             )}
 
+            {canSearch && (
+              <button
+                type="button"
+                onClick={() => (search.open ? search.closeSearch() : search.openSearch())}
+                aria-label="Search in file"
+                aria-pressed={search.open}
+                title="Find in file (⌘F)"
+                className={`size-7 rounded-chip inline-flex items-center justify-center transition-colors ${
+                  search.open ? "bg-subtle text-fg" : "text-fg-3 hover:text-fg hover:bg-hover"
+                }`}
+              >
+                <Search className="size-3.5" />
+              </button>
+            )}
+
             {file && !file.binary && !isImage && (
               <button
                 type="button"
@@ -172,7 +204,9 @@ export function LocalFilePreviewModal({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto bg-card">
+        {canSearch && <DocumentSearchBar search={search} placeholder={`Find in ${name}…`} />}
+
+        <div ref={contentScrollRef} className="flex-1 min-h-0 overflow-y-auto bg-card">
           {loading ? (
             <div className="p-8 text-center text-footnote text-fg-3 font-mono">Loading preview…</div>
           ) : error ? (
@@ -194,11 +228,22 @@ export function LocalFilePreviewModal({
             </div>
           ) : file && md && viewMode === "preview" ? (
             <div className="p-5 sm:p-6 max-w-none text-[length:var(--msg-font-size)] text-fg md md-doc">
-              <MessageBody body={file.content} members={[]} />
+              <MessageBody
+                body={file.content}
+                members={[]}
+                highlightQuery={search.open ? search.query : ""}
+                highlightCaseSensitive={search.caseSensitive}
+              />
             </div>
           ) : file ? (
             <div className="p-4">
-              <CodeBlock code={file.content} language={lang} showLineNumbers />
+              <CodeBlock
+                code={file.content}
+                language={lang}
+                showLineNumbers
+                searchQuery={search.open ? search.query : ""}
+                searchCaseSensitive={search.caseSensitive}
+              />
             </div>
           ) : null}
         </div>

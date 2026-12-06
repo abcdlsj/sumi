@@ -444,6 +444,67 @@ function getCachedRemarkRefs(cacheKey: string, names: string[], taskNumbers: num
   return plugin;
 }
 
+function createRemarkSearchHighlight(query: string, caseSensitive: boolean) {
+  const needle = caseSensitive ? query : query.toLowerCase();
+
+  function splitValue(value: string): MdastNode[] | null {
+    const haystack = caseSensitive ? value : value.toLowerCase();
+    let idx = haystack.indexOf(needle, 0);
+    if (idx === -1) return null;
+    const out: MdastNode[] = [];
+    let cursor = 0;
+    while (idx !== -1) {
+      if (idx > cursor) out.push({ type: "text", value: value.slice(cursor, idx) });
+      out.push({
+        type: "sumiSearchMatch",
+        data: {
+          hName: "mark",
+          hProperties: { "data-doc-search-match": "" },
+        },
+        children: [{ type: "text", value: value.slice(idx, idx + needle.length) }],
+      });
+      cursor = idx + needle.length;
+      idx = haystack.indexOf(needle, cursor);
+    }
+    if (cursor < value.length) out.push({ type: "text", value: value.slice(cursor) });
+    return out;
+  }
+
+  return () => (tree: MdastNode) => {
+    function walk(node: MdastNode) {
+      if (!node.children || node.type === "code" || node.type === "html") return;
+      const next: MdastNode[] = [];
+      let changed = false;
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          const parts = splitValue(child.value);
+          if (parts) {
+            next.push(...parts);
+            changed = true;
+            continue;
+          }
+        } else if (child.type === "inlineCode" && typeof child.value === "string") {
+          const parts = splitValue(child.value);
+          if (parts) {
+            next.push({
+              type: "sumiInlineCodeSearch",
+              data: { hName: "code" },
+              children: parts,
+            });
+            changed = true;
+            continue;
+          }
+        } else {
+          walk(child);
+        }
+        next.push(child);
+      }
+      if (changed) node.children = next;
+    }
+    walk(tree);
+  };
+}
+
 export const MessageBody = memo(function MessageBody({
   body,
   members,
@@ -456,6 +517,8 @@ export const MessageBody = memo(function MessageBody({
   onSelectAttachment,
   onOpenWorkspaceFile,
   onOpenLocalFile,
+  highlightQuery,
+  highlightCaseSensitive = false,
 }: {
   body: string;
   members: Member[];
@@ -468,6 +531,8 @@ export const MessageBody = memo(function MessageBody({
   onSelectAttachment?: (attachment: Attachment) => void;
   onOpenWorkspaceFile?: (filePath: string) => void;
   onOpenLocalFile?: (filePath: string) => void;
+  highlightQuery?: string;
+  highlightCaseSensitive?: boolean;
 }) {
   const membersRef = useRef(members);
   membersRef.current = members;
@@ -509,8 +574,12 @@ export const MessageBody = memo(function MessageBody({
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
     const cacheKey = `${clickableFile ? "1" : "0"}${clickableLocalFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
-    return [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
-  }, [memberSig, taskSig, clickableFile, clickableLocalFile]);
+    const list = [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
+    if (highlightQuery) {
+      list.push(createRemarkSearchHighlight(highlightQuery, highlightCaseSensitive));
+    }
+    return list;
+  }, [memberSig, taskSig, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive]);
 
   const onSelectMemberRef = useRef(onSelectMember);
   onSelectMemberRef.current = onSelectMember;
@@ -529,7 +598,11 @@ export const MessageBody = memo(function MessageBody({
   const components = useMemo<Components>(
     () => ({
       pre({ children }) {
-        return <CodeBlock>{children}</CodeBlock>;
+        return (
+          <CodeBlock searchQuery={highlightQuery} searchCaseSensitive={highlightCaseSensitive}>
+            {children}
+          </CodeBlock>
+        );
       },
       table({ children }) {
         return (
@@ -721,7 +794,7 @@ export const MessageBody = memo(function MessageBody({
         return btn;
       },
     }),
-    [memberByKey, taskByNum, attachmentByNum, selfID, clickableMember, clickableTask, clickableAttachment, clickableFile, clickableLocalFile],
+    [memberByKey, taskByNum, attachmentByNum, selfID, clickableMember, clickableTask, clickableAttachment, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
   );
 
   const rendered = useMemo(

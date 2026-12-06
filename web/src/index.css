@@ -959,6 +959,16 @@ html.desktop .titlebar-drag textarea {
   display: none;
 }
 
+mark[data-doc-search-match] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-radius: 2px;
+}
+mark[data-doc-search-match][data-active="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

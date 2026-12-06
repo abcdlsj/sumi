@@ -704,7 +704,8 @@ export function Workbench({
         setDetail(null);
       }
     };
-    const onOpenSearch = () => {
+    const onOpenSearch = (e: Event) => {
+      if (e.defaultPrevented) return;
       if (mainView.kind === "conversation" && !dialog) {
         window.dispatchEvent(new CustomEvent("sumi:open-conv-search"));
         return;

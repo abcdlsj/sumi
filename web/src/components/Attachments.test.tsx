@@ -70,6 +70,34 @@ describe("MessageAttachments", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("toggles fullscreen image preview via button and F key, and exits fullscreen on first Escape", () => {
+    render(<MessageAttachments spaceSlug="studio" attachments={[img1, img2]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    expect(dialog.getAttribute("data-fullscreen")).toBeNull();
+
+    // Enter fullscreen via button.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enter fullscreen" }));
+    expect(dialog.getAttribute("data-fullscreen")).toBe("true");
+    expect(within(dialog).getByRole("button", { name: "Exit fullscreen" })).toBeTruthy();
+
+    // First Escape exits fullscreen while keeping the lightbox open.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(dialog.getAttribute("data-fullscreen")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "diagram.png" })).toBeTruthy();
+
+    // Toggle fullscreen with F key, then exit with F key.
+    fireEvent.keyDown(window, { key: "f" });
+    expect(dialog.getAttribute("data-fullscreen")).toBe("true");
+    fireEvent.keyDown(window, { key: "f" });
+    expect(dialog.getAttribute("data-fullscreen")).toBeNull();
+
+    // Escape now closes the lightbox.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("renders text and markdown attachments inline and opens the full preview modal from the preview button", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -139,6 +167,133 @@ describe("MessageAttachments", () => {
     expect(modalFrame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(modalFrame.getAttribute("srcdoc")).toBe(htmlSource);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports in-file search with match navigation, case sensitivity, and Escape layering in text/code preview", async () => {
+    const logDoc: Attachment = {
+      id: "att-log",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "server.log",
+      media_type: "text/plain",
+      size_bytes: 256,
+      created_at: "2026-11-20T10:04:00Z",
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      text: async () => "INFO Booted\nERROR timeout connecting\nwarn retrying\nerror final failure",
+    } as Response);
+
+    render(<MessageAttachments spaceSlug="studio" attachments={[logDoc]} />);
+    await waitFor(() => expect(screen.getByText(/INFO Booted/)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview server.log" }));
+    const dialog = await screen.findByRole("dialog", { name: "server.log" });
+
+    // Open search via Cmd+F.
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const searchInput = within(dialog).getByRole("textbox", { name: "Find in file" });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Case-insensitive search matches both "ERROR" and "error".
+    fireEvent.change(searchInput, { target: { value: "error" } });
+    await waitFor(() => expect(within(dialog).getByText("1 / 2")).toBeTruthy());
+    let marks = dialog.querySelectorAll("mark[data-doc-search-match]");
+    expect(marks).toHaveLength(2);
+    expect(marks[0].getAttribute("data-active")).toBe("true");
+
+    // Navigate to next and wrap around.
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    await waitFor(() => expect(within(dialog).getByText("2 / 2")).toBeTruthy());
+    marks = dialog.querySelectorAll("mark[data-doc-search-match]");
+    expect(marks[1].getAttribute("data-active")).toBe("true");
+
+    fireEvent.keyDown(searchInput, { key: "Enter", shiftKey: true });
+    await waitFor(() => expect(within(dialog).getByText("1 / 2")).toBeTruthy());
+
+    // Toggle case sensitivity -> only lowercase "error" matches.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Match case" }));
+    await waitFor(() => expect(within(dialog).getByText("1 / 1")).toBeTruthy());
+
+    // Non-matching query shows No matches.
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    await waitFor(() => expect(within(dialog).getByText("No matches")).toBeTruthy());
+
+    // First Escape closes search bar, keeping dialog open.
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(within(dialog).queryByRole("textbox", { name: "Find in file" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "server.log" })).toBeTruthy();
+
+    // Second Escape closes the dialog.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("highlights matches in Markdown preview and switches HTML preview to Code on search", async () => {
+    const mdDoc: Attachment = {
+      id: "att-md-search",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "guide.md",
+      media_type: "text/markdown",
+      size_bytes: 180,
+      created_at: "2026-11-20T10:05:00Z",
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      text: async () => "# Sumi Guide\n\nUse `sumi read` before `sumi send`.\n\n```sh\nsumi status\n```",
+    } as Response);
+
+    render(<MessageAttachments spaceSlug="studio" attachments={[mdDoc]} />);
+    await waitFor(() => expect(screen.getByText("Sumi Guide")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview guide.md" }));
+    const dialog = await screen.findByRole("dialog", { name: "guide.md" });
+
+    // Open search via desktop sumi:open-search event and verify it is intercepted.
+    const openEvt = new CustomEvent("sumi:open-search", { cancelable: true });
+    fireEvent(window, openEvt);
+    expect(openEvt.defaultPrevented).toBe(true);
+
+    const searchInput = await within(dialog).findByRole("textbox", { name: "Find in file" });
+    fireEvent.change(searchInput, { target: { value: "sumi" } });
+
+    // Matches heading ("Sumi"), two inline code blocks ("sumi read", "sumi send"), and fenced code ("sumi status").
+    await waitFor(() => expect(within(dialog).getByText("1 / 4")).toBeTruthy());
+
+    // Switching to Raw mode keeps the search open and highlights matches in raw markdown.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Raw" }));
+    await waitFor(() => expect(within(dialog).getByText("1 / 4")).toBeTruthy());
+  });
+
+  it("switches HTML preview modal to Code view when triggering search", async () => {
+    const htmlDoc: Attachment = {
+      id: "att-html-search",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "page.html",
+      media_type: "text/html",
+      size_bytes: 80,
+      created_at: "2026-11-20T10:06:00Z",
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      text: async () => "<html><body><h1>Alpha</h1><p>Alpha beta</p></body></html>",
+    } as Response);
+
+    render(<MessageAttachments spaceSlug="studio" attachments={[htmlDoc]} />);
+    await screen.findByTitle("page.html");
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview page.html" }));
+    const dialog = await screen.findByRole("dialog", { name: "page.html" });
+    expect(within(dialog).getByTitle("page.html").tagName).toBe("IFRAME");
+
+    // Clicking Search in HTML Preview automatically switches to Code mode.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Search in file" }));
+    expect(within(dialog).queryByTitle("page.html")).toBeNull();
+    const searchInput = within(dialog).getByRole("textbox", { name: "Find in file" });
+    fireEvent.change(searchInput, { target: { value: "Alpha" } });
+    await waitFor(() => expect(within(dialog).getByText("1 / 2")).toBeTruthy());
   });
 });
 

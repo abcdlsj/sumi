@@ -398,6 +398,106 @@ function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
   );
 }
 
+function findLineMatches(line: string, query: string, caseSensitive: boolean): Array<{ start: number; end: number }> {
+  if (!query || !line) return [];
+  const haystack = caseSensitive ? line : line.toLowerCase();
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const matches: Array<{ start: number; end: number }> = [];
+  let idx = haystack.indexOf(needle, 0);
+  while (idx !== -1) {
+    matches.push({ start: idx, end: idx + needle.length });
+    idx = haystack.indexOf(needle, idx + needle.length);
+  }
+  return matches;
+}
+
+function renderPlainLineWithMatches(line: string, matches: Array<{ start: number; end: number }>): ReactNode {
+  if (matches.length === 0) return line || "\n";
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    if (m.start > cursor) out.push(line.slice(cursor, m.start));
+    out.push(
+      <mark key={i} data-doc-search-match="">
+        {line.slice(m.start, m.end)}
+      </mark>,
+    );
+    cursor = m.end;
+  }
+  if (cursor < line.length) out.push(line.slice(cursor));
+  return out;
+}
+
+function renderTokensWithMatches(tokens: HighlightToken[], matches: Array<{ start: number; end: number }>): ReactNode {
+  if (matches.length === 0) {
+    return tokens.map((t, j) => (
+      <span key={j} style={t.color ? { color: t.color } : undefined}>
+        {t.content}
+      </span>
+    ));
+  }
+  const out: ReactNode[] = [];
+  let tokenIdx = 0;
+  let tokenOffset = 0;
+  let linePos = 0;
+  let key = 0;
+
+  const consumePlainUntil = (target: number) => {
+    while (linePos < target && tokenIdx < tokens.length) {
+      const tok = tokens[tokenIdx];
+      const avail = tok.content.length - tokenOffset;
+      const take = Math.min(avail, target - linePos);
+      if (take > 0) {
+        out.push(
+          <span key={key++} style={tok.color ? { color: tok.color } : undefined}>
+            {tok.content.slice(tokenOffset, tokenOffset + take)}
+          </span>,
+        );
+        tokenOffset += take;
+        linePos += take;
+      }
+      if (tokenOffset >= tok.content.length) {
+        tokenIdx++;
+        tokenOffset = 0;
+      }
+    }
+  };
+
+  const consumeMatchText = (target: number): string => {
+    let buf = "";
+    while (linePos < target && tokenIdx < tokens.length) {
+      const tok = tokens[tokenIdx];
+      const avail = tok.content.length - tokenOffset;
+      const take = Math.min(avail, target - linePos);
+      if (take > 0) {
+        buf += tok.content.slice(tokenOffset, tokenOffset + take);
+        tokenOffset += take;
+        linePos += take;
+      }
+      if (tokenOffset >= tok.content.length) {
+        tokenIdx++;
+        tokenOffset = 0;
+      }
+    }
+    return buf;
+  };
+
+  for (const m of matches) {
+    consumePlainUntil(m.start);
+    const matchedText = consumeMatchText(m.end);
+    if (matchedText) {
+      out.push(
+        <mark key={key++} data-doc-search-match="">
+          {matchedText}
+        </mark>,
+      );
+    }
+  }
+  consumePlainUntil(Number.MAX_SAFE_INTEGER);
+  return out;
+}
+
 /**
  * Shared syntax-highlighted code block used by chat messages, workspace file previews,
  * and document attachment previews. Controls sit outside the code area so line 1 is never obscured.
@@ -409,6 +509,8 @@ export function CodeBlock({
   showLineNumbers = false,
   bare = false,
   className = "",
+  searchQuery = "",
+  searchCaseSensitive = false,
 }: {
   code?: string;
   language?: string;
@@ -416,6 +518,8 @@ export function CodeBlock({
   showLineNumbers?: boolean;
   bare?: boolean;
   className?: string;
+  searchQuery?: string;
+  searchCaseSensitive?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const rawCode = code ?? extractText(children);
@@ -451,6 +555,10 @@ export function CodeBlock({
   }
 
   const plainLines = useMemo(() => displayCode.split("\n"), [displayCode]);
+  const lineMatches = useMemo(() => {
+    if (!searchQuery) return null;
+    return plainLines.map((line) => findLineMatches(line, searchQuery, searchCaseSensitive));
+  }, [plainLines, searchQuery, searchCaseSensitive]);
 
   const codeBody = highlighted ? (
     <code className="block font-mono">
@@ -460,23 +568,21 @@ export function CodeBlock({
             <span className="inline-block w-10 pr-3 text-right select-none text-fg-4 tabular">{i + 1}</span>
           )}
           {tokens.length > 0 ? (
-            tokens.map((t, j) => (
-              <span key={j} style={t.color ? { color: t.color } : undefined}>
-                {t.content}
-              </span>
-            ))
+            renderTokensWithMatches(tokens, lineMatches?.[i] ?? [])
           ) : (
             "\n"
           )}
         </span>
       ))}
     </code>
-  ) : showLineNumbers ? (
+  ) : showLineNumbers || lineMatches ? (
     <code className="block font-mono">
       {plainLines.map((line, i) => (
         <span key={i} className="block min-h-[1.55em]">
-          <span className="inline-block w-10 pr-3 text-right select-none text-fg-4 tabular">{i + 1}</span>
-          {line || "\n"}
+          {showLineNumbers && (
+            <span className="inline-block w-10 pr-3 text-right select-none text-fg-4 tabular">{i + 1}</span>
+          )}
+          {renderPlainLineWithMatches(line, lineMatches?.[i] ?? [])}
         </span>
       ))}
     </code>
