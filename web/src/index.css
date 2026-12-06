@@ -921,35 +921,40 @@ html.desktop .titlebar-drag textarea {
 /* Mobile-first readable scale & comfortable touch targets on iOS/phones (desktop unchanged). */
 @media (max-width: 767px) {
   :root {
-    --text-label: 12px;
-    --text-label--line-height: 16px;
-    --text-caption: 13px;
-    --text-caption--line-height: 18px;
-    --text-footnote: 14px;
-    --text-footnote--line-height: 20px;
-    --text-callout: 15.5px;
-    --text-callout--line-height: 22px;
-    --text-subhead: 16.5px;
+    --base-font-size: 15.5px;
+    --msg-font-size: 16px;
+    --msg-line-height: 25px;
+    --code-font-size: 14px;
+    --code-line-height: 22px;
+    --text-label: 12.5px;
+    --text-label--line-height: 17px;
+    --text-caption: 13.5px;
+    --text-caption--line-height: 19px;
+    --text-footnote: 14.5px;
+    --text-footnote--line-height: 21px;
+    --text-callout: 16px;
+    --text-callout--line-height: 23px;
+    --text-subhead: 17px;
     --text-subhead--line-height: 24px;
-    --text-headline: 18px;
-    --text-headline--line-height: 25px;
+    --text-headline: 18.5px;
+    --text-headline--line-height: 26px;
   }
   .side-row {
     min-height: 44px;
     padding-left: 12px;
     padding-right: 12px;
-    font-size: 15.5px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 23px;
     gap: 10px;
   }
   .side-row-sub {
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 14.5px;
+    line-height: 21px;
   }
   .side-section-head {
     min-height: 30px;
     padding-top: 12px;
-    font-size: 13px;
+    font-size: 13.5px;
   }
 }
 .no-scrollbar {

@@ -565,8 +565,9 @@ describe("Workbench", () => {
       expect(await screen.findByRole("heading", { name: "engineering" })).toBeTruthy();
       expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
 
-      // L3: Opening channel members overlays DetailPane with a Back button.
-      fireEvent.click(screen.getByRole("button", { name: "Members" }));
+      // L3: Opening channel members from the mobile overflow menu overlays DetailPane with a Back button.
+      fireEvent.click(screen.getByRole("button", { name: "Channel actions" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /Members/ }));
       const backButtons = await screen.findAllByRole("button", { name: "Back" });
       expect(backButtons.length).toBeGreaterThanOrEqual(2);
 

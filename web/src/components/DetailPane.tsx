@@ -467,7 +467,7 @@ export function ReplyBox({
               onClick={() => textRef.current?.blur()}
               aria-label="Hide keyboard"
               title="Hide keyboard"
-              className="size-8 rounded-chip hover:bg-hover active:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors shrink-0"
+              className="size-8 rounded-chip bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 hover:bg-accent-soft active:brightness-95 flex items-center justify-center transition-colors shrink-0"
             >
               <KeyboardOff className="size-4" />
             </button>

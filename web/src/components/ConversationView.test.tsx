@@ -77,12 +77,13 @@ function stream(container: HTMLElement) {
 function renderView(conversation: Conversation = conv, data: BootstrapData = boot) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onOpenDetail = vi.fn();
+  const onOpenConversation = vi.fn();
   const view = render(
     <QueryClientProvider client={qc}>
-      <ConversationView spaceSlug="studio" boot={data} conv={conversation} onOpenDetail={onOpenDetail} />
+      <ConversationView spaceSlug="studio" boot={data} conv={conversation} onOpenDetail={onOpenDetail} onOpenConversation={onOpenConversation} />
     </QueryClientProvider>,
   );
-  return { ...view, qc, onOpenDetail, box: stream(view.container) };
+  return { ...view, qc, onOpenDetail, onOpenConversation, box: stream(view.container) };
 }
 
 /** Delivers messages the way an SSE-driven refetch would. */
@@ -562,6 +563,7 @@ describe("live agent status and DM header details", () => {
       fireEvent.focus(box);
       const hideBtn = screen.getByRole("button", { name: "Hide keyboard" });
       expect(hideBtn).toBeTruthy();
+      expect(hideBtn.className).toContain("bg-accent-soft");
 
       const blurSpy = vi.spyOn(box, "blur");
       fireEvent.click(hideBtn);
@@ -569,6 +571,47 @@ describe("live agent status and DM header details", () => {
 
       fireEvent.blur(box);
       expect(screen.queryByRole("button", { name: "Hide keyboard" })).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it("collapses channel header actions into overflow menu and supports inline channel switching on mobile", async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("max-width"),
+      media: q,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const design = channel("conv-design", "design");
+      const { onOpenDetail, onOpenConversation } = renderView(conv, {
+        ...boot,
+        conversations: [conv, design],
+      });
+      await screen.findByText("message 2");
+
+      // Standalone channel action buttons are collapsed on mobile
+      expect(screen.queryByRole("button", { name: "Members" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Channel artifacts" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Channel tasks" })).toBeNull();
+
+      // Overflow menu exposes Search, Artifacts, Tasks, Members
+      fireEvent.click(screen.getByRole("button", { name: "Channel actions" }));
+      const membersItem = await screen.findByRole("menuitem", { name: /Members/ });
+      fireEvent.click(membersItem);
+      expect(onOpenDetail).toHaveBeenCalledWith({ kind: "members", convID: conv.id });
+
+      // Inline channel switcher switches channels
+      fireEvent.click(screen.getByRole("button", { name: "Switch channel" }));
+      const designItem = await screen.findByRole("menuitemradio", { name: /design/ });
+      fireEvent.click(designItem);
+      expect(onOpenConversation).toHaveBeenCalledWith("conv-design");
     } finally {
       window.matchMedia = origMatchMedia;
     }

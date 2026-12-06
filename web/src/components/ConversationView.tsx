@@ -9,6 +9,7 @@ import {
   BellOff,
   CheckCircle2,
   ChevronRight,
+  ChevronsUpDown,
   Copy,
   CornerUpLeft,
   FileText,
@@ -774,7 +775,7 @@ function MessageComposer({
                 onClick={() => textRef.current?.blur()}
                 title="Hide keyboard"
                 aria-label="Hide keyboard"
-                className="size-[30px] rounded-control hover:bg-hover active:bg-hover text-fg-3 hover:text-fg flex items-center justify-center transition-colors"
+                className="size-[30px] rounded-control bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 hover:bg-accent-soft active:brightness-95 flex items-center justify-center transition-colors"
               >
                 <KeyboardOff className="size-[17px]" />
               </button>
@@ -1454,6 +1455,61 @@ export function ConversationView({
     [newTaskTitle, taskAction, spaceSlug, conv.id, onOpenDetail, qc],
   );
 
+  const switchableChannels = useMemo(
+    () =>
+      boot.conversations
+        .filter((c) => (c.kind === "public" || c.kind === "private") && (!c.archived_at || c.id === conv.id))
+        .sort((a, b) => {
+          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+          return (a.slug ?? "").localeCompare(b.slug ?? "");
+        }),
+    [boot.conversations, conv.id],
+  );
+
+  const togglePin = useCallback(() => {
+    const nextPinned = !conv.pinned;
+    const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
+    if (prev) {
+      qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
+        ...prev,
+        conversations: prev.conversations.map((c) => (c.id === conv.id ? { ...c, pinned: nextPinned } : c)),
+      });
+    }
+    void notify.run(async () => {
+      try {
+        await api.setConversationPinned(spaceSlug, conv.id, nextPinned);
+      } catch (err) {
+        if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
+        throw err;
+      }
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    });
+  }, [conv.id, conv.pinned, notify, qc, spaceSlug]);
+
+  const setConvNotifyLevel = useCallback(
+    (nextLevel: NotifyLevel) => {
+      const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
+      if (prev) {
+        qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
+          ...prev,
+          conversations: prev.conversations.map((c) => (c.id === conv.id ? { ...c, notify_level: nextLevel } : c)),
+        });
+      }
+      void notify.run(async () => {
+        try {
+          await api.setNotifyLevel(spaceSlug, conv.id, nextLevel);
+        } catch (err) {
+          if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
+          throw err;
+        }
+        void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      });
+    },
+    [conv.id, notify, qc, spaceSlug],
+  );
+
+  const compactMobileChannelHeader = isMobile && isChannel;
+
   return (
     <section className="flex flex-col h-full min-h-0 bg-panel">
       <header className={`h-[52px] ${onMobileBack ? "px-3 gap-2" : "px-5 gap-4"} border-b border-line flex items-center justify-between shrink-0 titlebar-drag`}>
@@ -1463,108 +1519,153 @@ export function ConversationView({
               <ArrowLeft />
             </IconButton>
           )}
-          {conv.kind === "dm" ? (
-            peer ? (
-              <button
-                type="button"
-                onClick={() => onOpenDetail(memberDetailTarget(peer))}
-                title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
-                aria-label={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
-                className="shrink-0"
+          {compactMobileChannelHeader ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Menu
+                align="left"
+                width={240}
+                trigger={(open, toggle) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-label="Switch channel"
+                    aria-expanded={open}
+                    title="Switch channel"
+                    className={`flex items-center gap-1.5 min-w-0 max-w-full rounded-control px-1.5 -mx-1.5 py-1 transition-colors ${
+                      open ? "bg-subtle text-fg" : "hover:bg-hover active:bg-hover"
+                    }`}
+                  >
+                    {conv.kind === "private" ? (
+                      <Lock className="size-4 text-fg-3 shrink-0" />
+                    ) : (
+                      <Hash className="size-4 text-fg-3 shrink-0" />
+                    )}
+                    <h1 className="text-headline font-semibold text-fg tracking-[-0.01em] truncate min-w-0">{title}</h1>
+                    <ChevronsUpDown className="size-3.5 text-fg-4 shrink-0" />
+                  </button>
+                )}
               >
-                <MemberAvatar
-                  id={conv.peer_member_id ?? ""}
-                  name={title}
-                  kind={conv.peer_kind ?? "human"}
-                  size="sm"
-                  state={peer.agent?.runtime_state}
-                />
-              </button>
-            ) : (
-              <MemberAvatar
-                id={conv.peer_member_id ?? ""}
-                name={title}
-                kind={conv.peer_kind ?? "human"}
-                size="sm"
-              />
-            )
-          ) : conv.kind === "private" ? (
-            <Lock className="size-4 text-fg-3 shrink-0" />
-          ) : (
-            <Hash className="size-4 text-fg-3 shrink-0" />
-          )}
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className={`text-headline font-semibold text-fg tracking-[-0.01em] ${onMobileBack ? "truncate min-w-0" : "shrink-0"}`}>
-              {conv.kind === "dm" && peer ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenDetail(memberDetailTarget(peer))}
-                  title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
-                  className="hover:underline underline-offset-2"
-                >
-                  {title}
-                </button>
-              ) : (
-                title
+                {(close) => (
+                  <>
+                    <div className="px-2.5 pt-1 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Channels</div>
+                    {switchableChannels.map((c) => (
+                      <MenuItem
+                        key={c.id}
+                        active={c.id === conv.id}
+                        icon={c.kind === "private" ? <Lock /> : <Hash />}
+                        onSelect={() => {
+                          close();
+                          if (c.id !== conv.id) onOpenConversation?.(c.id);
+                        }}
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate">{c.slug ?? c.id}</span>
+                          {c.unread_count > 0 && c.id !== conv.id && (
+                            <span className="font-mono text-label text-accent-text tabular shrink-0">{c.unread_count}</span>
+                          )}
+                        </span>
+                      </MenuItem>
+                    ))}
+                  </>
+                )}
+              </Menu>
+              {isArchived && (
+                <Badge tone="neutral" className="self-center shrink-0">
+                  <Archive className="size-3" />
+                  Archived
+                </Badge>
               )}
-            </h1>
-            {isArchived && (
-              <Badge tone="neutral" className="self-center">
-                <Archive className="size-3" />
-                Archived
-              </Badge>
-            )}
-            {!onMobileBack && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
-              const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
-              return (
-                <span className="min-w-0 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
-              );
-            })()}
-          </div>
+            </div>
+          ) : (
+            <>
+              {conv.kind === "dm" ? (
+                peer ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(memberDetailTarget(peer))}
+                    title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
+                    aria-label={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
+                    className="shrink-0"
+                  >
+                    <MemberAvatar
+                      id={conv.peer_member_id ?? ""}
+                      name={title}
+                      kind={conv.peer_kind ?? "human"}
+                      size="sm"
+                      state={peer.agent?.runtime_state}
+                    />
+                  </button>
+                ) : (
+                  <MemberAvatar
+                    id={conv.peer_member_id ?? ""}
+                    name={title}
+                    kind={conv.peer_kind ?? "human"}
+                    size="sm"
+                  />
+                )
+              ) : conv.kind === "private" ? (
+                <Lock className="size-4 text-fg-3 shrink-0" />
+              ) : (
+                <Hash className="size-4 text-fg-3 shrink-0" />
+              )}
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <h1 className={`text-headline font-semibold text-fg tracking-[-0.01em] ${onMobileBack ? "truncate min-w-0" : "shrink-0"}`}>
+                  {conv.kind === "dm" && peer ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(memberDetailTarget(peer))}
+                      title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
+                      className="hover:underline underline-offset-2"
+                    >
+                      {title}
+                    </button>
+                  ) : (
+                    title
+                  )}
+                </h1>
+                {isArchived && (
+                  <Badge tone="neutral" className="self-center">
+                    <Archive className="size-3" />
+                    Archived
+                  </Badge>
+                )}
+                {!onMobileBack && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
+                  const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
+                  return (
+                    <span className="min-w-0 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
+                  );
+                })()}
+              </div>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <IconButton
-            label={`Search in conversation (${isMacPlatform() ? "⌘F" : "Ctrl+F"})`}
-            active={searchOpen}
-            aria-expanded={searchOpen}
-            onClick={() => {
-              setSearchOpen((v) => {
-                if (!v) setSearchFocusNonce((n) => n + 1);
-                return !v;
-              });
-            }}
-          >
-            <Search />
-          </IconButton>
-          {isChannel && !isArchived && (
+          {!compactMobileChannelHeader && (
+            <IconButton
+              label={`Search in conversation (${isMacPlatform() ? "⌘F" : "Ctrl+F"})`}
+              active={searchOpen}
+              aria-expanded={searchOpen}
+              onClick={() => {
+                setSearchOpen((v) => {
+                  if (!v) setSearchFocusNonce((n) => n + 1);
+                  return !v;
+                });
+              }}
+            >
+              <Search />
+            </IconButton>
+          )}
+          {!compactMobileChannelHeader && isChannel && !isArchived && (
             <IconButton
               label={conv.pinned ? "Unpin channel" : "Pin channel"}
               active={Boolean(conv.pinned)}
               aria-pressed={Boolean(conv.pinned)}
-              onClick={() => {
-                const nextPinned = !conv.pinned;
-                const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
-                if (prev) {
-                  qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
-                    ...prev,
-                    conversations: prev.conversations.map((c) => (c.id === conv.id ? { ...c, pinned: nextPinned } : c)),
-                  });
-                }
-                void notify.run(async () => {
-                  try {
-                    await api.setConversationPinned(spaceSlug, conv.id, nextPinned);
-                  } catch (err) {
-                    if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
-                    throw err;
-                  }
-                  void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                });
-              }}
+              onClick={togglePin}
             >
               <Pin />
             </IconButton>
           )}
-          {conv.kind !== "dm" && !isArchived && (
+          {!compactMobileChannelHeader && conv.kind !== "dm" && !isArchived && (
             <Menu
               trigger={(open, toggle) => {
                 const cur = NOTIFY.find((n) => n.value === level);
@@ -1590,22 +1691,7 @@ export function ConversationView({
                     hint={n.hint}
                     onSelect={() => {
                       close();
-                      const prev = qc.getQueryData<BootstrapData>(["bootstrap", spaceSlug]);
-                      if (prev) {
-                        qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], {
-                          ...prev,
-                          conversations: prev.conversations.map((c) => (c.id === conv.id ? { ...c, notify_level: n.value } : c)),
-                        });
-                      }
-                      void notify.run(async () => {
-                        try {
-                          await api.setNotifyLevel(spaceSlug, conv.id, n.value);
-                        } catch (err) {
-                          if (prev) qc.setQueryData(["bootstrap", spaceSlug], prev);
-                          throw err;
-                        }
-                        void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                      });
+                      setConvNotifyLevel(n.value);
                     }}
                   >
                     {n.label}
@@ -1614,7 +1700,7 @@ export function ConversationView({
               }
             </Menu>
           )}
-          {isChannel && (
+          {!compactMobileChannelHeader && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "channel_artifacts", convID: conv.id })}
               aria-label="Channel artifacts"
@@ -1630,7 +1716,7 @@ export function ConversationView({
               <span className="tabular min-w-[1ch] text-center">{channelArtifactsCount}</span>
             </button>
           )}
-          {isChannel && (
+          {!compactMobileChannelHeader && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "channel_tasks", convID: conv.id })}
               aria-label="Channel tasks"
@@ -1646,7 +1732,7 @@ export function ConversationView({
               <span className="tabular min-w-[1ch] text-center">{activeChannelTasks}</span>
             </button>
           )}
-          {isChannel && (
+          {!compactMobileChannelHeader && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "members", convID: conv.id })}
               aria-label="Members"
@@ -1662,9 +1748,9 @@ export function ConversationView({
               <span className="tabular min-w-[1ch] text-center">{memberCount ?? "·"}</span>
             </button>
           )}
-          {isChannel && !isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0) && (
+          {isChannel && (compactMobileChannelHeader || (!isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0))) && (
             <Menu
-              width={236}
+              width={248}
               trigger={(open, toggle) => (
                 <IconButton label="Channel actions" active={open} onClick={toggle}>
                   <MoreHorizontal />
@@ -1696,9 +1782,92 @@ export function ConversationView({
                     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
                   });
                 };
+                const hasManageSection = !isArchived && (canGovern || groups.length > 0);
                 return (
                   <>
-                    {groups.length > 0 && (
+                    {compactMobileChannelHeader && (
+                      <>
+                        <MenuItem
+                          icon={<Search />}
+                          onSelect={() => {
+                            close();
+                            setSearchOpen((v) => {
+                              if (!v) setSearchFocusNonce((n) => n + 1);
+                              return !v;
+                            });
+                          }}
+                        >
+                          Search in channel
+                        </MenuItem>
+                        <MenuItem
+                          icon={<FileText />}
+                          onSelect={() => {
+                            close();
+                            onOpenDetail({ kind: "channel_artifacts", convID: conv.id });
+                          }}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>Artifacts</span>
+                            <span className="font-mono text-label text-fg-3 tabular">{channelArtifactsCount}</span>
+                          </span>
+                        </MenuItem>
+                        <MenuItem
+                          icon={<CheckCircle2 />}
+                          onSelect={() => {
+                            close();
+                            onOpenDetail({ kind: "channel_tasks", convID: conv.id });
+                          }}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>Tasks</span>
+                            <span className="font-mono text-label text-fg-3 tabular">{activeChannelTasks}</span>
+                          </span>
+                        </MenuItem>
+                        <MenuItem
+                          icon={<Users />}
+                          onSelect={() => {
+                            close();
+                            onOpenDetail({ kind: "members", convID: conv.id });
+                          }}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>Members</span>
+                            <span className="font-mono text-label text-fg-3 tabular">{memberCount ?? "·"}</span>
+                          </span>
+                        </MenuItem>
+                        {!isArchived && (
+                          <>
+                            <div className="my-1 border-t border-line" />
+                            <MenuItem
+                              icon={<Pin />}
+                              active={Boolean(conv.pinned)}
+                              onSelect={() => {
+                                close();
+                                togglePin();
+                              }}
+                            >
+                              {conv.pinned ? "Unpin channel" : "Pin channel"}
+                            </MenuItem>
+                            <div className="px-2.5 pt-1.5 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
+                            {NOTIFY.map((n) => (
+                              <MenuItem
+                                key={n.value}
+                                active={n.value === level}
+                                icon={n.icon}
+                                onSelect={() => {
+                                  close();
+                                  setConvNotifyLevel(n.value);
+                                }}
+                              >
+                                {n.label}
+                              </MenuItem>
+                            ))}
+                          </>
+                        )}
+                        {hasManageSection && <div className="my-1 border-t border-line" />}
+                      </>
+                    )}
+                    {!isArchived && groups.length > 0 && (
                       <div className="pb-1">
                         <div className="px-2.5 pt-1 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
                         {groups.map((g) => (
@@ -1714,7 +1883,7 @@ export function ConversationView({
                         {canGovern && <div className="my-1 border-t border-line" />}
                       </div>
                     )}
-                    {canGovern && conv.slug !== "general" && (
+                    {!isArchived && canGovern && conv.slug !== "general" && (
                       <>
                         <MenuItem
                           icon={<Pencil />}
@@ -1745,7 +1914,7 @@ export function ConversationView({
                         <div className="my-1 border-t border-line" />
                       </>
                     )}
-                    {canGovern && (
+                    {!isArchived && canGovern && (
                       <MenuItem
                         icon={<Webhook />}
                         hint={`Post CI, PR, or alert messages into #${conv.slug}`}
@@ -1757,7 +1926,7 @@ export function ConversationView({
                         Incoming webhooks
                       </MenuItem>
                     )}
-                    {canGovern && (
+                    {!isArchived && canGovern && (
                       <MenuItem
                         icon={<Archive className="text-danger" />}
                         hint="Make read-only and stop all notifications"
@@ -1769,7 +1938,7 @@ export function ConversationView({
                         Archive channel
                       </MenuItem>
                     )}
-                    {canGovern && conv.slug !== "general" && (
+                    {!isArchived && canGovern && conv.slug !== "general" && (
                       <MenuItem
                         icon={<Trash2 className="text-danger" />}
                         hint="Permanently delete channel and history"
