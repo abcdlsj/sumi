@@ -2,6 +2,22 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.10.0] - 2026-12-06
+
+This release adds in-file search for text/code attachment and local file previews, fullscreen mode (up to 600% zoom) for the image lightbox, inline attachment placeholders with draft persistence across conversations, a redesigned Desktop and iOS server picker, a full-bleed iOS app icon with mobile ergonomics fixes, and Go-derived macOS deployment target metadata.
+
+### Added
+- **In-file search in text & local file previews**: Added a `Cmd+F` / `Ctrl+F` search bar (`DocumentSearchBar`) to `DocumentPreviewModal` and `LocalFilePreviewModal` with match counter, `Aa` case-sensitivity toggle, `Enter` / `Shift+Enter` wrap-around navigation, and highlight support across plain text, Shiki-highlighted code, and rendered Markdown.
+- **Fullscreen image lightbox**: Added a fullscreen toggle (`F` shortcut) to `ImageLightbox` using the native Fullscreen API with an automatic full-viewport dark canvas fallback, raising maximum zoom to `600%` with a translucent auto-revealing bottom HUD.
+- **Inline attachment placeholders & draft persistence**: Added 1-based attachment indices (`[Image #1]`, `[File #2: name]`) in the composer and rendered messages, and preserved pending uploaded attachments in conversation drafts when switching channels or threads.
+
+### Changed
+- **Desktop & iOS server picker and mobile ergonomics**: Redesigned the server connection and switching UI across Desktop and iOS, replaced the iOS floating switcher button with a `window.__SUMI_IOS__` native bridge in Settings, prevented automatic keyboard popup when opening channels on touch devices, and refined mobile typography and Agents list spacing.
+- **macOS deployment target derivation**: Derived the macOS minimum OS version directly from the Go toolchain during packaging and release manifest generation so `LC_BUILD_VERSION`, `Info.plist`, and `latest.json` stay aligned (`13.0`).
+
+### Fixed
+- **iOS app icon, bottom safe-area gap, and LAN/Tailscale HTTP**: Switched to a full-bleed opaque iOS `AppIcon.png` (removing the black squircle border), fixed the white gap above the iOS Home Indicator, and enabled `NSAllowsArbitraryLoads` so the iOS app can connect to self-hosted plain HTTP servers on LAN or Tailscale.
+
 ## [6.9.0] - 2026-12-05
 
 This release adds per-member channel pinning, agent-side `sumi search` with Artifact coverage, channel incoming webhooks with `@mention` wakeups, Mobile Web UI Step 2 (tap-to-action sheet, narrow-screen Admin/Settings, clamped menus/modals, and PWA support), automatic HTTPS `Secure` session cookies behind reverse proxies, `Reload window` in `Cmd+K`, and low-frequency automatic background disk hygiene.
