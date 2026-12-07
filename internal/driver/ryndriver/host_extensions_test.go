@@ -15,8 +15,10 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 
-	// 1. Skills: one canonical skill in ~/.agents/skills, symlinked into ~/.claude/skills (should dedupe),
-	// and one distinct skill in ~/.codex/skills.
+	// 1. Skills:
+	// - one canonical skill in ~/.agents/skills, symlinked into ~/.claude/skills (deduped by realpath)
+	// - one skill copied (not symlinked) into both ~/.claude/skills and ~/.codex/skills (deduped by name, claude wins)
+	// - one distinct skill in ~/.codex/skills
 	agentSkill := filepath.Join(home, ".agents", "skills", "refactor-go")
 	if err := os.MkdirAll(agentSkill, 0o755); err != nil {
 		t.Fatal(err)
@@ -29,6 +31,20 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(agentSkill, filepath.Join(claudeSkillsDir, "refactor-go")); err != nil {
+		t.Fatal(err)
+	}
+	claudeCopied := filepath.Join(claudeSkillsDir, "aicoding")
+	if err := os.MkdirAll(claudeCopied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeCopied, "SKILL.md"), []byte("---\nname: aicoding\ndescription: Coding helper from claude\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	codexCopied := filepath.Join(home, ".codex", "skills", "aicoding")
+	if err := os.MkdirAll(codexCopied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexCopied, "SKILL.md"), []byte("---\nname: AICoding\ndescription: Duplicate copy in codex\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	codexSkill := filepath.Join(home, ".codex", "skills", "ui-audit")
@@ -88,15 +104,18 @@ enabled = false
 
 	cat := discoverHostExtensionsFromHome(home)
 
-	// Verify skills deduped (2 skills, not 3).
-	if len(cat.Skills) != 2 {
-		t.Fatalf("expected 2 skills, got %d: %+v", len(cat.Skills), cat.Skills)
+	// Verify skills deduped by both symlink realpath and name (3 unique skills, not 5).
+	if len(cat.Skills) != 3 {
+		t.Fatalf("expected 3 skills, got %d: %+v", len(cat.Skills), cat.Skills)
 	}
-	if cat.Skills[0].Name != "refactor-go" || cat.Skills[0].Source != "agents" {
+	if cat.Skills[0].Name != "refactor-go" || cat.Skills[0].Source != "agents" || cat.Skills[0].SourceDir != "~/.agents/skills" {
 		t.Fatalf("unexpected first skill: %+v", cat.Skills[0])
 	}
-	if cat.Skills[1].Name != "ui-audit" || cat.Skills[1].Source != "codex" {
+	if cat.Skills[1].Name != "aicoding" || cat.Skills[1].Source != "claude" || cat.Skills[1].SourceDir != "~/.claude/skills" {
 		t.Fatalf("unexpected second skill: %+v", cat.Skills[1])
+	}
+	if cat.Skills[2].Name != "ui-audit" || cat.Skills[2].Source != "codex" || cat.Skills[2].SourceDir != "~/.codex/skills" {
+		t.Fatalf("unexpected third skill: %+v", cat.Skills[2])
 	}
 
 	// Verify MCP servers discovered & redacted (3 active, disabled ones omitted).

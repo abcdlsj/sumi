@@ -82,9 +82,26 @@ func defaultHostSkillRoots(home string) []hostSkillRoot {
 	}
 }
 
+func shortenHomeDir(dir, home string) string {
+	cleanDir := filepath.Clean(dir)
+	if home == "" {
+		return filepath.ToSlash(cleanDir)
+	}
+	cleanHome := filepath.Clean(home)
+	if cleanDir == cleanHome {
+		return "~"
+	}
+	rel, err := filepath.Rel(cleanHome, cleanDir)
+	if err == nil && rel != "" && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		return "~/" + filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(cleanDir)
+}
+
 func discoverHostSkills(home string) []domain.HostSkillItem {
 	roots := defaultHostSkillRoots(home)
 	seenReal := make(map[string]struct{})
+	seenName := make(map[string]struct{})
 	var out []domain.HostSkillItem
 
 	for _, root := range roots {
@@ -92,6 +109,14 @@ func discoverHostSkills(home string) []domain.HostSkillItem {
 		if err != nil || len(found) == 0 {
 			continue
 		}
+		sort.Slice(found, func(i, j int) bool {
+			ni, nj := strings.ToLower(found[i].Name), strings.ToLower(found[j].Name)
+			if ni != nj {
+				return ni < nj
+			}
+			return found[i].Path < found[j].Path
+		})
+		sourceDir := shortenHomeDir(root.dir, home)
 		for _, sk := range found {
 			canon := sk.Path
 			if resolved, err := filepath.EvalSymlinks(sk.Path); err == nil {
@@ -102,25 +127,24 @@ func discoverHostSkills(home string) []domain.HostSkillItem {
 			if _, dup := seenReal[canon]; dup {
 				continue
 			}
+			normName := strings.ToLower(strings.TrimSpace(sk.Name))
+			if normName != "" {
+				if _, dup := seenName[normName]; dup {
+					continue
+				}
+				seenName[normName] = struct{}{}
+			}
 			seenReal[canon] = struct{}{}
 			out = append(out, domain.HostSkillItem{
 				Name:        sk.Name,
 				Description: sk.Description,
 				Path:        sk.Path,
 				Source:      root.source,
+				SourceDir:   sourceDir,
 			})
 		}
 	}
 
-	sort.Slice(out, func(i, j int) bool {
-		if strings.ToLower(out[i].Name) != strings.ToLower(out[j].Name) {
-			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-		}
-		if out[i].Source != out[j].Source {
-			return out[i].Source < out[j].Source
-		}
-		return out[i].Path < out[j].Path
-	})
 	return out
 }
 

@@ -46,6 +46,90 @@ function CheckboxBox({ checked, disabled }: { checked: boolean; disabled?: boole
   );
 }
 
+function deriveSkillGroupDir(sk: HostSkillItem): string {
+  if (sk.source_dir?.trim()) return sk.source_dir.trim();
+  const normalized = sk.path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const lastSlash = normalized.lastIndexOf("/");
+  const parent = lastSlash > 0 ? normalized.slice(0, lastSlash) : normalized;
+  return parent.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+}
+
+function groupSkillsByDir(skills: HostSkillItem[]): Array<{ dir: string; skills: HostSkillItem[] }> {
+  const groups = new Map<string, HostSkillItem[]>();
+  for (const sk of skills) {
+    const dir = deriveSkillGroupDir(sk);
+    const list = groups.get(dir);
+    if (list) {
+      list.push(sk);
+    } else {
+      groups.set(dir, [sk]);
+    }
+  }
+  return Array.from(groups.entries(), ([dir, items]) => ({ dir, skills: items }));
+}
+
+function HostSkillRow({
+  skill,
+  checked,
+  readOnly,
+  onToggle,
+}: {
+  skill: HostSkillItem;
+  checked: boolean;
+  readOnly: boolean;
+  onToggle: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className={`px-3 py-2 flex items-start gap-2 transition-colors ${
+        readOnly ? "" : "hover:bg-subtle/60"
+      }`}
+    >
+      <label
+        className={`flex items-start gap-2.5 min-w-0 flex-1 ${
+          readOnly ? "" : "cursor-pointer"
+        }`}
+      >
+        <input
+          type="checkbox"
+          className="sr-only"
+          disabled={readOnly}
+          checked={checked}
+          onChange={onToggle}
+        />
+        <span className="mt-0.5">
+          <CheckboxBox checked={checked} disabled={readOnly} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2 min-w-0">
+            <span className="text-footnote font-medium text-fg shrink-0">{skill.name}</span>
+            {!open && skill.description && (
+              <span className="text-caption text-fg-3 truncate min-w-0">{skill.description}</span>
+            )}
+          </span>
+          {open && skill.description && (
+            <span className="block text-caption text-fg-3 mt-1 whitespace-normal break-words">
+              {skill.description}
+            </span>
+          )}
+        </span>
+      </label>
+      {skill.description && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? `Collapse ${skill.name} description` : `Expand ${skill.name} description`}
+          onClick={() => setOpen((v) => !v)}
+          className="size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0 mt-0.5 transition-colors"
+        >
+          {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function mcpSummary(item: { transport?: MCPTransport; command?: string; args?: string[]; url?: string }): string {
   if (item.transport === "http" || (item.url && !item.command)) {
     return item.url || "http";
@@ -151,9 +235,12 @@ export function AgentExtensionsEditor({
       (s) =>
         s.name.toLowerCase().includes(q) ||
         (s.description ?? "").toLowerCase().includes(q) ||
+        deriveSkillGroupDir(s).toLowerCase().includes(q) ||
         s.source.toLowerCase().includes(q),
     );
   }, [hostSkills, skillQuery]);
+
+  const skillGroups = useMemo(() => groupSkillsByDir(filteredHostSkills), [filteredHostSkills]);
 
   const hostMCPIDSet = useMemo(() => new Set(hostMCPs.map((m) => m.id)), [hostMCPs]);
   const customMCPs = useMemo(
@@ -420,77 +507,92 @@ export function AgentExtensionsEditor({
               </div>
             )}
 
-            <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden max-h-64 overflow-y-auto scroll-thin">
-              {loading && !catalog && customSkillPaths.length === 0 ? (
-                <div className="px-3 py-3 text-footnote text-fg-3">Scanning host skills…</div>
-              ) : filteredHostSkills.length === 0 && customSkillPaths.length === 0 ? (
-                <div className="px-3 py-3 text-footnote text-fg-3">
-                  {skillQuery ? "No matching skills." : "No host skills found. Use Add path to mount a skill folder."}
-                </div>
-              ) : (
-                <>
-                  {customSkillPaths.map((p) => (
-                    <div key={`custom:${p}`} className="px-3 py-2 flex items-center gap-2.5 hover:bg-subtle/50">
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => toggleSkill(p)}
-                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                      >
-                        <CheckboxBox checked disabled={readOnly} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-footnote text-fg truncate">{p}</span>
-                            <span className="font-mono text-caption text-fg-4 shrink-0">custom</span>
-                          </span>
+            {loading && !catalog && customSkillPaths.length === 0 ? (
+              <div className="rounded-control border border-line bg-card px-3 py-3 text-footnote text-fg-3">
+                Scanning host skills…
+              </div>
+            ) : skillGroups.length === 0 && customSkillPaths.length === 0 ? (
+              <div className="rounded-control border border-line bg-card px-3 py-3 text-footnote text-fg-3">
+                {skillQuery ? "No matching skills." : "No host skills found. Use Add path to mount a skill folder."}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {customSkillPaths.length > 0 && (
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-caption text-fg-3 truncate">Custom paths</span>
+                        <span className="font-mono text-caption text-fg-4 tabular shrink-0">
+                          ({customSkillPaths.length})
                         </span>
-                      </button>
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${p}`}
-                          onClick={() => toggleSkill(p)}
-                          className="size-6 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
+                      </span>
                     </div>
-                  ))}
-                  {filteredHostSkills.map((sk) => {
-                    const checked = selectedSkillSet.has(sk.path);
-                    return (
-                      <label
-                        key={sk.path}
-                        className={`px-3 py-2 flex items-start gap-2.5 transition-colors ${
-                          readOnly ? "" : "cursor-pointer hover:bg-subtle/60"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="sr-only"
-                          disabled={readOnly}
-                          checked={checked}
-                          onChange={() => toggleSkill(sk.path)}
-                        />
-                        <span className="mt-0.5">
-                          <CheckboxBox checked={checked} disabled={readOnly} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="text-footnote font-medium text-fg truncate">{sk.name}</span>
-                            <span className="font-mono text-caption text-fg-4 shrink-0">{sk.source}</span>
-                          </span>
-                          {sk.description && (
-                            <span className="block text-caption text-fg-3 truncate mt-0.5">{sk.description}</span>
+                    <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden">
+                      {customSkillPaths.map((p) => (
+                        <div key={`custom:${p}`} className="px-3 py-2 flex items-center gap-2.5 hover:bg-subtle/50">
+                          <button
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => toggleSkill(p)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          >
+                            <CheckboxBox checked disabled={readOnly} />
+                            <span className="font-mono text-footnote text-fg truncate min-w-0">{p}</span>
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${p}`}
+                              onClick={() => toggleSkill(p)}
+                              className="size-6 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
+                            >
+                              <X className="size-3.5" />
+                            </button>
                           )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {skillGroups.map((group) => {
+                  const selectedInGroup = group.skills.reduce(
+                    (acc, sk) => acc + (selectedSkillSet.has(sk.path) ? 1 : 0),
+                    0,
+                  );
+                  return (
+                    <div key={group.dir}>
+                      <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono text-caption text-fg-3 truncate" title={group.dir}>
+                            {group.dir}
+                          </span>
+                          <span className="font-mono text-caption text-fg-4 tabular shrink-0">
+                            ({group.skills.length})
+                          </span>
                         </span>
-                      </label>
-                    );
-                  })}
-                </>
-              )}
-            </div>
+                        {selectedInGroup > 0 && (
+                          <span className="font-mono text-caption text-accent tabular shrink-0">
+                            {selectedInGroup} selected
+                          </span>
+                        )}
+                      </div>
+                      <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden max-h-60 overflow-y-auto scroll-thin">
+                        {group.skills.map((sk) => (
+                          <HostSkillRow
+                            key={sk.path}
+                            skill={sk}
+                            checked={selectedSkillSet.has(sk.path)}
+                            readOnly={readOnly}
+                            onToggle={() => toggleSkill(sk.path)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>

@@ -6,6 +6,7 @@ type HostSkillItem struct {
 	Description string `json:"description,omitempty"`
 	Path        string `json:"path"`
 	Source      string `json:"source"`
+	SourceDir   string `json:"source_dir,omitempty"`
 }
 
 // HostMCPItem describes a redacted MCP server discovered in a Computer host's client configs.

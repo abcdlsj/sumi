@@ -53,6 +53,7 @@ export interface HostSkillItem {
   description?: string;
   path: string;
   source: string;
+  source_dir?: string;
 }
 
 export interface HostMCPItem {

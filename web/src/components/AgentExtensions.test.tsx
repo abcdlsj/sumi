@@ -43,8 +43,20 @@ describe("AgentExtensionsTab", () => {
   it("lists discovered host skills and MCP servers with independent checkboxes and saves changes", async () => {
     vi.spyOn(api, "discoverComputerExtensions").mockResolvedValue({
       skills: [
-        { name: "refactor-go", description: "Refactor Go packages", path: "/Users/me/.agents/skills/refactor-go", source: "agents" },
-        { name: "ui-audit", description: "Audit spacing and contrast", path: "/Users/me/.codex/skills/ui-audit", source: "codex" },
+        {
+          name: "refactor-go",
+          description: "Refactor Go packages",
+          path: "/Users/me/.agents/skills/refactor-go",
+          source: "agents",
+          source_dir: "~/.agents/skills",
+        },
+        {
+          name: "ui-audit",
+          description: "Audit spacing and contrast",
+          path: "/Users/me/.codex/skills/ui-audit",
+          source: "codex",
+          source_dir: "~/.codex/skills",
+        },
       ],
       mcp_servers: [
         {
@@ -68,9 +80,17 @@ describe("AgentExtensionsTab", () => {
     );
 
     await screen.findByText("refactor-go");
+    expect(screen.getByText("~/.agents/skills")).toBeTruthy();
+    expect(screen.getByText("~/.codex/skills")).toBeTruthy();
     expect(screen.getByText("ui-audit")).toBeTruthy();
     expect(screen.getByText("vireo")).toBeTruthy();
     expect(screen.getByText(/env: VIREO_TOKEN/)).toBeTruthy();
+
+    // Expanding description does not toggle skill selection.
+    const expandBtn = screen.getByRole("button", { name: "Expand ui-audit description" });
+    fireEvent.click(expandBtn);
+    expect(expandBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 
     // Check second skill and host MCP server.
     fireEvent.click(screen.getByText("ui-audit"));
