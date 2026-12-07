@@ -61,7 +61,7 @@ export function PaneHeader({ children, onClose, actions }: { children: ReactNode
   const layout = useContext(DetailPaneLayoutContext);
   return (
     <header className={`h-[52px] ${mobile ? "px-3" : "px-4"} border-b border-line flex items-center justify-between gap-2 shrink-0 titlebar-drag`}>
-      <div className="flex items-center gap-2 min-w-0 text-callout">
+      <div className="flex items-center gap-2 min-w-0 flex-1 whitespace-nowrap text-callout">
         {mobile && (
           <IconButton label="Back" onClick={onClose}>
             <ArrowLeft />
@@ -141,15 +141,15 @@ export const CompactMessage = memo(function CompactMessage({
           />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 h-5">
+          <div className="flex items-center gap-2 h-5 min-w-0">
             <button
               type="button"
               onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-              className="text-callout font-semibold text-fg hover:underline underline-offset-2"
+              className="text-callout font-semibold text-fg hover:underline underline-offset-2 min-w-0 truncate"
             >
               {m.author_display_name}
             </button>
-            <span className="tabular text-caption text-fg-4" title={formatTimestamp(m.created_at)}>
+            <span className="tabular text-caption text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(m.created_at)}>
               {formatClock(m.created_at)}
             </span>
           </div>
@@ -195,15 +195,15 @@ export const CompactMessage = memo(function CompactMessage({
         />
       </button>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 h-5">
+        <div className="flex items-center gap-2 h-5 min-w-0">
           <button
             type="button"
             onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className="text-callout font-semibold text-fg hover:underline underline-offset-2"
+            className="text-callout font-semibold text-fg hover:underline underline-offset-2 min-w-0 truncate"
           >
             {m.author_display_name}
           </button>
-          <span className="tabular text-caption text-fg-4" title={formatTimestamp(m.created_at)}>
+          <span className="tabular text-caption text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(m.created_at)}>
             {formatClock(m.created_at)}
           </span>
         </div>
@@ -650,8 +650,10 @@ function ChannelArtifactsDetail({
         }
       >
         <FileText className="size-4 text-fg-3 shrink-0" />
-        <span className="font-semibold text-fg truncate">#{conv?.slug}</span>
-        <span className="text-fg-3">· Artifacts</span>
+        <span className="font-semibold text-fg min-w-0 truncate" title={conv?.slug ? `#${conv.slug}` : undefined}>
+          #{conv?.slug}
+        </span>
+        <span className="text-fg-3 shrink-0 whitespace-nowrap">· Artifacts</span>
       </PaneHeader>
 
       <div className="px-4 py-2.5 border-b border-line shrink-0 bg-panel">
@@ -688,7 +690,7 @@ function ChannelArtifactsDetail({
                   ) : (
                     <FileText className="size-3.5 text-fg-4 shrink-0" />
                   )}
-                  <span className="text-callout font-medium text-fg truncate flex-1">{a.title}</span>
+                  <span className="text-callout font-medium text-fg min-w-0 truncate flex-1">{a.title}</span>
                   <span className="font-mono tabular text-caption text-fg-4 shrink-0">v{a.current_version}</span>
                 </div>
                 {a.summary && (
@@ -816,8 +818,10 @@ function ChannelTasksDetail({
         }
       >
         <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
-        <span className="font-semibold text-fg truncate">#{conv?.slug}</span>
-        <span className="text-fg-3">· Tasks</span>
+        <span className="font-semibold text-fg min-w-0 truncate" title={conv?.slug ? `#${conv.slug}` : undefined}>
+          #{conv?.slug}
+        </span>
+        <span className="text-fg-3 shrink-0 whitespace-nowrap">· Tasks</span>
       </PaneHeader>
 
       <div className="px-4 py-2.5 border-b border-line shrink-0 space-y-2.5 bg-panel">
@@ -882,7 +886,7 @@ function ChannelTasksDetail({
                         className="w-full px-3 py-2 hover:bg-subtle flex items-center gap-2 text-left transition-colors"
                       >
                         <span className="font-mono tabular text-caption text-fg-4 shrink-0">#{t.number}</span>
-                        <span className="text-callout font-medium text-fg truncate flex-1">{t.title}</span>
+                        <span className="text-callout font-medium text-fg min-w-0 truncate flex-1">{t.title}</span>
                         {t.assignee_member_id && (
                           <MemberAvatar
                             id={t.assignee_member_id}
@@ -953,10 +957,12 @@ function MembersDetail({
           ) : undefined
         }
       >
-        {isPrivate ? <Lock className="size-4 text-fg-3" /> : <Hash className="size-4 text-fg-3" />}
-        <span className="font-semibold text-fg truncate">{conv?.slug}</span>
-        <span className="text-fg-3">· Members</span>
-        {membersQ.data && <span className="font-mono text-caption text-fg-4">{members.length}</span>}
+        {isPrivate ? <Lock className="size-4 text-fg-3 shrink-0" /> : <Hash className="size-4 text-fg-3 shrink-0" />}
+        <span className="font-semibold text-fg min-w-0 truncate" title={conv?.slug}>
+          {conv?.slug}
+        </span>
+        <span className="text-fg-3 shrink-0 whitespace-nowrap">· Members</span>
+        {membersQ.data && <span className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">{members.length}</span>}
       </PaneHeader>
       {adding && (
         <div className="p-3 border-b border-line animate-fade-in">
@@ -987,9 +993,9 @@ function MembersDetail({
                   className="w-full h-10 px-2 rounded-container flex items-center gap-2.5 hover:bg-hover text-left disabled:opacity-60"
                 >
                   <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.agent?.runtime_state} />
-                  <span className="flex-1 truncate text-callout text-fg">{m.display_name}</span>
-                  <span className="text-caption text-fg-4">{m.kind === "agent" ? "Agent" : m.access_level}</span>
-                  <Plus className="size-4 text-fg-3" />
+                  <span className="min-w-0 flex-1 truncate text-callout text-fg">{m.display_name}</span>
+                  <span className="text-caption text-fg-4 shrink-0 whitespace-nowrap">{m.kind === "agent" ? "Agent" : m.access_level}</span>
+                  <Plus className="size-4 text-fg-3 shrink-0" />
                 </button>
               ))
             )}
@@ -1208,19 +1214,21 @@ function TaskDetail({
         }
       >
         <TaskStatusIcon status={task.status} />
-        <span className="tabular font-semibold text-fg">#{task.number}</span>
-        <span className="text-fg-4">in</span>
+        <span className="tabular font-semibold text-fg shrink-0">#{task.number}</span>
+        <span className="text-fg-4 shrink-0">in</span>
         {task.channel_slug && task.channel_id && onOpenConversation ? (
           <button
             type="button"
             onClick={() => onOpenConversation(task.channel_id)}
             title={`Open #${task.channel_slug}`}
-            className="text-fg-2 hover:text-fg hover:underline underline-offset-2 truncate"
+            className="text-fg-2 hover:text-fg hover:underline underline-offset-2 min-w-0 truncate"
           >
             #{task.channel_slug}
           </button>
         ) : (
-          <span className="text-fg-2 truncate">{task.channel_slug ? `#${task.channel_slug}` : "Direct message"}</span>
+          <span className="text-fg-2 min-w-0 truncate" title={task.channel_slug ? `#${task.channel_slug}` : "Direct message"}>
+            {task.channel_slug ? `#${task.channel_slug}` : "Direct message"}
+          </span>
         )}
       </PaneHeader>
 
@@ -1555,12 +1563,12 @@ function ThreadDetail({
           )
         }
       >
-        <MessageSquare className="size-4 text-fg-3" />
-        <span className="font-semibold text-fg">Thread</span>
+        <MessageSquare className="size-4 text-fg-3 shrink-0" />
+        <span className="font-semibold text-fg shrink-0">Thread</span>
         {parentSlug && (
-          <span className="text-fg-3 truncate flex items-center gap-1">
-            <Hash className="size-3.5" />
-            {parentSlug}
+          <span className="text-fg-3 min-w-0 flex items-center gap-1" title={`#${parentSlug}`}>
+            <Hash className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{parentSlug}</span>
           </span>
         )}
       </PaneHeader>
@@ -1951,7 +1959,9 @@ function AgentDetail({
       >
         <span className="font-semibold text-fg shrink-0">Agent</span>
         <span className="text-fg-4 shrink-0">·</span>
-        <span className="text-fg-2 truncate">{member.display_name}</span>
+        <span className="text-fg-2 min-w-0 truncate" title={member.display_name}>
+          {member.display_name}
+        </span>
       </PaneHeader>
       <div className="h-10 px-4 border-b border-line flex items-stretch gap-1 shrink-0 bg-panel overflow-x-auto scroll-thin">
         <button
@@ -2546,7 +2556,7 @@ function HumanDetail({
               {computers.map((c) => (
                 <div key={c.id} className="h-9 px-2.5 rounded-container bg-subtle/60 flex items-center gap-2 text-callout">
                   <Monitor className="size-4 text-fg-3 shrink-0" />
-                  <span className="truncate flex-1 text-fg">{c.name}</span>
+                  <span className="min-w-0 truncate flex-1 text-fg">{c.name}</span>
                   <span className={`size-1.5 rounded-full shrink-0 ${c.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
                 </div>
               ))}
@@ -2565,7 +2575,7 @@ function HumanDetail({
                 >
                   <TaskStatusIcon status={tk.status} />
                   <span className="font-mono text-footnote text-fg-3 shrink-0">#{tk.number}</span>
-                  <span className="text-callout font-medium text-fg truncate flex-1">{tk.title}</span>
+                  <span className="text-callout font-medium text-fg min-w-0 truncate flex-1">{tk.title}</span>
                 </button>
               ))}
             </div>

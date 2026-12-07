@@ -758,14 +758,15 @@ export function ArtifactDetail({
 
   const versionMenu = art && (
     <Menu
+      className="shrink-0"
       trigger={(_open, toggle) => (
         <button
           type="button"
           onClick={toggle}
-          className="inline-flex items-center gap-1 h-6 px-2 rounded-control border border-line-strong bg-panel hover:bg-subtle text-caption font-mono text-fg-2"
+          className="inline-flex items-center gap-1 h-6 px-2 rounded-control border border-line-strong bg-panel hover:bg-subtle text-caption font-mono text-fg-2 shrink-0 whitespace-nowrap"
         >
           v{activeVersion}
-          <ChevronDown className="size-3 text-fg-4" />
+          <ChevronDown className="size-3 text-fg-4 shrink-0" />
         </button>
       )}
       align="left"
@@ -793,7 +794,7 @@ export function ArtifactDetail({
             }}
           >
             <span className="font-mono text-caption text-fg-2 w-7 shrink-0">v{rev.version}</span>
-            <span className="truncate flex-1 text-left">
+            <span className="min-w-0 truncate flex-1 text-left">
               {rev.change_note || rev.author_display_name || "Revision"}
             </span>
             <span className="tabular text-caption text-fg-4 shrink-0">{formatShortTime(rev.created_at)}</span>
@@ -814,18 +815,20 @@ export function ArtifactDetail({
   const header =
     mode === "expanded" ? (
       <header className="h-[52px] px-4 md:px-6 border-b border-line flex items-center justify-between gap-3 shrink-0 bg-panel titlebar-drag">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onCollapse ?? onClose}
-            className="inline-flex items-center gap-1.5 text-callout text-fg-3 hover:text-fg shrink-0"
+            className="inline-flex items-center gap-1.5 text-callout text-fg-3 hover:text-fg shrink-0 whitespace-nowrap"
           >
-            <ArrowLeft className="size-3.5" />
+            <ArrowLeft className="size-3.5 shrink-0" />
             {backLabel}
           </button>
           <span className="w-px h-4 bg-line shrink-0" />
           <FileText className="size-4 text-fg-3 shrink-0" />
-          <span className="text-subhead font-semibold text-fg truncate">{art?.title ?? "Artifact"}</span>
+          <span className="text-subhead font-semibold text-fg min-w-0 truncate" title={art?.title ?? undefined}>
+            {art?.title ?? "Artifact"}
+          </span>
           {versionMenu}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">

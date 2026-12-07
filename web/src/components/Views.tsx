@@ -64,15 +64,15 @@ const REASON: Record<string, { label: string; icon: ReactNode }> = {
 export function ViewHeader({ title, icon, children, actions }: { title: string; icon?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="border-b border-line shrink-0 bg-panel titlebar-drag grid grid-cols-[minmax(0,1fr)_auto] md:flex md:items-center md:h-[52px] md:px-6 md:gap-4">
-      <h1 className="h-12 md:h-auto pl-4 md:pl-0 pr-2 md:pr-0 flex items-center gap-2 text-subhead font-semibold text-fg min-w-0 shrink-0 [&>svg]:size-4 [&>svg]:text-fg-3 md:order-1">
+      <h1 className="h-12 md:h-auto pl-4 md:pl-0 pr-2 md:pr-0 flex items-center gap-2 text-subhead font-semibold text-fg min-w-0 [&>svg]:size-4 [&>svg]:text-fg-3 [&>svg]:shrink-0 md:order-1">
         {icon}
-        <span className="truncate">{title}</span>
+        <span className="truncate" title={title}>{title}</span>
       </h1>
       {actions && (
         <div className="h-12 md:h-auto pr-4 md:pr-0 flex items-center justify-end gap-2 shrink-0 md:order-4">{actions}</div>
       )}
       {children && (
-        <div className="col-span-2 md:col-span-1 h-10 md:h-full px-1.5 md:px-0 border-t border-line/60 md:border-t-0 flex items-center md:gap-4 overflow-x-auto no-scrollbar md:order-2">
+        <div className="col-span-2 md:col-span-1 h-10 md:h-full px-1.5 md:px-0 border-t border-line/60 md:border-t-0 flex items-center md:gap-4 md:min-w-0 overflow-x-auto no-scrollbar md:order-2">
           {children}
         </div>
       )}
@@ -233,10 +233,10 @@ export function InboxView({
                     {reason.icon}
                   </span>
                   <button className="min-w-0 flex-1 text-left" onClick={() => open(it)}>
-                    <div className="flex items-center gap-2 text-footnote">
-                      <span className={`font-semibold ${it.needs_attention ? "text-warm" : "text-fg-2"}`}>{reason.label}</span>
-                      <span className="text-fg-4">·</span>
-                      <span className="text-fg-2 font-medium truncate">{it.title}</span>
+                    <div className="flex items-center gap-2 text-footnote min-w-0">
+                      <span className={`font-semibold shrink-0 whitespace-nowrap ${it.needs_attention ? "text-warm" : "text-fg-2"}`}>{reason.label}</span>
+                      <span className="text-fg-4 shrink-0">·</span>
+                      <span className="text-fg-2 font-medium min-w-0 truncate" title={it.title}>{it.title}</span>
                       {it.unread_count > 1 && <Badge>{it.unread_count} new</Badge>}
                     </div>
                     <p className="mt-0.5 text-callout text-fg truncate">
@@ -291,7 +291,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
         #{t.number}
       </span>
       <span className="col-start-2 col-span-3 row-start-1 md:col-start-3 md:col-span-1 md:row-start-1 min-w-0 flex items-center gap-2">
-        <span className={`text-callout truncate ${unread > 0 ? "font-semibold text-fg" : "font-medium text-fg"}`}>{t.title}</span>
+        <span className={`text-callout min-w-0 truncate ${unread > 0 ? "font-semibold text-fg" : "font-medium text-fg"}`} title={t.title}>{t.title}</span>
         {unread > 0 && (
           <Badge tone="accent" aria-label={`${unread} unread messages`} className="shrink-0">
             {unread} new
@@ -843,11 +843,11 @@ function AgentList({
           {groups.map((g) => (
             <div key={g.key}>
               {g.label && (
-                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2">
+                <div className="h-8 px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2 min-w-0">
                   <span className={`size-2 rounded-full shrink-0 ${g.online ? "bg-online" : "bg-fg-4"}`} />
-                  <span>{g.label}</span>
-                  {g.subtitle && <span className="font-mono font-normal text-caption text-fg-4">{g.subtitle}</span>}
-                  <span className="ml-auto font-mono font-normal text-caption text-fg-4 tabular">{g.items.length}</span>
+                  <span className="shrink-0 whitespace-nowrap">{g.label}</span>
+                  {g.subtitle && <span className="font-mono font-normal text-caption text-fg-4 min-w-0 truncate" title={g.subtitle}>{g.subtitle}</span>}
+                  <span className="ml-auto font-mono font-normal text-caption text-fg-4 tabular shrink-0">{g.items.length}</span>
                 </div>
               )}
               <div className="divide-y divide-line border-b border-line">
@@ -882,10 +882,10 @@ function AgentList({
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2 min-w-0">
-                            <span className="text-callout font-semibold text-fg shrink-0 max-w-full truncate">{m.display_name}</span>
+                            <span className="text-callout font-semibold text-fg min-w-0 truncate" title={m.display_name}>{m.display_name}</span>
                             {st === "working" || st === "error" ? (
                               <span
-                                className={`hidden @[640px]:inline text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
+                                className={`hidden @[640px]:inline min-w-0 flex-1 text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
                                 title={[agentStatusText(boot, m), st === "working" ? activityLabel(ag?.activity) : ag?.last_error_detail].filter(Boolean).join(" · ")}
                               >
                                 {agentStatusText(boot, m)}

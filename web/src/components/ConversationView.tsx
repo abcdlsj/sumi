@@ -905,15 +905,15 @@ const MessageRow = memo(function MessageRow({
             </button>
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
-            <div className="flex items-baseline gap-2 h-[22px]">
+            <div className="flex items-baseline gap-2 h-[22px] min-w-0">
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
+                className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate"
               >
                 {m.author_display_name}
               </button>
-              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
+              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -973,7 +973,7 @@ const MessageRow = memo(function MessageRow({
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
             {!grouped && (
-              <div className="flex items-baseline gap-2 h-[22px]">
+              <div className="flex items-baseline gap-2 h-[22px] min-w-0">
                 <MemberHoverCard
                   boot={boot}
                   member={author}
@@ -983,12 +983,12 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px]"
+                    className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate"
                   >
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
-                  <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4">
+                <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
                   {formatClock(m.created_at)}
                 </span>
               </div>
@@ -1063,7 +1063,7 @@ const MessageRow = memo(function MessageRow({
                   >
                     <TaskStatusIcon status={tk.status} />
                     <span className="tabular text-footnote text-fg-3 shrink-0">#{tk.number}</span>
-                    <span className="text-callout font-medium text-fg truncate flex-1">{tk.title}</span>
+                    <span className="text-callout font-medium text-fg min-w-0 truncate flex-1">{tk.title}</span>
                     {tk.assignee_member_id ? (
                       <span className="flex items-center gap-1.5 text-footnote text-fg-2 shrink-0">
                         <MemberAvatar id={tk.assignee_member_id} name={tk.assignee_display_name ?? "?"} kind={tk.assignee_kind ?? "human"} size="xs" />
@@ -1617,14 +1617,17 @@ export function ConversationView({
               ) : (
                 <Hash className="size-4 text-fg-3 shrink-0" />
               )}
-              <div className="flex items-baseline gap-2.5 min-w-0">
-                <h1 className={`text-headline font-semibold text-fg tracking-[-0.01em] ${onMobileBack ? "truncate min-w-0" : "shrink-0"}`}>
+              <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
+                <h1
+                  title={conv.kind === "dm" && peer ? undefined : title}
+                  className="text-headline font-semibold text-fg tracking-[-0.01em] min-w-0 truncate"
+                >
                   {conv.kind === "dm" && peer ? (
                     <button
                       type="button"
                       onClick={() => onOpenDetail(memberDetailTarget(peer))}
                       title={peer.kind === "agent" ? `Inspect ${title}` : `View ${title}`}
-                      className="hover:underline underline-offset-2"
+                      className="block max-w-full truncate hover:underline underline-offset-2"
                     >
                       {title}
                     </button>
@@ -1641,7 +1644,7 @@ export function ConversationView({
                 {!onMobileBack && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
                   const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
                   return (
-                    <span className="min-w-0 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
+                    <span className="min-w-0 flex-1 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
                   );
                 })()}
               </div>
@@ -1715,13 +1718,13 @@ export function ConversationView({
               aria-label="Channel artifacts"
               aria-pressed={activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id}
               title="Channel artifacts"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
-              <FileText className="size-4 text-fg-3" />
+              <FileText className="size-4 text-fg-3 shrink-0" />
               <span className="tabular min-w-[1ch] text-center">{channelArtifactsCount}</span>
             </button>
           )}
@@ -1731,13 +1734,13 @@ export function ConversationView({
               aria-label="Channel tasks"
               aria-pressed={activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id}
               title="Channel tasks"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
-              <CheckCircle2 className="size-4 text-fg-3" />
+              <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
               <span className="tabular min-w-[1ch] text-center">{activeChannelTasks}</span>
             </button>
           )}
@@ -1747,13 +1750,13 @@ export function ConversationView({
               aria-label="Members"
               aria-pressed={activeDetail?.kind === "members" && activeDetail.convID === conv.id}
               title="Members"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "members" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
-              <Users className="size-4 text-fg-3" />
+              <Users className="size-4 text-fg-3 shrink-0" />
               <span className="tabular min-w-[1ch] text-center">{memberCount ?? "·"}</span>
             </button>
           )}

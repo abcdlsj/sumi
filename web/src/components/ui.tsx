@@ -74,7 +74,7 @@ export function IconButton({
       {...rest}
       aria-label={label}
       title={label}
-      className={`size-8 rounded-chip inline-flex items-center justify-center transition-colors duration-100 [&>svg]:size-4 ${
+      className={`size-8 rounded-chip shrink-0 inline-flex items-center justify-center transition-colors duration-100 [&>svg]:size-4 ${
         active ? "bg-hover text-fg" : "text-fg-3 hover:bg-hover hover:text-fg active:bg-press"
       } ${className}`}
     >
@@ -700,7 +700,7 @@ export function Segmented<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             aria-selected={active}
-            className={`${full ? "flex-1" : ""} h-7 px-2.5 rounded-chip text-footnote inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color] duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
+            className={`${full ? "flex-1 min-w-0" : "shrink-0"} h-7 px-2.5 rounded-chip text-footnote whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-[background-color,color,border-color] duration-100 disabled:opacity-40 [&>svg]:size-3.5 ${
               active ? "bg-card text-fg font-medium border border-line-strong" : "border border-transparent text-fg-3 hover:text-fg"
             } ${itemClassName}`}
           >
@@ -766,7 +766,7 @@ export function Badge({
     danger: "bg-danger-soft text-danger border-transparent",
   };
   return (
-    <span className={`inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-caption font-medium whitespace-nowrap [&>svg]:size-3 ${tones[tone]} ${className}`}>
+    <span className={`inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-caption font-medium whitespace-nowrap shrink-0 [&>svg]:size-3 ${tones[tone]} ${className}`}>
       {children}
     </span>
   );
@@ -861,7 +861,7 @@ export function Modal({
       >
         {title ? (
           <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-1 flex items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-headline font-semibold text-fg leading-tight">{title}</h2>
               {description && <p className="mt-1 text-callout text-fg-3 leading-relaxed">{description}</p>}
             </div>

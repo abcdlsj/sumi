@@ -407,9 +407,9 @@ export function JumpDialog({
                   }`}
                 >
                   <span className="size-5 flex items-center justify-center text-fg-3 shrink-0">{it.icon}</span>
-                  <span className="truncate flex-1 min-w-0 flex items-baseline gap-2">
-                    <span className="truncate">{it.label}</span>
-                    {it.subtitle && <span className="truncate text-caption text-fg-4 font-normal">{it.subtitle}</span>}
+                  <span className="flex-1 min-w-0 flex items-baseline gap-2">
+                    <span className="min-w-0 truncate">{it.label}</span>
+                    {it.subtitle && <span className="min-w-0 truncate text-caption text-fg-4 font-normal">{it.subtitle}</span>}
                   </span>
                   {it.badge}
                   {it.shortcut && (
@@ -440,11 +440,11 @@ export function JumpDialog({
                         <MessageSquare className="size-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-caption text-fg-3">
-                          <span className="font-semibold text-fg">{h.author_display_name}</span>
-                          <span>in</span>
-                          <span className="font-medium text-fg-2 truncate">{h.conversation_title}</span>
-                          <span className="ml-auto tabular text-label text-fg-4 shrink-0" title={formatTimestamp(h.created_at)}>
+                        <span className="flex items-center gap-1.5 text-caption text-fg-3 min-w-0">
+                          <span className="font-semibold text-fg shrink-0 max-w-[40%] truncate">{h.author_display_name}</span>
+                          <span className="shrink-0">in</span>
+                          <span className="font-medium text-fg-2 min-w-0 truncate">{h.conversation_title}</span>
+                          <span className="ml-auto tabular text-label text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(h.created_at)}>
                             {formatShortTime(h.created_at)}
                           </span>
                         </span>

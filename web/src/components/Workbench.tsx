@@ -1587,9 +1587,9 @@ export function Workbench({
             onClick={() => setDialog("jump")}
             className="w-full h-8 px-2.5 rounded-control bg-panel dark:bg-nav-fill border border-nav-line hover:border-nav-line-strong text-nav-fg-3 flex items-center gap-2 text-footnote transition-colors"
           >
-            <Search className="size-3.5" />
-            <span className="flex-1 text-left">Jump to…</span>
-            <kbd className="text-label font-mono px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center">
+            <Search className="size-3.5 shrink-0" />
+            <span className="flex-1 min-w-0 truncate text-left">Jump to…</span>
+            <kbd className="text-label font-mono px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center shrink-0">
               {isMacPlatform() ? "⌘K" : "Ctrl+K"}
             </kbd>
           </button>
@@ -1880,9 +1880,9 @@ export function Workbench({
             role="status"
             className="pointer-events-auto absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center justify-between gap-2 text-footnote font-medium animate-fade-in"
           >
-            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+            <span className="inline-flex items-center gap-2 min-w-0">
               <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
-              <span className="truncate">Reconnecting…</span>
+              <span className="min-w-0 truncate">Reconnecting…</span>
             </span>
             {desktop && <DesktopServerTrigger variant="pill" />}
           </div>
@@ -1915,7 +1915,7 @@ export function Workbench({
             onClick={() => setTheme(nextThemePref(theme))}
             aria-label={`Theme: ${currentThemeMeta.label} (switch to ${currentThemeMeta.nextLabel})`}
             title={`Theme: ${currentThemeMeta.label} · Click for ${currentThemeMeta.nextLabel}`}
-            className="size-8 rounded-chip text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
+            className="size-8 rounded-chip shrink-0 text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong flex items-center justify-center"
           >
             {theme === "system" ? <SunMoon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>

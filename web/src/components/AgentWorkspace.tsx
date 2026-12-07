@@ -330,7 +330,7 @@ export function AgentWorkspace({
               ) : null}
             </span>
             <EntryIcon entry={entry} open={isOpen} />
-            <span className="truncate flex-1">{entry.name}</span>
+            <span className="min-w-0 truncate flex-1">{entry.name}</span>
             {!entry.is_dir && !entry.is_symlink && (
               <span className="tabular text-label text-fg-4 shrink-0">{formatBytes(entry.size)}</span>
             )}
@@ -563,7 +563,7 @@ export function AgentWorkspace({
                   }`}
                 >
                   <EntryIcon entry={entry} open={false} />
-                  <span className="truncate flex-1">{entry.path}</span>
+                  <span className="min-w-0 truncate flex-1">{entry.path}</span>
                 </button>
               ))
             )
@@ -625,13 +625,13 @@ export function AgentWorkspace({
           >
             <div className="w-full max-w-[1040px] h-[80vh] rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in">
               <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   {isMemory ? <Brain className="size-4 text-accent-text shrink-0" /> : <FolderOpen className="size-4 text-accent-text shrink-0" />}
-                  <span className="text-subhead font-semibold text-fg truncate">
+                  <span className="text-subhead font-semibold text-fg min-w-0 truncate" title={`${member.display_name} · ${scopeTitle}`}>
                     {member.display_name} · {scopeTitle}
                   </span>
                   {rootPath && (
-                    <span className="hidden sm:inline font-mono text-caption text-fg-4 truncate max-w-[420px]" title={rootPath}>
+                    <span className="hidden sm:inline font-mono text-caption text-fg-4 min-w-0 flex-1 truncate max-w-[420px]" title={rootPath}>
                       {rootPath}
                     </span>
                   )}
