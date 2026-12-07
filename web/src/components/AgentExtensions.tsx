@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Minus, Plus, RefreshCw, Search, X } from "lucide-react";
 import {
   api,
+  type ACPProvider,
   type Computer,
   type HostExtensionsCatalog,
   type HostMCPItem,
@@ -31,19 +32,39 @@ function parseKVLines(raw: string, sep: "=" | ":"): Record<string, string> | und
   return n > 0 ? out : undefined;
 }
 
-function CheckboxBox({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
+function CheckboxBox({
+  checked,
+  indeterminate = false,
+  disabled,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  disabled?: boolean;
+}) {
+  const active = checked || indeterminate;
   return (
     <span
       aria-hidden
       className={`size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
-        checked
+        active
           ? "bg-accent border-accent text-white"
           : "bg-card border-line-strong text-transparent"
       } ${disabled ? "opacity-50" : ""}`}
     >
-      <Check className="size-3 stroke-[2.5]" />
+      {indeterminate && !checked ? (
+        <Minus className="size-3 stroke-[2.5]" />
+      ) : (
+        <Check className="size-3 stroke-[2.5]" />
+      )}
     </span>
   );
+}
+
+function matchesProviderSource(provider: ACPProvider | undefined, source: string): boolean {
+  if (!provider) return true;
+  const s = source.trim().toLowerCase();
+  if (provider === "agy") return s === "agy" || s === "gemini";
+  return s === provider;
 }
 
 function deriveSkillGroupDir(sk: HostSkillItem): string {
@@ -54,18 +75,54 @@ function deriveSkillGroupDir(sk: HostSkillItem): string {
   return parent.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 }
 
-function groupSkillsByDir(skills: HostSkillItem[]): Array<{ dir: string; skills: HostSkillItem[] }> {
-  const groups = new Map<string, HostSkillItem[]>();
-  for (const sk of skills) {
-    const dir = deriveSkillGroupDir(sk);
-    const list = groups.get(dir);
-    if (list) {
-      list.push(sk);
-    } else {
-      groups.set(dir, [sk]);
-    }
+function deriveSkillPackageGroup(sk: HostSkillItem): string {
+  if (sk.group?.trim()) return sk.group.trim();
+  const normalized = sk.path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const parts = normalized.split("/");
+  let base = parts[parts.length - 1] ?? "";
+  if (base.toLowerCase() === "skill.md" && parts.length >= 2) {
+    base = parts[parts.length - 2] ?? "";
   }
-  return Array.from(groups.entries(), ([dir, items]) => ({ dir, skills: items }));
+  const colon = base.indexOf(":");
+  if (colon > 0) {
+    const prefix = base.slice(0, colon).trim();
+    if (prefix.includes("@")) return prefix;
+  }
+  return "";
+}
+
+interface SkillGroup {
+  id: string;
+  label: string;
+  kind: "package" | "dir";
+  skills: HostSkillItem[];
+}
+
+function groupSkills(skills: HostSkillItem[]): SkillGroup[] {
+  const pkgGroups = new Map<string, HostSkillItem[]>();
+  const dirGroups = new Map<string, HostSkillItem[]>();
+  for (const sk of skills) {
+    const pkg = deriveSkillPackageGroup(sk);
+    if (pkg) {
+      const list = pkgGroups.get(pkg);
+      if (list) list.push(sk);
+      else pkgGroups.set(pkg, [sk]);
+      continue;
+    }
+    const dir = deriveSkillGroupDir(sk);
+    const list = dirGroups.get(dir);
+    if (list) list.push(sk);
+    else dirGroups.set(dir, [sk]);
+  }
+  const out: SkillGroup[] = [];
+  for (const [dir, items] of dirGroups.entries()) {
+    out.push({ id: `dir:${dir}`, label: dir, kind: "dir", skills: items });
+  }
+  const sortedPkgs = Array.from(pkgGroups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  for (const [pkg, items] of sortedPkgs) {
+    out.push({ id: `pkg:${pkg}`, label: pkg, kind: "package", skills: items });
+  }
+  return out;
 }
 
 function HostSkillRow({
@@ -151,9 +208,94 @@ function sameExtensions(
   return JSON.stringify(aMCP) === JSON.stringify(bMCP);
 }
 
+function SkillGroupCard({
+  group,
+  selectedSkillSet,
+  readOnly,
+  forceExpand,
+  onToggleGroup,
+  onToggleSkill,
+}: {
+  group: SkillGroup;
+  selectedSkillSet: Set<string>;
+  readOnly: boolean;
+  forceExpand: boolean;
+  onToggleGroup: (paths: string[]) => void;
+  onToggleSkill: (path: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(group.kind === "dir");
+  const isExpanded = forceExpand || expanded;
+  const paths = useMemo(() => group.skills.map((s) => s.path), [group.skills]);
+  const selectedInGroup = group.skills.reduce((acc, sk) => acc + (selectedSkillSet.has(sk.path) ? 1 : 0), 0);
+  const allSelected = group.skills.length > 0 && selectedInGroup === group.skills.length;
+  const someSelected = selectedInGroup > 0 && !allSelected;
+
+  return (
+    <div className="rounded-control border border-line bg-card overflow-hidden">
+      <div className="px-3 py-2 flex items-center gap-2 bg-subtle/30">
+        <label className={`flex items-center shrink-0 ${readOnly ? "" : "cursor-pointer"}`}>
+          <input
+            type="checkbox"
+            className="sr-only"
+            disabled={readOnly}
+            checked={allSelected}
+            aria-label={`Select all skills in ${group.label}`}
+            onChange={() => onToggleGroup(paths)}
+          />
+          <CheckboxBox checked={allSelected} indeterminate={someSelected} disabled={readOnly} />
+        </label>
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex items-center justify-between gap-2 min-w-0 flex-1 text-left group"
+        >
+          <span className="flex items-baseline gap-1.5 min-w-0">
+            <span
+              className={`font-mono text-caption truncate ${
+                group.kind === "package" ? "font-medium text-fg" : "text-fg-2"
+              }`}
+              title={group.label}
+            >
+              {group.label}
+            </span>
+            <span className="font-mono text-caption text-fg-4 tabular shrink-0">
+              ({group.skills.length})
+            </span>
+          </span>
+          <span className="flex items-center gap-2 shrink-0">
+            {selectedInGroup > 0 && (
+              <span className="font-mono text-caption text-accent tabular">
+                {selectedInGroup}/{group.skills.length}
+              </span>
+            )}
+            <span className="text-fg-4 group-hover:text-fg transition-colors">
+              {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            </span>
+          </span>
+        </button>
+      </div>
+      {isExpanded && (
+        <div className="border-t border-line divide-y divide-line max-h-60 overflow-y-auto scroll-thin">
+          {group.skills.map((sk) => (
+            <HostSkillRow
+              key={sk.path}
+              skill={sk}
+              checked={selectedSkillSet.has(sk.path)}
+              readOnly={readOnly}
+              onToggle={() => onToggleSkill(sk.path)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AgentExtensionsEditor({
   spaceSlug,
   computer,
+  provider,
   skillDirs,
   mcpServers,
   onChange,
@@ -162,6 +304,7 @@ export function AgentExtensionsEditor({
 }: {
   spaceSlug: string;
   computer?: Computer;
+  provider?: ACPProvider;
   skillDirs: string[];
   mcpServers: MCPServerConfig[];
   onChange: (next: { skillDirs: string[]; mcpServers: MCPServerConfig[] }) => void;
@@ -206,8 +349,14 @@ export function AgentExtensionsEditor({
 
   const refetch = () => setReloadNonce((n) => n + 1);
 
-  const hostSkills: HostSkillItem[] = catalog?.skills ?? [];
-  const hostMCPs: HostMCPItem[] = catalog?.mcp_servers ?? [];
+  const hostSkills: HostSkillItem[] = useMemo(
+    () => (catalog?.skills ?? []).filter((s) => matchesProviderSource(provider, s.source)),
+    [catalog?.skills, provider],
+  );
+  const hostMCPs: HostMCPItem[] = useMemo(
+    () => (catalog?.mcp_servers ?? []).filter((m) => matchesProviderSource(provider, m.source)),
+    [catalog?.mcp_servers, provider],
+  );
 
   const [skillQuery, setSkillQuery] = useState("");
   const [addingSkill, setAddingSkill] = useState(false);
@@ -235,12 +384,13 @@ export function AgentExtensionsEditor({
       (s) =>
         s.name.toLowerCase().includes(q) ||
         (s.description ?? "").toLowerCase().includes(q) ||
+        deriveSkillPackageGroup(s).toLowerCase().includes(q) ||
         deriveSkillGroupDir(s).toLowerCase().includes(q) ||
         s.source.toLowerCase().includes(q),
     );
   }, [hostSkills, skillQuery]);
 
-  const skillGroups = useMemo(() => groupSkillsByDir(filteredHostSkills), [filteredHostSkills]);
+  const skillGroups = useMemo(() => groupSkills(filteredHostSkills), [filteredHostSkills]);
 
   const hostMCPIDSet = useMemo(() => new Set(hostMCPs.map((m) => m.id)), [hostMCPs]);
   const customMCPs = useMemo(
@@ -258,6 +408,18 @@ export function AgentExtensionsEditor({
       onChange({ skillDirs: skillDirs.filter((p) => p !== path), mcpServers });
     } else {
       onChange({ skillDirs: [...skillDirs, path], mcpServers });
+    }
+  }
+
+  function toggleSkillGroup(paths: string[]) {
+    if (readOnly || paths.length === 0) return;
+    const allSelected = paths.every((p) => selectedSkillSet.has(p));
+    if (allSelected) {
+      const removeSet = new Set(paths);
+      onChange({ skillDirs: skillDirs.filter((p) => !removeSet.has(p)), mcpServers });
+    } else {
+      const additions = paths.filter((p) => !selectedSkillSet.has(p));
+      onChange({ skillDirs: [...skillDirs, ...additions], mcpServers });
     }
   }
 
@@ -513,21 +675,25 @@ export function AgentExtensionsEditor({
               </div>
             ) : skillGroups.length === 0 && customSkillPaths.length === 0 ? (
               <div className="rounded-control border border-line bg-card px-3 py-3 text-footnote text-fg-3">
-                {skillQuery ? "No matching skills." : "No host skills found. Use Add path to mount a skill folder."}
+                {skillQuery
+                  ? "No matching skills."
+                  : provider
+                    ? `No ${provider} skills found on host. Use Add path to mount a skill folder.`
+                    : "No host skills found. Use Add path to mount a skill folder."}
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {customSkillPaths.length > 0 && (
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono text-caption text-fg-3 truncate">Custom paths</span>
+                  <div className="rounded-control border border-line bg-card overflow-hidden">
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 bg-subtle/30">
+                      <span className="flex items-baseline gap-1.5 min-w-0">
+                        <span className="font-mono text-caption text-fg-2 truncate">Custom paths</span>
                         <span className="font-mono text-caption text-fg-4 tabular shrink-0">
                           ({customSkillPaths.length})
                         </span>
                       </span>
                     </div>
-                    <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden">
+                    <div className="border-t border-line divide-y divide-line">
                       {customSkillPaths.map((p) => (
                         <div key={`custom:${p}`} className="px-3 py-2 flex items-center gap-2.5 hover:bg-subtle/50">
                           <button
@@ -555,42 +721,17 @@ export function AgentExtensionsEditor({
                   </div>
                 )}
 
-                {skillGroups.map((group) => {
-                  const selectedInGroup = group.skills.reduce(
-                    (acc, sk) => acc + (selectedSkillSet.has(sk.path) ? 1 : 0),
-                    0,
-                  );
-                  return (
-                    <div key={group.dir}>
-                      <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-caption text-fg-3 truncate" title={group.dir}>
-                            {group.dir}
-                          </span>
-                          <span className="font-mono text-caption text-fg-4 tabular shrink-0">
-                            ({group.skills.length})
-                          </span>
-                        </span>
-                        {selectedInGroup > 0 && (
-                          <span className="font-mono text-caption text-accent tabular shrink-0">
-                            {selectedInGroup} selected
-                          </span>
-                        )}
-                      </div>
-                      <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden max-h-60 overflow-y-auto scroll-thin">
-                        {group.skills.map((sk) => (
-                          <HostSkillRow
-                            key={sk.path}
-                            skill={sk}
-                            checked={selectedSkillSet.has(sk.path)}
-                            readOnly={readOnly}
-                            onToggle={() => toggleSkill(sk.path)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
+                {skillGroups.map((group) => (
+                  <SkillGroupCard
+                    key={group.id}
+                    group={group}
+                    selectedSkillSet={selectedSkillSet}
+                    readOnly={readOnly}
+                    forceExpand={skillQuery.trim().length > 0}
+                    onToggleGroup={toggleSkillGroup}
+                    onToggleSkill={toggleSkill}
+                  />
+                ))}
               </div>
             )}
           </div>
@@ -718,7 +859,9 @@ export function AgentExtensionsEditor({
                 <div className="px-3 py-3 text-footnote text-fg-3">Scanning host MCP servers…</div>
               ) : hostMCPs.length === 0 && customMCPs.length === 0 ? (
                 <div className="px-3 py-3 text-footnote text-fg-3">
-                  No host MCP servers found. Use Add custom to configure one manually.
+                  {provider
+                    ? `No ${provider} MCP servers found on host. Use Add custom to configure one manually.`
+                    : "No host MCP servers found. Use Add custom to configure one manually."}
                 </div>
               ) : (
                 <>
@@ -866,6 +1009,7 @@ export function AgentExtensionsTab({
         <AgentExtensionsEditor
           spaceSlug={spaceSlug}
           computer={computer}
+          provider={cfg?.provider}
           skillDirs={skillDirs}
           mcpServers={mcpServers}
           onChange={({ skillDirs: nextSkills, mcpServers: nextMCP }) => {

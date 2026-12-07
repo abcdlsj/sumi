@@ -16,9 +16,11 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 
 	// 1. Skills:
-	// - one canonical skill in ~/.agents/skills, symlinked into ~/.claude/skills (deduped by realpath)
-	// - one skill copied (not symlinked) into both ~/.claude/skills and ~/.codex/skills (deduped by name, claude wins)
-	// - one distinct skill in ~/.codex/skills
+	// - one canonical skill in ~/.agents/skills, symlinked into ~/.claude/skills (preserved per driver)
+	// - one skill copied into both ~/.claude/skills and ~/.codex/skills (kept once per driver)
+	// - one Claude marketplace plugin in ~/.claude/plugins/installed_plugins.json (grouped by plugin@marketplace,
+	//   with a duplicate skill name inside the plugin deduped within claude)
+	// - one distinct skill and one marketplace-synced skill in ~/.codex/skills
 	agentSkill := filepath.Join(home, ".agents", "skills", "refactor-go")
 	if err := os.MkdirAll(agentSkill, 0o755); err != nil {
 		t.Fatal(err)
@@ -40,6 +42,27 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(claudeCopied, "SKILL.md"), []byte("---\nname: aicoding\ndescription: Coding helper from claude\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
+	pluginInstallPath := filepath.Join(home, ".claude", "plugins", "cache", "my-market", "ops-kit", "1.0.0")
+	pluginSkill := filepath.Join(pluginInstallPath, "skills", "deploy")
+	if err := os.MkdirAll(pluginSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginSkill, "SKILL.md"), []byte("---\nname: deploy\ndescription: Deploy service\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pluginDupSkill := filepath.Join(pluginInstallPath, "skills", "aicoding")
+	if err := os.MkdirAll(pluginDupSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDupSkill, "SKILL.md"), []byte("---\nname: aicoding\ndescription: Duplicate inside plugin\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installedPlugins := `{"version":2,"plugins":{"ops-kit@my-market":[{"scope":"user","installPath":"` + filepath.ToSlash(pluginInstallPath) + `"}]}}`
+	if err := os.WriteFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), []byte(installedPlugins), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	codexCopied := filepath.Join(home, ".codex", "skills", "aicoding")
 	if err := os.MkdirAll(codexCopied, 0o755); err != nil {
 		t.Fatal(err)
@@ -52,6 +75,13 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(codexSkill, "SKILL.md"), []byte("---\nname: ui-audit\ndescription: Audit UI spacing\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	codexPluginSkill := filepath.Join(home, ".codex", "skills", "ops-kit@my-market:deploy")
+	if err := os.MkdirAll(codexPluginSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexPluginSkill, "SKILL.md"), []byte("---\nname: deploy\ndescription: Deploy from codex sync\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -104,18 +134,33 @@ enabled = false
 
 	cat := discoverHostExtensionsFromHome(home)
 
-	// Verify skills deduped by both symlink realpath and name (3 unique skills, not 5).
-	if len(cat.Skills) != 3 {
-		t.Fatalf("expected 3 skills, got %d: %+v", len(cat.Skills), cat.Skills)
+	// Verify skills are deduped per driver and grouped by marketplace plugin when applicable.
+	// Expected:
+	// - agents: refactor-go
+	// - claude: aicoding, refactor-go, deploy (group=ops-kit@my-market; plugin duplicate aicoding skipped)
+	// - codex:  AICoding, deploy (group=ops-kit@my-market), ui-audit
+	if len(cat.Skills) != 7 {
+		t.Fatalf("expected 7 skills across drivers, got %d: %+v", len(cat.Skills), cat.Skills)
 	}
-	if cat.Skills[0].Name != "refactor-go" || cat.Skills[0].Source != "agents" || cat.Skills[0].SourceDir != "~/.agents/skills" {
-		t.Fatalf("unexpected first skill: %+v", cat.Skills[0])
+	type skillKey struct {
+		source string
+		name   string
 	}
-	if cat.Skills[1].Name != "aicoding" || cat.Skills[1].Source != "claude" || cat.Skills[1].SourceDir != "~/.claude/skills" {
-		t.Fatalf("unexpected second skill: %+v", cat.Skills[1])
+	bySkill := map[skillKey]domain.HostSkillItem{}
+	for _, sk := range cat.Skills {
+		bySkill[skillKey{sk.Source, sk.Name}] = sk
 	}
-	if cat.Skills[2].Name != "ui-audit" || cat.Skills[2].Source != "codex" || cat.Skills[2].SourceDir != "~/.codex/skills" {
-		t.Fatalf("unexpected third skill: %+v", cat.Skills[2])
+	if sk, ok := bySkill[skillKey{"claude", "deploy"}]; !ok || sk.Group != "ops-kit@my-market" {
+		t.Fatalf("expected claude plugin skill deploy in ops-kit@my-market, got %+v", sk)
+	}
+	if sk, ok := bySkill[skillKey{"claude", "refactor-go"}]; !ok || sk.SourceDir != "~/.claude/skills" {
+		t.Fatalf("expected claude symlinked skill refactor-go, got %+v", sk)
+	}
+	if sk, ok := bySkill[skillKey{"codex", "deploy"}]; !ok || sk.Group != "ops-kit@my-market" || sk.SourceDir != "~/.codex/skills" {
+		t.Fatalf("expected codex marketplace skill deploy in ops-kit@my-market, got %+v", sk)
+	}
+	if _, ok := bySkill[skillKey{"codex", "AICoding"}]; !ok {
+		t.Fatalf("expected codex to retain its own AICoding skill, got %+v", cat.Skills)
 	}
 
 	// Verify MCP servers discovered & redacted (3 active, disabled ones omitted).

@@ -54,6 +54,7 @@ export interface HostSkillItem {
   path: string;
   source: string;
   source_dir?: string;
+  group?: string;
 }
 
 export interface HostMCPItem {

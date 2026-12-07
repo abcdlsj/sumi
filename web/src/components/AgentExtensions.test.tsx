@@ -27,7 +27,7 @@ const agent: Member = {
     driver_kind: "acp",
     driver_config: {
       provider: "claude",
-      skill_dirs: ["/Users/me/.agents/skills/refactor-go"],
+      skill_dirs: ["/Users/me/.claude/skills/refactor-go"],
       mcp_servers: [],
     },
     runtime_state: "idle",
@@ -40,19 +40,35 @@ afterEach(() => {
 });
 
 describe("AgentExtensionsTab", () => {
-  it("lists discovered host skills and MCP servers with independent checkboxes and saves changes", async () => {
+  it("filters host skills and MCP by driver, aggregates marketplace packages, and saves changes", async () => {
     vi.spyOn(api, "discoverComputerExtensions").mockResolvedValue({
       skills: [
         {
           name: "refactor-go",
           description: "Refactor Go packages",
-          path: "/Users/me/.agents/skills/refactor-go",
-          source: "agents",
-          source_dir: "~/.agents/skills",
+          path: "/Users/me/.claude/skills/refactor-go",
+          source: "claude",
+          source_dir: "~/.claude/skills",
+        },
+        {
+          name: "deploy",
+          description: "Deploy service safely",
+          path: "/Users/me/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills/deploy",
+          source: "claude",
+          source_dir: "~/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills",
+          group: "ops-kit@my-market",
+        },
+        {
+          name: "rollback",
+          description: "Rollback service release",
+          path: "/Users/me/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills/rollback",
+          source: "claude",
+          source_dir: "~/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills",
+          group: "ops-kit@my-market",
         },
         {
           name: "ui-audit",
-          description: "Audit spacing and contrast",
+          description: "Codex-only skill that should be hidden for claude",
           path: "/Users/me/.codex/skills/ui-audit",
           source: "codex",
           source_dir: "~/.codex/skills",
@@ -68,6 +84,13 @@ describe("AgentExtensionsTab", () => {
           args: ["mcp"],
           env_keys: ["VIREO_TOKEN"],
         },
+        {
+          id: "codex:codex-only",
+          name: "codex-only",
+          source: "codex",
+          transport: "stdio",
+          command: "codex-mcp",
+        },
       ],
     });
     const updateSpy = vi.spyOn(api, "updateAgentExtensions").mockResolvedValue({ agent });
@@ -79,21 +102,29 @@ describe("AgentExtensionsTab", () => {
       </ToastProvider>,
     );
 
+    // Claude dir group is expanded by default; codex skill & MCP are filtered out.
     await screen.findByText("refactor-go");
-    expect(screen.getByText("~/.agents/skills")).toBeTruthy();
-    expect(screen.getByText("~/.codex/skills")).toBeTruthy();
-    expect(screen.getByText("ui-audit")).toBeTruthy();
+    expect(screen.getByText("~/.claude/skills")).toBeTruthy();
+    expect(screen.getByText("ops-kit@my-market")).toBeTruthy();
+    expect(screen.queryByText("ui-audit")).toBeNull();
+    expect(screen.queryByText("codex-only")).toBeNull();
     expect(screen.getByText("vireo")).toBeTruthy();
     expect(screen.getByText(/env: VIREO_TOKEN/)).toBeTruthy();
 
+    // Marketplace package group starts collapsed; expanding reveals its skills.
+    expect(screen.queryByText("deploy")).toBeNull();
+    fireEvent.click(screen.getByText("ops-kit@my-market"));
+    expect(screen.getByText("deploy")).toBeTruthy();
+    expect(screen.getByText("rollback")).toBeTruthy();
+
     // Expanding description does not toggle skill selection.
-    const expandBtn = screen.getByRole("button", { name: "Expand ui-audit description" });
+    const expandBtn = screen.getByRole("button", { name: "Expand deploy description" });
     fireEvent.click(expandBtn);
     expect(expandBtn.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 
-    // Check second skill and host MCP server.
-    fireEvent.click(screen.getByText("ui-audit"));
+    // One-click group checkbox selects every skill in the marketplace package.
+    fireEvent.click(screen.getByLabelText("Select all skills in ops-kit@my-market"));
     fireEvent.click(screen.getByText("vireo"));
 
     const saveBtn = await screen.findByRole("button", { name: "Save changes" });
@@ -101,7 +132,11 @@ describe("AgentExtensionsTab", () => {
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith("work", "ag-1", {
-      skill_dirs: ["/Users/me/.agents/skills/refactor-go", "/Users/me/.codex/skills/ui-audit"],
+      skill_dirs: [
+        "/Users/me/.claude/skills/refactor-go",
+        "/Users/me/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills/deploy",
+        "/Users/me/.claude/plugins/cache/my-market/ops-kit/1.0.0/skills/rollback",
+      ],
       mcp_servers: [
         {
           name: "vireo",

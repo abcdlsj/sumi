@@ -1964,6 +1964,24 @@ function AgentDetail({
           Overview
           {tab === "overview" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
+        {ag.driver_kind === "acp" && cfg?.provider && (
+          <button
+            type="button"
+            onClick={() => setTab("extensions")}
+            className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+              tab === "extensions" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
+            }`}
+          >
+            <Puzzle className="size-3.5 shrink-0" />
+            Skills &amp; MCP
+            {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0) > 0 && (
+              <span className="font-mono text-caption text-fg-3 tabular">
+                {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0)}
+              </span>
+            )}
+            {tab === "extensions" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setTab("workspace")}
@@ -1986,24 +2004,6 @@ function AgentDetail({
           Memory
           {tab === "memory" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
-        {ag.driver_kind === "acp" && cfg?.provider && (
-          <button
-            type="button"
-            onClick={() => setTab("extensions")}
-            className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
-              tab === "extensions" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
-            }`}
-          >
-            <Puzzle className="size-3.5 shrink-0" />
-            Skills &amp; MCP
-            {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0) > 0 && (
-              <span className="font-mono text-caption text-fg-3 tabular">
-                {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0)}
-              </span>
-            )}
-            {tab === "extensions" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
-          </button>
-        )}
       </div>
       {savingTemplate && (
         <form onSubmit={submitTemplate} className="px-4 py-2.5 border-b border-line bg-subtle/40 flex items-center gap-1.5 shrink-0 animate-fade-in">

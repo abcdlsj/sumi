@@ -15,6 +15,7 @@ import (
 type hostSkillRoot struct {
 	source string
 	dir    string
+	group  string
 }
 
 type hostMCPConfigFile struct {
@@ -72,14 +73,85 @@ func defaultHostSkillRoots(home string) []hostSkillRoot {
 	}
 	codexRoot := resolveHostDir("CODEX_HOME", filepath.Join(home, ".codex"))
 	piRoot := resolveHostDir("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
-	return []hostSkillRoot{
+	roots := []hostSkillRoot{
 		{source: "agents", dir: filepath.Join(home, ".agents", "skills")},
 		{source: "claude", dir: filepath.Join(home, ".claude", "skills")},
-		{source: "codex", dir: filepath.Join(codexRoot, "skills")},
-		{source: "pi", dir: filepath.Join(piRoot, "skills")},
-		{source: "agy", dir: filepath.Join(home, ".gemini", "antigravity", "skills")},
-		{source: "gemini", dir: filepath.Join(home, ".gemini", "skills")},
 	}
+	roots = append(roots, claudePluginSkillRoots(home)...)
+	roots = append(roots,
+		hostSkillRoot{source: "codex", dir: filepath.Join(codexRoot, "skills")},
+		hostSkillRoot{source: "pi", dir: filepath.Join(piRoot, "skills")},
+		hostSkillRoot{source: "agy", dir: filepath.Join(home, ".gemini", "antigravity", "skills")},
+		hostSkillRoot{source: "gemini", dir: filepath.Join(home, ".gemini", "skills")},
+	)
+	return roots
+}
+
+func claudePluginSkillRoots(home string) []hostSkillRoot {
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"))
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Plugins map[string][]struct {
+			InstallPath string `json:"installPath"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Plugins) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(doc.Plugins))
+	for k := range doc.Plugins {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var roots []hostSkillRoot
+	for _, pluginKey := range keys {
+		group := strings.TrimSpace(pluginKey)
+		for _, inst := range doc.Plugins[pluginKey] {
+			installPath := strings.TrimSpace(inst.InstallPath)
+			if installPath == "" {
+				continue
+			}
+			skillsDir := filepath.Join(installPath, "skills")
+			fi, err := os.Stat(skillsDir)
+			if err != nil || !fi.IsDir() {
+				continue
+			}
+			roots = append(roots, hostSkillRoot{
+				source: "claude",
+				dir:    skillsDir,
+				group:  group,
+			})
+			break
+		}
+	}
+	return roots
+}
+
+func deriveSkillGroupFromPath(skillPath string) string {
+	clean := filepath.Clean(skillPath)
+	base := filepath.Base(clean)
+	if strings.EqualFold(base, "SKILL.md") {
+		base = filepath.Base(filepath.Dir(clean))
+	}
+	colon := strings.IndexByte(base, ':')
+	if colon <= 0 {
+		return ""
+	}
+	prefix := strings.TrimSpace(base[:colon])
+	if !strings.Contains(prefix, "@") {
+		return ""
+	}
+	return prefix
+}
+
+func skillDriverKey(source string) string {
+	if source == "gemini" {
+		return "agy"
+	}
+	return source
 }
 
 func shortenHomeDir(dir, home string) string {
@@ -100,8 +172,8 @@ func shortenHomeDir(dir, home string) string {
 
 func discoverHostSkills(home string) []domain.HostSkillItem {
 	roots := defaultHostSkillRoots(home)
-	seenReal := make(map[string]struct{})
-	seenName := make(map[string]struct{})
+	seenRealByDriver := make(map[string]map[string]struct{})
+	seenNameByDriver := make(map[string]map[string]struct{})
 	var out []domain.HostSkillItem
 
 	for _, root := range roots {
@@ -116,6 +188,17 @@ func discoverHostSkills(home string) []domain.HostSkillItem {
 			}
 			return found[i].Path < found[j].Path
 		})
+		driverKey := skillDriverKey(root.source)
+		seenReal := seenRealByDriver[driverKey]
+		if seenReal == nil {
+			seenReal = make(map[string]struct{})
+			seenRealByDriver[driverKey] = seenReal
+		}
+		seenName := seenNameByDriver[driverKey]
+		if seenName == nil {
+			seenName = make(map[string]struct{})
+			seenNameByDriver[driverKey] = seenName
+		}
 		sourceDir := shortenHomeDir(root.dir, home)
 		for _, sk := range found {
 			canon := sk.Path
@@ -135,12 +218,17 @@ func discoverHostSkills(home string) []domain.HostSkillItem {
 				seenName[normName] = struct{}{}
 			}
 			seenReal[canon] = struct{}{}
+			group := root.group
+			if group == "" {
+				group = deriveSkillGroupFromPath(sk.Path)
+			}
 			out = append(out, domain.HostSkillItem{
 				Name:        sk.Name,
 				Description: sk.Description,
 				Path:        sk.Path,
 				Source:      root.source,
 				SourceDir:   sourceDir,
+				Group:       group,
 			})
 		}
 	}

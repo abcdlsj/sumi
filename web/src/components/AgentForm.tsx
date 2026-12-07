@@ -1089,6 +1089,7 @@ export function AgentForm({
           <AgentExtensionsEditor
             spaceSlug={spaceSlug}
             computer={computer}
+            provider={draft.provider}
             skillDirs={skillDirs}
             mcpServers={mcpServers}
             onChange={({ skillDirs: nextSkills, mcpServers: nextMCP }) => {
