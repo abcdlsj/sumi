@@ -910,6 +910,49 @@ html.desktop .titlebar-drag textarea {
   gap: 2px;
   padding: 4px 0 8px;
 }
+.side-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 8px;
+}
+.side-groups[data-separated="true"] {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nav-line);
+}
+.side-group-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-control);
+  font-size: 13.5px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--nav-text-2);
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+.side-group-head:hover {
+  background: var(--nav-hover);
+  color: var(--nav-text-strong);
+}
+.side-group-head[data-unread="true"] {
+  color: var(--nav-text-strong);
+}
+.side-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 15.5px;
+  padding: 2px 0 2px 8px;
+  border-left: 1px solid var(--nav-line);
+}
+.side-group-list .side-row {
+  height: 32px;
+}
 
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);

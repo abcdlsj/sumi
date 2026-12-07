@@ -218,13 +218,37 @@ export function MobileHomeView({
     [ungroupedChannels, draftConvIDs],
   );
   const displayedChannels = showAllChannels ? channelSplit.ordered : channelSplit.visible;
-  const ungroupedMentions = useMemo(
-    () => ungroupedChannels.reduce((sum, c) => sum + c.mention_count, 0),
-    [ungroupedChannels],
+  const groupedChannelEntries = useMemo(
+    () =>
+      channelGroups.map((g) => {
+        const items = sortChannels(
+          g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
+          channelSort,
+        );
+        return {
+          group: g,
+          items,
+          mentions: items.reduce((sum, c) => sum + c.mention_count, 0),
+          hasUnread: items.some((c) => c.unread_count > 0 && c.notify_level !== "mute"),
+        };
+      }),
+    [channelGroups, channelByID, channelSort, sortChannels],
   );
-  const ungroupedHasUnread = useMemo(
-    () => ungroupedChannels.some((c) => c.unread_count > 0 && c.notify_level !== "mute"),
-    [ungroupedChannels],
+  const totalChannelsCount = useMemo(
+    () => ungroupedChannels.length + groupedChannelEntries.reduce((sum, e) => sum + e.items.length, 0),
+    [ungroupedChannels.length, groupedChannelEntries],
+  );
+  const totalChannelsMentions = useMemo(
+    () =>
+      ungroupedChannels.reduce((sum, c) => sum + c.mention_count, 0) +
+      groupedChannelEntries.reduce((sum, e) => sum + e.mentions, 0),
+    [ungroupedChannels, groupedChannelEntries],
+  );
+  const totalChannelsHasUnread = useMemo(
+    () =>
+      ungroupedChannels.some((c) => c.unread_count > 0 && c.notify_level !== "mute") ||
+      groupedChannelEntries.some((e) => e.hasUnread),
+    [ungroupedChannels, groupedChannelEntries],
   );
 
   const agentSummary = useMemo(() => {
@@ -245,7 +269,7 @@ export function MobileHomeView({
     [people, dmByPeer],
   );
 
-  const renderChannelRow = (c: Conversation) => {
+  const renderChannelRow = (c: Conversation, indented = false) => {
     const muted = c.notify_level === "mute";
     const hasUnread = c.unread_count > 0 && !muted;
     const hasDraft = draftConvIDs.has(c.id);
@@ -255,7 +279,7 @@ export function MobileHomeView({
         key={c.id}
         type="button"
         onClick={() => onOpenConversation(c.id)}
-        className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-2.5 text-left active:bg-hover transition-colors"
+        className={`w-full min-h-[46px] ${indented ? "pl-9 pr-3.5" : "px-3.5"} py-2.5 flex items-center gap-2.5 text-left active:bg-hover transition-colors`}
       >
         <span
           className={`shrink-0 flex items-center justify-center [&>svg]:size-4 ${
@@ -454,17 +478,17 @@ export function MobileHomeView({
           <span className="truncate">Jump to channel or agent…</span>
         </button>
 
-        {/* Ungrouped channels */}
+        {/* Channels (ungrouped + collapsible channel groups) */}
         <section>
           <SectionHeader
             title="Channels"
-            count={ungroupedChannels.length}
+            count={totalChannelsCount}
             collapsed={collapsed.channels}
             onToggle={() => toggleSection("channels")}
             summary={
-              ungroupedMentions > 0 ? (
-                <UnreadPill n={ungroupedMentions} />
-              ) : ungroupedHasUnread ? (
+              totalChannelsMentions > 0 ? (
+                <UnreadPill n={totalChannelsMentions} />
+              ) : totalChannelsHasUnread ? (
                 <span className="size-2 rounded-full bg-accent shrink-0 ml-0.5" aria-label="Has unread channels" />
               ) : null
             }
@@ -521,72 +545,92 @@ export function MobileHomeView({
             }
           />
           {!collapsed.channels && (
-            <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
-              {displayedChannels.length > 0 ? (
-                <>
-                  {displayedChannels.map(renderChannelRow)}
-                  {channelSplit.hiddenCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllChannels((v) => !v)}
-                      className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
-                    >
-                      {showAllChannels ? (
-                        <>
-                          <ChevronUp className="size-3.5" />
-                          <span>Show fewer</span>
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="size-3.5" />
-                          <span>Show {channelSplit.hiddenCount} more</span>
-                        </>
+            <div className="space-y-2.5">
+              {(ungroupedChannels.length > 0 || groupedChannelEntries.length === 0) && (
+                <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
+                  {displayedChannels.length > 0 ? (
+                    <>
+                      {displayedChannels.map((c) => renderChannelRow(c))}
+                      {channelSplit.hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllChannels((v) => !v)}
+                          className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
+                        >
+                          {showAllChannels ? (
+                            <>
+                              <ChevronUp className="size-3.5" />
+                              <span>Show fewer</span>
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="size-3.5" />
+                              <span>Show {channelSplit.hiddenCount} more</span>
+                            </>
+                          )}
+                        </button>
                       )}
-                    </button>
+                    </>
+                  ) : (
+                    <div className="px-3.5 py-3 text-footnote text-fg-3">No channels yet</div>
                   )}
-                </>
-              ) : (
-                <div className="px-3.5 py-3 text-footnote text-fg-3">No channels yet</div>
+                </div>
+              )}
+
+              {groupedChannelEntries.length > 0 && (
+                <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
+                  {groupedChannelEntries.map(({ group: g, items, mentions, hasUnread }) => {
+                    const collapsedUnread = g.collapsed && (mentions > 0 || hasUnread);
+                    return (
+                      <div key={g.id}>
+                        <button
+                          type="button"
+                          onClick={() => onToggleGroupCollapse(g)}
+                          aria-expanded={!g.collapsed}
+                          className={`w-full min-h-[44px] px-3.5 py-2.5 flex items-center gap-2.5 text-left transition-colors ${
+                            !g.collapsed ? "bg-subtle/60" : "active:bg-hover"
+                          }`}
+                        >
+                          <ChevronRight
+                            className={`size-4 shrink-0 text-fg-4 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`}
+                          />
+                          <span
+                            className={`min-w-0 flex-1 truncate text-footnote font-semibold ${
+                              collapsedUnread ? "text-fg" : "text-fg-2"
+                            }`}
+                          >
+                            {g.name}
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            {g.collapsed && mentions > 0 ? (
+                              <UnreadPill n={mentions} />
+                            ) : (
+                              <>
+                                {g.collapsed && hasUnread && (
+                                  <span className="size-2 rounded-full bg-accent shrink-0" aria-label="Has unread channels" />
+                                )}
+                                <span className="font-mono text-label font-medium text-fg-4 tabular">{items.length}</span>
+                              </>
+                            )}
+                          </span>
+                        </button>
+                        {!g.collapsed && (
+                          <div className="relative border-t border-line/70 bg-card divide-y divide-line/60 before:content-[''] before:absolute before:left-[21.5px] before:top-0 before:bottom-0 before:w-px before:bg-line">
+                            {items.length > 0 ? (
+                              items.map((c) => renderChannelRow(c, true))
+                            ) : (
+                              <div className="pl-9 pr-3.5 py-3 text-footnote text-fg-3">No channels in this group</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
         </section>
-
-        {/* Custom channel groups (synced with desktop collapse state) */}
-        {channelGroups.map((g) => {
-          const items = sortChannels(
-            g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
-            channelSort,
-          );
-          const groupMentions = items.reduce((sum, c) => sum + c.mention_count, 0);
-          const groupHasUnread = items.some((c) => c.unread_count > 0 && c.notify_level !== "mute");
-          return (
-            <section key={g.id}>
-              <SectionHeader
-                title={g.name}
-                count={items.length}
-                collapsed={g.collapsed}
-                onToggle={() => onToggleGroupCollapse(g)}
-                summary={
-                  groupMentions > 0 ? (
-                    <UnreadPill n={groupMentions} />
-                  ) : groupHasUnread ? (
-                    <span className="size-2 rounded-full bg-accent shrink-0 ml-0.5" aria-label="Has unread channels" />
-                  ) : null
-                }
-              />
-              {!g.collapsed && (
-                <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
-                  {items.length > 0 ? (
-                    items.map(renderChannelRow)
-                  ) : (
-                    <div className="px-3.5 py-3 text-footnote text-fg-3">No channels in this group</div>
-                  )}
-                </div>
-              )}
-            </section>
-          );
-        })}
 
         {/* Agents */}
         <section>

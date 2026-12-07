@@ -219,8 +219,9 @@ describe("MobileHomeView", () => {
     fireEvent.click(screen.getByText("Ink"));
     expect(onOpenDM).toHaveBeenCalledWith("a-1");
 
-    // Collapsing the Channels section hides channel rows
+    // Collapsing the Channels section hides both ungrouped channels and channel groups
     fireEvent.click(screen.getByRole("button", { name: /^Channels/i }));
     expect(screen.queryByText("channel-8")).toBeNull();
+    expect(screen.queryByText("Operations")).toBeNull();
   });
 });
