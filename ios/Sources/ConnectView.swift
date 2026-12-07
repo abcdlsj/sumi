@@ -76,6 +76,37 @@ enum SumiTheme {
     })
 }
 
+enum SumiFont {
+    static func ui(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let psName: String
+        switch weight {
+        case .bold, .heavy, .black:
+            psName = "SpaceGrotesk-Light_Bold"
+        case .semibold:
+            psName = "SpaceGrotesk-Light_Medium"
+        case .medium:
+            psName = "SpaceGrotesk-Light_Medium"
+        case .light, .ultraLight, .thin:
+            psName = "SpaceGrotesk-Light"
+        default:
+            psName = "SpaceGrotesk-Light_Regular"
+        }
+        if weight == .semibold {
+            return Font.custom("Space Grotesk", size: size).weight(.semibold)
+        }
+        return Font.custom(psName, size: size)
+    }
+
+    static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        switch weight {
+        case .semibold, .bold, .heavy, .black:
+            return Font.custom("SpaceMono-Bold", size: size)
+        default:
+            return Font.custom("SpaceMono-Regular", size: size)
+        }
+    }
+}
+
 struct SumiBrandMark: View {
     var size: CGFloat = 38
 
@@ -174,11 +205,11 @@ struct ConnectView: View {
                 SumiBrandMark(size: 38)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Sumi")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(SumiFont.ui(20, weight: .semibold))
                         .foregroundStyle(SumiTheme.fg)
                     if let active = store.activeURL, isModal {
                         Text(ServerStore.displayLabel(for: active))
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(SumiFont.mono(12))
                             .foregroundStyle(SumiTheme.fgSecondary)
                             .lineLimit(1)
                     }
@@ -187,12 +218,12 @@ struct ConnectView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(isModal ? "Switch server" : "Connect to a server")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(SumiFont.ui(26, weight: .bold))
                     .tracking(-0.4)
                     .foregroundStyle(SumiTheme.fg)
 
                 Text("Use HTTPS, Tailscale MagicDNS, or a LAN address.")
-                    .font(.system(size: 15))
+                    .font(SumiFont.ui(15))
                     .foregroundStyle(SumiTheme.fgSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -203,7 +234,7 @@ struct ConnectView: View {
     private var tailnetSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("BUILT-IN TAILNET")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .font(SumiFont.mono(11.5))
                 .tracking(0.6)
                 .foregroundStyle(SumiTheme.fgTertiary)
                 .padding(.leading, 2)
@@ -212,10 +243,10 @@ struct ConnectView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Built-in Tailnet")
-                            .font(.system(size: 15.5, weight: .semibold))
+                            .font(SumiFont.ui(15.5, weight: .semibold))
                             .foregroundStyle(SumiTheme.fg)
                         Text("Connect directly via Tailscale without using iOS VPN.")
-                            .font(.system(size: 13))
+                            .font(SumiFont.ui(13))
                             .foregroundStyle(SumiTheme.fgSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -243,12 +274,12 @@ struct ConnectView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tailnetStatusTitle)
-                                .font(.system(size: 13.5, weight: .medium))
+                                .font(SumiFont.ui(13.5, weight: .medium))
                                 .foregroundStyle(SumiTheme.fg)
 
                             if let detail = tailnetStatusSubtitle {
                                 Text(detail)
-                                    .font(.system(size: 12, design: .monospaced))
+                                    .font(SumiFont.mono(12))
                                     .foregroundStyle(SumiTheme.fgSecondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -264,7 +295,7 @@ struct ConnectView: View {
                             Button("Sign out") {
                                 tailnet.logout()
                             }
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(SumiFont.ui(12.5, weight: .medium))
                             .foregroundStyle(SumiTheme.fgSecondary)
                             .buttonStyle(.plain)
                         }
@@ -280,7 +311,7 @@ struct ConnectView: View {
                                         .tint(.white)
                                 }
                                 Text(tailnet.authInProgress ? "Signing in…" : "Sign in to Tailscale")
-                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .font(SumiFont.ui(14.5, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
@@ -292,13 +323,13 @@ struct ConnectView: View {
 
                     if let err = tailnet.status.lastError, !err.isEmpty {
                         Text(err)
-                            .font(.system(size: 12.5))
+                            .font(SumiFont.ui(12.5))
                             .foregroundStyle(SumiTheme.danger)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if !TailnetManager.isAvailable {
                     Text("Run `make ios-tailnet` to bundle the embedded Tailnet framework.")
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(SumiFont.mono(12))
                         .foregroundStyle(SumiTheme.fgSecondary)
                 }
             }
@@ -344,7 +375,7 @@ struct ConnectView: View {
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("SERVERS")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .font(SumiFont.mono(11.5))
                 .tracking(0.6)
                 .foregroundStyle(SumiTheme.fgTertiary)
                 .padding(.leading, 2)
@@ -368,14 +399,14 @@ struct ConnectView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(hostLabel)
-                                            .font(.system(size: 15.5, weight: .semibold))
+                                            .font(SumiFont.ui(15.5, weight: .semibold))
                                             .foregroundStyle(SumiTheme.fg)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
 
                                         if let scheme, scheme == "HTTPS" || scheme == "HTTP" {
                                             Text(scheme)
-                                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                                .font(SumiFont.mono(10))
                                                 .foregroundStyle(SumiTheme.fgSecondary)
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 2)
@@ -384,7 +415,7 @@ struct ConnectView: View {
                                     }
 
                                     Text(raw)
-                                        .font(.system(size: 12.5, design: .monospaced))
+                                        .font(SumiFont.mono(12))
                                         .foregroundStyle(SumiTheme.fgSecondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
@@ -397,7 +428,7 @@ struct ConnectView: View {
                                         .tint(SumiTheme.accent)
                                 } else if isActive {
                                     Text("Active")
-                                        .font(.system(size: 12.5, weight: .medium))
+                                        .font(SumiFont.ui(12.5, weight: .medium))
                                         .foregroundStyle(SumiTheme.online)
                                 }
                             }
@@ -443,7 +474,7 @@ struct ConnectView: View {
     private var connectCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(store.recentServers.isEmpty ? "SERVER ADDRESS" : "CONNECT TO ANOTHER SERVER")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .font(SumiFont.mono(11.5))
                 .tracking(0.6)
                 .foregroundStyle(SumiTheme.fgTertiary)
                 .padding(.leading, 2)
@@ -457,7 +488,7 @@ struct ConnectView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
-                    .font(.system(size: 15, design: .monospaced))
+                    .font(SumiFont.mono(14.5))
                     .foregroundStyle(SumiTheme.fg)
                     .focused($fieldFocused)
                     .onSubmit {
@@ -490,7 +521,7 @@ struct ConnectView: View {
                             .font(.system(size: 14))
                             .padding(.top, 1)
                         Text(errorMessage)
-                            .font(.system(size: 13.5))
+                            .font(SumiFont.ui(13.5))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(SumiTheme.danger)
@@ -509,7 +540,7 @@ struct ConnectView: View {
                                 .tint(.white)
                         }
                         Text(connectingTarget == "custom" ? "Connecting…" : "Connect")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(SumiFont.ui(16, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)

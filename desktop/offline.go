@@ -2,11 +2,24 @@ package main
 
 import (
 	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
+)
+
+//go:embed fonts/space-grotesk.woff2
+var offlineSpaceGroteskWoff2 []byte
+
+//go:embed fonts/space-mono.woff2
+var offlineSpaceMonoWoff2 []byte
+
+var (
+	offlineSpaceGroteskB64 = base64.StdEncoding.EncodeToString(offlineSpaceGroteskWoff2)
+	offlineSpaceMonoB64    = base64.StdEncoding.EncodeToString(offlineSpaceMonoWoff2)
 )
 
 func (c *controlServer) offlineURL(reason string) string {
@@ -28,6 +41,20 @@ var offlinePageTmpl = template.Must(template.New("offline").Parse(`<!doctype htm
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Sumi — Server Disconnected</title>
 <style>
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("data:font/woff2;base64,{{.SpaceGroteskB64}}") format("woff2");
+    font-weight: 300 700;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Space Mono";
+    src: url("data:font/woff2;base64,{{.SpaceMonoB64}}") format("woff2");
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+  }
   :root {
     --bg: #f7f6f3;
     --card: #ffffff;
@@ -64,7 +91,7 @@ var offlinePageTmpl = template.Must(template.New("offline").Parse(`<!doctype htm
   html, body {
     margin: 0; padding: 0; height: 100%;
     background: var(--bg); color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-family: "Space Grotesk", Arial, "Helvetica Neue", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     user-select: none;
   }
@@ -106,7 +133,7 @@ var offlinePageTmpl = template.Must(template.New("offline").Parse(`<!doctype htm
     font-size: 12.5px;
   }
   .server-url {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: "Space Mono", ui-monospace, "SF Mono", Menlo, monospace;
     color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     user-select: text;
   }
@@ -144,7 +171,7 @@ var offlinePageTmpl = template.Must(template.New("offline").Parse(`<!doctype htm
     flex: 1; min-width: 0; height: 36px; padding: 0 11px;
     border-radius: 10px; border: 1px solid var(--line-strong);
     background: var(--subtle); color: var(--fg);
-    font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px; font-family: "Space Mono", ui-monospace, "SF Mono", Menlo, monospace;
     outline: none;
   }
   input:focus { border-color: var(--accent); }
@@ -308,5 +335,7 @@ func (c *controlServer) handleOfflinePage(w http.ResponseWriter, r *http.Request
 		"IsLocal":          state.IsLocal,
 		"TokenJSON":        template.JS(tokJSON),
 		"DefaultLocalJSON": template.JS(localJSON),
+		"SpaceGroteskB64":  offlineSpaceGroteskB64,
+		"SpaceMonoB64":     offlineSpaceMonoB64,
 	})
 }

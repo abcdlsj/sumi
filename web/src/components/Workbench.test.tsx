@@ -167,14 +167,15 @@ describe("Workbench", () => {
       </QueryClientProvider>,
     );
 
-    // Inbox renders the mention row and Done invokes markDone.
+    // Open Inbox from the sidebar, verify the mention row renders, and Done invokes markDone.
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /Inbox/i }));
     const doneBtn = await screen.findByRole("button", { name: "Done" }, { timeout: 10000 });
     fireEvent.click(doneBtn);
     await waitFor(() => expect(api.markDone).toHaveBeenCalledWith("studio", "conv-eng"));
 
     // The sidebar shows which conversation a working agent is focused on (replacing role),
     // and shows the role on the second line for an idle agent with fade truncation.
-    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
     expect(within(sidebar).getByText("Working in #engineering")).toBeTruthy();
     expect(within(sidebar).queryByText("Backend engineer")).toBeNull();
     const roleEl = within(sidebar).getByText("Code reviewer focusing on API ergonomics and edge cases");
@@ -427,15 +428,71 @@ describe("Workbench", () => {
     expect(bootSpy).toHaveBeenCalledWith("ops");
     second.unmount();
 
-    // Stale saved channel falls back cleanly to Inbox when inbox is non-empty.
+    // Stale saved channel falls back cleanly to the first visible channel in sidebar order.
     writeLastSpaceView("studio", { kind: "conversation", convID: "conv-deleted" });
     const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
+    const third = render(
       <QueryClientProvider client={qc3}>
         <App />
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
+    expect(await screen.findByText("Core runtime")).toBeTruthy();
+    third.unmount();
+
+    // Switching to an unvisited space opens its first visible sidebar channel (ungrouped before grouped), even with unread inbox.
+    clearLastLocation();
+    const opsMultiBoot: BootstrapData = {
+      ...opsBoot,
+      conversations: [
+        {
+          id: "conv-ops-grouped",
+          space_id: "sp-2",
+          kind: "public",
+          slug: "aaa-grouped",
+          topic: "Grouped topic",
+          next_seq: 1,
+          read_seq: 1,
+          unread_count: 0,
+          mention_count: 0,
+          notify_level: "mentions",
+          following: false,
+        },
+        {
+          id: "conv-ops-first",
+          space_id: "sp-2",
+          kind: "public",
+          slug: "general",
+          topic: "Ops general",
+          next_seq: 1,
+          read_seq: 1,
+          unread_count: 0,
+          mention_count: 0,
+          notify_level: "mentions",
+          following: false,
+        },
+      ],
+      channel_groups: [
+        {
+          id: "grp-1",
+          space_id: "sp-2",
+          name: "Infra",
+          position: 0,
+          collapsed: false,
+          conversation_ids: ["conv-ops-grouped"],
+          created_at: "2026-11-19T10:00:00Z",
+        },
+      ],
+    };
+    bootSpy.mockImplementation(async (slug) => (slug === "ops" ? opsMultiBoot : sampleBoot));
+    const qc4 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc4}>
+        <App />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Core runtime");
+    fireEvent.click(screen.getByRole("button", { name: "Space Ops Space" }));
+    expect(await screen.findByText("Ops general")).toBeTruthy();
   });
 
   it("omits sidebar/rail working indicators while exposing agent context menu, DM draft indicator, unread jump shortcut, and Unread palette group", async () => {
@@ -494,11 +551,8 @@ describe("Workbench", () => {
     expect(within(palette).getByText("Unread")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
 
-    // Alt+Shift+ArrowDown jumps directly to the first unread conversation (#engineering).
-    fireEvent.keyDown(window, { key: "ArrowDown", altKey: true, shiftKey: true });
+    // First landing opens #engineering (first visible channel). Alt+Shift+ArrowDown jumps to the remaining unread conversation (DM with Lin).
     expect(await screen.findByRole("heading", { name: "engineering" })).toBeTruthy();
-
-    // Pressing Alt+Shift+ArrowDown again cycles to the next unread conversation (DM with Lin).
     fireEvent.keyDown(window, { key: "ArrowDown", altKey: true, shiftKey: true });
     expect(await screen.findByRole("heading", { name: "Lin" })).toBeTruthy();
   });

@@ -120,6 +120,27 @@ function sortChannelsList(list: Conversation[], mode: ChannelSortPref): Conversa
   });
 }
 
+function firstVisibleChannel(boot: BootstrapData, mode: ChannelSortPref): Conversation | undefined {
+  const channels = boot.conversations.filter((c) => (c.kind === "public" || c.kind === "private") && !c.archived_at);
+  if (channels.length === 0) return undefined;
+  const channelGroups = boot.channel_groups ?? [];
+  const channelByID = new Map(channels.map((c) => [c.id, c]));
+  const groupedConvIDs = new Set(channelGroups.flatMap((g) => g.conversation_ids));
+  const ungrouped = sortChannelsList(
+    channels.filter((c) => !groupedConvIDs.has(c.id)),
+    mode,
+  );
+  if (ungrouped.length > 0) return ungrouped[0];
+  for (const g of channelGroups) {
+    const items = sortChannelsList(
+      g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
+      mode,
+    );
+    if (items.length > 0) return items[0];
+  }
+  return channels[0];
+}
+
 const SSE_EVENTS = [
   "message.created",
   "message.updated",
@@ -439,7 +460,7 @@ export function Workbench({
   }, [ctxMenu, agentCtxMenu]);
 
   // First landing: open the agent created during onboarding, restore last visited view,
-  // or fall back to the first channel when Inbox is empty.
+  // or fall back to the first visible channel in sidebar order (or Inbox if no channels exist).
   useEffect(() => {
     if (!boot || landed.current) return;
     landed.current = true;
@@ -452,13 +473,13 @@ export function Workbench({
       if (saved.kind !== "conversation") return;
       if (boot.conversations.some((c) => c.id === saved.convID && !c.archived_at)) return;
     }
-    const firstChannel = boot.conversations.find((c) => c.kind === "public" || c.kind === "private");
-    if (boot.inbox.length === 0 && firstChannel) {
+    const firstChannel = firstVisibleChannel(boot, channelSort);
+    if (firstChannel) {
       setMainView({ kind: "conversation", convID: firstChannel.id }, { replace: true, persist: false });
     } else if (saved) {
       setMainView({ kind: "inbox" }, { replace: true, persist: false });
     }
-  }, [boot, initialPeerID, spaceSlug, setMainView]);
+  }, [boot, initialPeerID, spaceSlug, channelSort, setMainView]);
 
   useEffect(() => {
     const es = new EventSource(`/api/v1/spaces/${spaceSlug}/events`, { withCredentials: true });

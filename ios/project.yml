@@ -20,6 +20,16 @@ targets:
       - path: Resources
     info:
       path: Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIAppFonts:
+          - SpaceGrotesk-Variable.ttf
+          - SpaceMono-Regular.ttf
+          - SpaceMono-Bold.ttf
+        UILaunchScreen: {}
     dependencies:
       - framework: Frameworks/SumiTailnet.xcframework
         embed: false
