@@ -290,7 +290,7 @@ export function MobileHomeView({
         key={c.id}
         type="button"
         onClick={() => onOpenConversation(c.id)}
-        className={`w-full min-h-[46px] ${indented ? "pl-9 pr-3.5" : "px-3.5"} py-2.5 flex items-center gap-2.5 text-left active:bg-hover transition-colors`}
+        className={`w-full min-h-[46px] ${indented ? "pl-7 pr-3.5" : "px-3.5"} py-2.5 flex items-center gap-2.5 text-left active:bg-hover transition-colors`}
       >
         <span
           className={`shrink-0 flex items-center justify-center [&>svg]:size-4 ${
@@ -626,7 +626,7 @@ export function MobileHomeView({
                             {items.length > 0 ? (
                               items.map((c) => renderChannelRow(c, true))
                             ) : (
-                              <div className="pl-9 pr-3.5 py-3 text-footnote text-fg-3">No channels in this group</div>
+                              <div className="pl-7 pr-3.5 py-3 text-footnote text-fg-3">No channels in this group</div>
                             )}
                           </div>
                         )}
@@ -654,7 +654,7 @@ export function MobileHomeView({
                               collapsedUnread ? "text-fg" : "text-fg-2"
                             }`}
                           >
-                            Ungrouped
+                            ungrouped
                           </span>
                           <span className="flex items-center gap-2 shrink-0">
                             {isUngroupedCollapsed && ungroupedMentions > 0 ? (
@@ -676,7 +676,7 @@ export function MobileHomeView({
                               <button
                                 type="button"
                                 onClick={() => setShowAllChannels((v) => !v)}
-                                className="w-full min-h-[42px] pl-9 pr-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
+                                className="w-full min-h-[42px] pl-7 pr-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
                               >
                                 {showAllChannels ? (
                                   <>

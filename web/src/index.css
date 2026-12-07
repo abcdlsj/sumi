@@ -942,11 +942,12 @@ html.desktop .titlebar-drag textarea {
   flex-direction: column;
   gap: 2px;
   margin: 2px 0 6px 15.5px;
-  padding: 2px 0 2px 8px;
+  padding: 2px 0 2px 3px;
   border-left: 1px solid var(--nav-line);
 }
 .side-group-list .side-row {
   height: 32px;
+  padding: 0 6px;
 }
 
 .pt-safe {

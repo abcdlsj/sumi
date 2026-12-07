@@ -193,8 +193,8 @@ describe("MobileHomeView", () => {
       />,
     );
 
-    // When custom groups exist, ungrouped channels are wrapped in a collapsible "Ungrouped" group
-    const ungroupedHeader = screen.getByRole("button", { name: /Ungrouped/i });
+    // When custom groups exist, ungrouped channels are wrapped in a collapsible "ungrouped" group
+    const ungroupedHeader = screen.getByRole("button", { name: /^ungrouped/ });
     expect(ungroupedHeader.getAttribute("aria-expanded")).toBe("true");
     // Unread channel-8 is surfaced even though it was last in the array
     expect(screen.getByText("channel-8")).toBeTruthy();

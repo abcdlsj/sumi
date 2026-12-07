@@ -1814,7 +1814,7 @@ export function Workbench({
                               <span className="size-4 shrink-0 flex items-center justify-center text-nav-fg-3">
                                 <ChevronRight className={`size-3.5 transition-transform duration-150 ${ungroupedCollapsed ? "" : "rotate-90"}`} />
                               </span>
-                              <span className="truncate">Ungrouped</span>
+                              <span className="truncate">ungrouped</span>
                             </button>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {ungroupedCollapsed && ungroupedMentions > 0 ? (
