@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -40,18 +41,55 @@ func TestUpdateChannelRenameVisibilityAndGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update channel: %v", err)
 	}
-	if updated.Slug != newSlug || updated.Kind != domain.ConversationPrivate || updated.Topic != newTopic {
+	if updated.Slug != newSlug || updated.PreviousSlug != "eng" || updated.Kind != domain.ConversationPrivate || updated.Topic != newTopic {
 		t.Fatalf("unexpected updated channel: %+v", updated)
 	}
 
-	// Switch back to public.
+	// Verify channel_renamed action message was recorded in the channel.
+	msgList, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: ch.ID})
+	if err != nil {
+		t.Fatalf("list channel messages: %v", err)
+	}
+	var renameNotices int
+	for _, m := range msgList.Messages {
+		if m.Kind == domain.MessageKindAction && m.ActionKind == domain.ActionChannelRenamed {
+			renameNotices++
+			var p map[string]string
+			if err := json.Unmarshal([]byte(m.PayloadJSON), &p); err != nil {
+				t.Fatalf("unmarshal channel_renamed payload: %v", err)
+			}
+			if p["from_slug"] != "eng" || p["to_slug"] != newSlug {
+				t.Fatalf("unexpected channel_renamed payload: %+v", p)
+			}
+		}
+	}
+	if renameNotices != 1 {
+		t.Fatalf("expected 1 channel_renamed action message, got %d", renameNotices)
+	}
+
+	// Switch back to public (no rename -> preserves previous_slug and does not add another rename notice).
 	pub := domain.ConversationPublic
 	updated, err = svc.UpdateChannel(ctx, owner, ch.ID, UpdateChannelInput{Kind: &pub})
 	if err != nil {
 		t.Fatalf("make public: %v", err)
 	}
-	if updated.Kind != domain.ConversationPublic || updated.Slug != newSlug {
+	if updated.Kind != domain.ConversationPublic || updated.Slug != newSlug || updated.PreviousSlug != "eng" {
 		t.Fatalf("unexpected after make public: %+v", updated)
+	}
+
+	// Reusing the old slug on a new channel clears the stale previous_slug on the renamed channel.
+	reused, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "eng", Kind: domain.ConversationPublic})
+	if err != nil {
+		t.Fatalf("create channel with reused slug: %v", err)
+	}
+	listed, err := svc.ListConversations(ctx, owner)
+	if err != nil {
+		t.Fatalf("list conversations: %v", err)
+	}
+	for _, c := range listed {
+		if c.ID == ch.ID && c.PreviousSlug != "" {
+			t.Fatalf("expected stale previous_slug cleared after %s claimed #eng, got %q", reused.ID, c.PreviousSlug)
+		}
 	}
 
 	// Duplicate slug must return conflict.

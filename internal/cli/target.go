@@ -22,6 +22,7 @@ type conversationRef struct {
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
 	Slug            string `json:"slug"`
+	PreviousSlug    string `json:"previous_slug,omitempty"`
 	PeerMemberID    string `json:"peer_member_id"`
 	PeerDisplayName string `json:"peer_display_name"`
 }
@@ -71,6 +72,11 @@ func resolveChannel(c *Client, slug string) (string, *EnvelopeError) {
 	}
 	for _, conv := range convs {
 		if (conv.Kind == "public" || conv.Kind == "private") && strings.EqualFold(conv.Slug, slug) {
+			return conv.ID, nil
+		}
+	}
+	for _, conv := range convs {
+		if (conv.Kind == "public" || conv.Kind == "private") && conv.PreviousSlug != "" && strings.EqualFold(conv.PreviousSlug, slug) {
 			return conv.ID, nil
 		}
 	}

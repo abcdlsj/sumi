@@ -59,6 +59,12 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Member, in Cre
 			}
 			return domain.WrapError(domain.CodeInternal, "insert channel", err)
 		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE conversations SET previous_slug = '' WHERE space_id = ? AND previous_slug = ? AND id <> ?`,
+			actor.SpaceID, conv.Slug, conv.ID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "clear stale previous slug", err)
+		}
 
 		membersToAdd := make(map[string]struct{})
 		membersToAdd[actor.ID] = struct{}{}
@@ -349,7 +355,7 @@ func (s *Service) GetOrCreateDM(ctx context.Context, actor domain.Member, peerMe
 
 func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) ([]domain.Conversation, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
-		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), c.topic, c.next_seq, c.created_at,
+		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), COALESCE(c.previous_slug, ''), c.topic, c.next_seq, c.created_at,
 		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0), COALESCE(cs.pinned, 0),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0),
@@ -384,7 +390,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		var kind, createdAt, notify, peerKind, peerRT string
 		var following, pinned int
 		if err := rows.Scan(
-			&c.ID, &c.SpaceID, &kind, &c.Slug, &c.Topic, &c.NextSeq, &createdAt,
+			&c.ID, &c.SpaceID, &kind, &c.Slug, &c.PreviousSlug, &c.Topic, &c.NextSeq, &createdAt,
 			&c.ReadSeq, &notify, &following, &pinned, &c.UnreadCount, &c.MentionCount,
 			&c.PeerMemberID, &c.PeerDisplayName, &peerKind, &peerRT,
 		); err != nil {
@@ -492,9 +498,9 @@ func (s *Service) UpdateChannel(ctx context.Context, actor domain.Member, channe
 		if c.ArchivedAt != nil {
 			return domain.NewError(domain.CodeConflict, "archived channel cannot be updated")
 		}
-		var curTopic string
-		if err := tx.QueryRowContext(ctx, `SELECT topic FROM conversations WHERE id = ?`, c.ID).Scan(&curTopic); err != nil {
-			return domain.WrapError(domain.CodeInternal, "load channel topic", err)
+		var curTopic, curPrevSlug string
+		if err := tx.QueryRowContext(ctx, `SELECT topic, COALESCE(previous_slug, '') FROM conversations WHERE id = ?`, c.ID).Scan(&curTopic, &curPrevSlug); err != nil {
+			return domain.WrapError(domain.CodeInternal, "load channel metadata", err)
 		}
 
 		nextSlug := c.Slug
@@ -524,22 +530,51 @@ func (s *Service) UpdateChannel(ctx context.Context, actor domain.Member, channe
 			nextTopic = strings.TrimSpace(*in.Topic)
 		}
 
-		if nextSlug != c.Slug || nextKind != c.Kind || nextTopic != curTopic {
+		renamed := nextSlug != c.Slug
+		nextPrevSlug := curPrevSlug
+		nextSeq := c.NextSeq
+
+		if renamed || nextKind != c.Kind || nextTopic != curTopic {
+			if renamed {
+				nextPrevSlug = c.Slug
+				if _, err := tx.ExecContext(ctx,
+					`UPDATE conversations SET previous_slug = '' WHERE space_id = ? AND previous_slug IN (?, ?) AND id <> ?`,
+					actor.SpaceID, nextSlug, c.Slug, c.ID,
+				); err != nil {
+					return domain.WrapError(domain.CodeInternal, "clear stale previous slug", err)
+				}
+			}
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE conversations SET slug = ?, kind = ?, topic = ? WHERE id = ?`,
-				nextSlug, string(nextKind), nextTopic, c.ID,
+				`UPDATE conversations SET slug = ?, previous_slug = ?, kind = ?, topic = ? WHERE id = ?`,
+				nextSlug, nextPrevSlug, string(nextKind), nextTopic, c.ID,
 			); err != nil {
 				if store.IsUniqueViolation(err) {
 					return domain.NewError(domain.CodeConflict, "channel slug already exists")
 				}
 				return domain.WrapError(domain.CodeInternal, "update channel", err)
 			}
-			ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.updated", map[string]any{
+			if renamed {
+				msg, evMsg, err := insertActionMessageTx(ctx, tx, actor, c.ID, domain.ActionChannelRenamed, map[string]any{
+					"channel_id": c.ID,
+					"from_slug":  c.Slug,
+					"to_slug":    nextSlug,
+				})
+				if err != nil {
+					return err
+				}
+				events = append(events, evMsg)
+				nextSeq = msg.Seq + 1
+			}
+			evPayload := map[string]any{
 				"conversation_id": c.ID,
 				"slug":            nextSlug,
 				"kind":            nextKind,
 				"topic":           nextTopic,
-			})
+			}
+			if renamed {
+				evPayload["previous_slug"] = nextPrevSlug
+			}
+			ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.updated", evPayload)
 			if err != nil {
 				return err
 			}
@@ -547,12 +582,13 @@ func (s *Service) UpdateChannel(ctx context.Context, actor domain.Member, channe
 		}
 
 		conv = domain.Conversation{
-			ID:      c.ID,
-			SpaceID: c.SpaceID,
-			Kind:    nextKind,
-			Slug:    nextSlug,
-			Topic:   nextTopic,
-			NextSeq: c.NextSeq,
+			ID:           c.ID,
+			SpaceID:      c.SpaceID,
+			Kind:         nextKind,
+			Slug:         nextSlug,
+			PreviousSlug: nextPrevSlug,
+			Topic:        nextTopic,
+			NextSeq:      nextSeq,
 		}
 		return nil
 	})

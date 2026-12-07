@@ -44,7 +44,8 @@ func fakeServer(t *testing.T) http.HandlerFunc {
 		case "/conversations":
 			writeFakeJSON(t, w, map[string]any{"conversations": []map[string]any{
 				{"id": "c-general", "kind": "public", "slug": "general"},
-				{"id": "c-ops", "kind": "private", "slug": "ops"},
+				{"id": "c-ops", "kind": "private", "slug": "ops", "previous_slug": "infra"},
+				{"id": "c-new-infra", "kind": "public", "slug": "eng", "previous_slug": "general"},
 				{"id": "c-dm", "kind": "dm", "peer_member_id": "m-lin", "peer_display_name": "Lin"},
 			}})
 		case "/tasks":
@@ -73,6 +74,9 @@ func TestResolveTargetForms(t *testing.T) {
 		{"#general", "c-general"},
 		{"#General", "c-general"},
 		{"#ops", "c-ops"},
+		{"#infra", "c-ops"},
+		{"#INFRA", "c-ops"},
+		{"#eng", "c-new-infra"},
 		{"dm:@Lin", "c-dm"},
 		{"dm:Lin", "c-dm"},
 		{"dm:m-lin", "c-dm"},

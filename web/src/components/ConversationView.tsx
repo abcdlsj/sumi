@@ -116,6 +116,7 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     const p = raw ? JSON.parse(raw) : {};
     if (kind === "agent_created") return `created agent ${p.display_name ?? ""}`;
     if (kind === "channel_created") return `created #${p.slug ?? ""}`;
+    if (kind === "channel_renamed") return `renamed #${p.from_slug ?? ""} to #${p.to_slug ?? ""}`;
     if (kind === "channel_archived") return `archived #${p.slug ?? ""}`;
     if (kind === "channel_unarchived") return `unarchived #${p.slug ?? ""}`;
     if (kind === "channel_member_joined") return p.self ? `joined #${p.slug ?? ""}` : `added ${p.display_name ?? "a member"}`;

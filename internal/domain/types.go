@@ -69,6 +69,7 @@ type ActionKind string
 
 const (
 	ActionChannelCreated      ActionKind = "channel_created"
+	ActionChannelRenamed      ActionKind = "channel_renamed"
 	ActionChannelArchived     ActionKind = "channel_archived"
 	ActionChannelUnarchived   ActionKind = "channel_unarchived"
 	ActionChannelMemberJoined ActionKind = "channel_member_joined"
@@ -255,6 +256,7 @@ type Conversation struct {
 	SpaceID              string           `json:"space_id"`
 	Kind                 ConversationKind `json:"kind"`
 	Slug                 string           `json:"slug,omitempty"`
+	PreviousSlug         string           `json:"previous_slug,omitempty"`
 	Topic                string           `json:"topic,omitempty"`
 	ParentConversationID string           `json:"parent_conversation_id,omitempty"`
 	RootMessageID        string           `json:"root_message_id,omitempty"`

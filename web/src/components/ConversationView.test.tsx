@@ -542,6 +542,20 @@ describe("live agent status and DM header details", () => {
     expect(await screen.findByText(/Lisi added Sam/)).toBeTruthy();
   });
 
+  it("renders channel_renamed as a compact system divider bar", async () => {
+    messages = [
+      msg(1),
+      {
+        ...msg(2, lisi, ""),
+        kind: "action",
+        action_kind: "channel_renamed",
+        payload_json: JSON.stringify({ channel_id: conv.id, from_slug: "eng", to_slug: "eng_core" }),
+      },
+    ];
+    renderView();
+    expect(await screen.findByText(/Lisi renamed #eng to #eng_core/)).toBeTruthy();
+  });
+
   it("shows a Hide keyboard button in mobile composer only while focused and blurs on click", async () => {
     const origMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((q: string) => ({
