@@ -256,6 +256,14 @@ func (s *Service) UpdateAgentDriver(ctx context.Context, actor domain.Member, ag
 		if strings.TrimSpace(in.APIKey) == "" && domain.DriverKind(dk) == kind {
 			in.APIKey = stored.APIKey
 		}
+		if kind == domain.DriverACP && strings.TrimSpace(in.Provider) != "" {
+			if in.MCPServers == nil {
+				in.MCPServers = stored.MCPServers
+			}
+			if in.SkillDirs == nil {
+				in.SkillDirs = stored.SkillDirs
+			}
+		}
 		cfg, err := domain.NormalizeDriverConfig(kind, in)
 		if err != nil {
 			return err
@@ -269,6 +277,86 @@ func (s *Service) UpdateAgentDriver(ctx context.Context, actor domain.Member, ag
 			string(kind), string(raw), agentMemberID,
 		); err != nil {
 			return domain.WrapError(domain.CodeInternal, "update agent driver", err)
+		}
+		spec.DriverKind = kind
+		spec.DriverConfig = cfg
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "agent.updated", map[string]any{
+			"member_id": agentMemberID,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return domain.Member{}, err
+	}
+	s.dispatchPostCommit(events, nil)
+	if computerID != "" && compStatus == "online" {
+		s.notifier.SendControl(computerID, protocol.AgentControlFrame{
+			AgentMemberID: agentMemberID,
+			Action:        "provision",
+			Spec:          &spec,
+		})
+	}
+	return s.GetMember(ctx, actor.SpaceID, agentMemberID)
+}
+
+// UpdateAgentExtensions updates only an ACP agent's MCP servers and skill directories
+// without altering its driver provider, model, or runtime settings.
+func (s *Service) UpdateAgentExtensions(ctx context.Context, actor domain.Member, agentMemberID string, mcpServers []domain.MCPServerConfig, skillDirs []string) (domain.Member, error) {
+	ok, err := hasPermission(ctx, s.store.ReadDB(), actor, domain.PermAgentCreate)
+	if err != nil {
+		return domain.Member{}, err
+	}
+	if !ok {
+		return domain.Member{}, domain.NewError(domain.CodePermissionDenied, "missing agent.create permission")
+	}
+	var spec protocol.AssignedAgentSpec
+	var computerID, compStatus string
+	var events []domain.SpaceEvent
+	err = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var compID, status sql.NullString
+		row := tx.QueryRowContext(ctx,
+			`SELECT `+agentSpecColumns+`, a.computer_id, c.connection_status
+			 FROM agents a JOIN members m ON m.id = a.member_id
+			 LEFT JOIN computers c ON c.id = a.computer_id
+			 WHERE a.member_id = ? AND a.space_id = ? AND m.retired_at IS NULL`,
+			agentMemberID, actor.SpaceID,
+		)
+		var dk, cfgJSON string
+		if err := row.Scan(&spec.MemberID, &spec.SpaceID, &spec.DisplayName, &spec.RoleText, &dk, &cfgJSON, &compID, &status); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.NewError(domain.CodeNotFound, "agent not found")
+			}
+			return domain.WrapError(domain.CodeInternal, "query agent", err)
+		}
+		computerID, compStatus = compID.String, status.String
+		kind := domain.DriverKind(dk)
+		if kind != domain.DriverACP {
+			return domain.NewError(domain.CodeInvalidArgument, "skills and MCP servers are only supported for ACP agents")
+		}
+		stored := domain.ParseDriverConfig(cfgJSON)
+		normMCP, normSkills, err := domain.NormalizeAgentExtensions(stored.Provider, mcpServers, skillDirs)
+		if err != nil {
+			return err
+		}
+		stored.MCPServers = normMCP
+		stored.SkillDirs = normSkills
+		cfg, err := domain.NormalizeDriverConfig(kind, stored)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "encode driver config", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE agents SET driver_config_json = ? WHERE member_id = ?`,
+			string(raw), agentMemberID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "update agent extensions", err)
 		}
 		spec.DriverKind = kind
 		spec.DriverConfig = cfg

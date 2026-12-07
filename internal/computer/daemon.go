@@ -719,6 +719,11 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 				req := *env.WorkspaceRead
 				go d.handleWorkspaceRead(req)
 			}
+		case protocol.TypeExtensionsDiscover:
+			if env.ExtensionsDiscover != nil {
+				req := *env.ExtensionsDiscover
+				go d.handleExtensionsDiscover(req)
+			}
 		case protocol.TypeShutdown:
 			if env.Shutdown != nil && env.Shutdown.Reason == "server_restarting" {
 				return errServerRestarting
@@ -769,6 +774,17 @@ func (d *Daemon) handleWorkspaceList(req protocol.WorkspaceListFrame) {
 	d.sendWS(protocol.Envelope{
 		Type:                protocol.TypeWorkspaceListResult,
 		WorkspaceListResult: res,
+	})
+}
+
+func (d *Daemon) handleExtensionsDiscover(req protocol.ExtensionsDiscoverFrame) {
+	cat := ryndriver.DiscoverHostExtensions()
+	d.sendWS(protocol.Envelope{
+		Type: protocol.TypeExtensionsDiscoverResult,
+		ExtensionsDiscoverResult: &protocol.ExtensionsDiscoverResultFrame{
+			RequestID: req.RequestID,
+			Catalog:   cat,
+		},
 	})
 }
 

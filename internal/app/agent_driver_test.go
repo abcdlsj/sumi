@@ -124,6 +124,33 @@ func TestUpdateAgentDriverKeepsKeyAndReprovisions(t *testing.T) {
 	if _, err := svc.UpdateAgentDriver(ctx, owner, agent.ID, domain.DriverACP, domain.DriverConfig{Provider: "nope"}); err == nil {
 		t.Fatalf("expected validation error")
 	}
+
+	// UpdateAgentExtensions updates only skills & MCP without touching provider/model settings.
+	updated, err = svc.UpdateAgentExtensions(ctx, owner, agent.ID,
+		[]domain.MCPServerConfig{{Name: "vireo", HostSource: "claude", Transport: "stdio"}},
+		[]string{"/tmp/skills/refactor-go"},
+	)
+	if err != nil {
+		t.Fatalf("update extensions: %v", err)
+	}
+	if len(updated.Agent.DriverConfig.MCPServers) != 1 || updated.Agent.DriverConfig.MCPServers[0].HostSource != "claude" {
+		t.Fatalf("expected host_source MCP stored, got %+v", updated.Agent.DriverConfig.MCPServers)
+	}
+	if len(updated.Agent.DriverConfig.SkillDirs) != 1 || updated.Agent.DriverConfig.SkillDirs[0] != "/tmp/skills/refactor-go" {
+		t.Fatalf("expected skill dir stored, got %+v", updated.Agent.DriverConfig.SkillDirs)
+	}
+
+	// Subsequent driver-only update (nil MCPServers/SkillDirs) preserves existing Skills & MCP.
+	updated, err = svc.UpdateAgentDriver(ctx, owner, agent.ID, domain.DriverACP, domain.DriverConfig{Provider: "codex", CodexModel: "gpt-5"})
+	if err != nil {
+		t.Fatalf("update driver preserving extensions: %v", err)
+	}
+	if updated.Agent.DriverConfig.Provider != "codex" || updated.Agent.DriverConfig.CodexModel != "gpt-5" {
+		t.Fatalf("expected updated driver, got %+v", updated.Agent.DriverConfig)
+	}
+	if len(updated.Agent.DriverConfig.MCPServers) != 1 || len(updated.Agent.DriverConfig.SkillDirs) != 1 {
+		t.Fatalf("driver update must preserve existing extensions, got mcp=%+v skills=%+v", updated.Agent.DriverConfig.MCPServers, updated.Agent.DriverConfig.SkillDirs)
+	}
 }
 
 func TestUpdateAgentDriverRequiresPermission(t *testing.T) {

@@ -1,6 +1,6 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
@@ -22,6 +22,7 @@ import {
   useAttachmentDraft,
 } from "./Attachments";
 import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraft, validateDriver, type DriverDraft } from "./AgentForm";
+import { AgentExtensionsTab } from "./AgentExtensions";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
@@ -36,7 +37,7 @@ export type DetailTarget =
   | { kind: "task"; taskID: string }
   | { kind: "artifact"; artifactID: string; fromChannelID?: string }
   | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string }
-  | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory"; filePath?: string; openNonce?: number }
+  | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory" | "extensions"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
   | { kind: "members"; convID: string }
   | { kind: "channel_tasks"; convID: string }
@@ -1763,7 +1764,7 @@ function AgentDetail({
   spaceSlug: string;
   boot: BootstrapData;
   memberID: string;
-  initialTab?: "overview" | "workspace" | "memory";
+  initialTab?: "overview" | "workspace" | "memory" | "extensions";
   initialFilePath?: string;
   openNonce?: number;
   onClose: () => void;
@@ -1786,7 +1787,7 @@ function AgentDetail({
   const [confirmAction, setConfirmAction] = useState<"restart" | "reset_session" | "reset_memory" | "retire" | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
-  const [tab, setTab] = useState<"overview" | "workspace" | "memory">(initialFilePath ? "workspace" : (initialTab ?? "overview"));
+  const [tab, setTab] = useState<"overview" | "workspace" | "memory" | "extensions">(initialFilePath ? "workspace" : (initialTab ?? "overview"));
 
   useEffect(() => {
     if (initialFilePath) setTab("workspace");
@@ -1985,6 +1986,24 @@ function AgentDetail({
           Memory
           {tab === "memory" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
+        {ag.driver_kind === "acp" && cfg?.provider && (
+          <button
+            type="button"
+            onClick={() => setTab("extensions")}
+            className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
+              tab === "extensions" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
+            }`}
+          >
+            <Puzzle className="size-3.5" />
+            Skills &amp; MCP
+            {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0) > 0 && (
+              <span className="font-mono text-micro text-fg-3 tabular">
+                {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0)}
+              </span>
+            )}
+            {tab === "extensions" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
+          </button>
+        )}
       </div>
       {savingTemplate && (
         <form onSubmit={submitTemplate} className="px-4 py-2.5 border-b border-line bg-subtle/40 flex items-center gap-1.5 shrink-0 animate-fade-in">
@@ -2017,6 +2036,17 @@ function AgentDetail({
           boot={boot}
           initialFilePath={tab === "workspace" ? initialFilePath : undefined}
           openNonce={tab === "workspace" ? openNonce : undefined}
+        />
+      ) : tab === "extensions" && ag.driver_kind === "acp" && cfg?.provider ? (
+        <AgentExtensionsTab
+          key={`${member.id}:extensions`}
+          spaceSlug={spaceSlug}
+          member={member}
+          computer={comp}
+          canGovern={canGovern}
+          onSaved={async () => {
+            await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+          }}
         />
       ) : (
         <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
@@ -2290,37 +2320,6 @@ function AgentDetail({
                   {cfg?.codex_effort && (
                     <KV label="codex effort">
                       <span className="font-mono text-footnote">{cfg.codex_effort}</span>
-                    </KV>
-                  )}
-                  {cfg?.mcp_servers && cfg.mcp_servers.length > 0 && (
-                    <KV label="MCP servers">
-                      <div className="space-y-1">
-                        {cfg.mcp_servers.map((srv) => {
-                          const enabled = srv.enabled !== false;
-                          const transport = srv.transport || (srv.url && !srv.command ? "http" : "stdio");
-                          return (
-                            <div
-                              key={srv.name}
-                              className={`flex items-center gap-1.5 font-mono text-footnote ${enabled ? "text-fg-1" : "text-fg-4 line-through"}`}
-                            >
-                              <span className="truncate">{srv.name}</span>
-                              <span className="text-micro text-fg-3 shrink-0">{transport}</span>
-                              {!enabled && <span className="text-micro text-fg-4 shrink-0">(off)</span>}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </KV>
-                  )}
-                  {cfg?.skill_dirs && cfg.skill_dirs.length > 0 && (
-                    <KV label="Skill dirs">
-                      <div className="space-y-0.5">
-                        {cfg.skill_dirs.map((dir) => (
-                          <div key={dir} className="font-mono text-footnote break-all text-fg-1">
-                            {dir}
-                          </div>
-                        ))}
-                      </div>
                     </KV>
                   )}
                 </>

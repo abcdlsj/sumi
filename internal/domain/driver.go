@@ -77,16 +77,19 @@ func BoundErrorDetail(detail string) string {
 }
 
 // MCPServerConfig declares an explicit MCP server attached to an ACP agent.
+// When HostSource is set (e.g. "claude", "codex", "agy", "pi", "agents"), the hosting
+// Computer resolves secret env/headers locally from that host client's config at isolation time.
 type MCPServerConfig struct {
-	Name      string            `json:"name"`
-	Transport string            `json:"transport,omitempty"`
-	Command   string            `json:"command,omitempty"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Cwd       string            `json:"cwd,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	Enabled   *bool             `json:"enabled,omitempty"`
+	Name       string            `json:"name"`
+	HostSource string            `json:"host_source,omitempty"`
+	Transport  string            `json:"transport,omitempty"`
+	Command    string            `json:"command,omitempty"`
+	Args       []string          `json:"args,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	Cwd        string            `json:"cwd,omitempty"`
+	URL        string            `json:"url,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Enabled    *bool             `json:"enabled,omitempty"`
 }
 
 // DriverConfig is the full stored driver configuration. It may contain APIKey and must
@@ -214,90 +217,109 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_effort must be one of none, minimal, low, medium, high, xhigh")
 			}
 		}
-		if len(cfg.MCPServers) > 0 {
-			if out.Provider == "" {
-				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.mcp_servers requires provider pi, codex, claude or agy")
-			}
-			seenMCP := make(map[string]struct{}, len(cfg.MCPServers))
-			for _, raw := range cfg.MCPServers {
-				srv := MCPServerConfig{
-					Name:      strings.TrimSpace(raw.Name),
-					Transport: strings.ToLower(strings.TrimSpace(raw.Transport)),
-					Command:   strings.TrimSpace(raw.Command),
-					Cwd:       strings.TrimSpace(raw.Cwd),
-					URL:       strings.TrimSpace(raw.URL),
-					Enabled:   raw.Enabled,
-				}
-				if srv.Name == "" {
-					return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.mcp_servers[].name is required")
-				}
-				if _, dup := seenMCP[srv.Name]; dup {
-					return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("duplicate driver_config.mcp_servers entry %q", srv.Name))
-				}
-				seenMCP[srv.Name] = struct{}{}
-				for _, a := range raw.Args {
-					srv.Args = append(srv.Args, a)
-				}
-				if len(raw.Env) > 0 {
-					srv.Env = make(map[string]string, len(raw.Env))
-					for k, v := range raw.Env {
-						if tk := strings.TrimSpace(k); tk != "" {
-							srv.Env[tk] = v
-						}
-					}
-				}
-				if len(raw.Headers) > 0 {
-					srv.Headers = make(map[string]string, len(raw.Headers))
-					for k, v := range raw.Headers {
-						if tk := strings.TrimSpace(k); tk != "" {
-							srv.Headers[tk] = v
-						}
-					}
-				}
-				if srv.Transport == "" {
-					if srv.URL != "" && srv.Command == "" {
-						srv.Transport = "http"
-					} else {
-						srv.Transport = "stdio"
-					}
-				}
-				switch srv.Transport {
-				case "stdio":
-					if srv.Command == "" {
-						return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (stdio) requires command", srv.Name))
-					}
-				case "http":
-					u, err := url.Parse(srv.URL)
-					if srv.URL == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-						return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (http) requires an http(s) url", srv.Name))
-					}
-				default:
-					return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q transport must be stdio or http", srv.Name))
-				}
-				out.MCPServers = append(out.MCPServers, srv)
-			}
+		mcpServers, skillDirs, err := NormalizeAgentExtensions(out.Provider, cfg.MCPServers, cfg.SkillDirs)
+		if err != nil {
+			return DriverConfig{}, err
 		}
-		if len(cfg.SkillDirs) > 0 {
-			if out.Provider == "" {
-				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.skill_dirs requires provider pi, codex, claude or agy")
-			}
-			seenDir := make(map[string]struct{}, len(cfg.SkillDirs))
-			for _, rawDir := range cfg.SkillDirs {
-				trimmed := strings.TrimSpace(rawDir)
-				if trimmed == "" {
-					continue
-				}
-				if _, dup := seenDir[trimmed]; dup {
-					continue
-				}
-				seenDir[trimmed] = struct{}{}
-				out.SkillDirs = append(out.SkillDirs, trimmed)
-			}
-		}
+		out.MCPServers = mcpServers
+		out.SkillDirs = skillDirs
 		return out, nil
 	default:
 		return DriverConfig{}, NewError(CodeInvalidArgument, "driver_kind must be acp or builtin")
 	}
+}
+
+// NormalizeAgentExtensions validates and normalizes per-agent MCP servers and skill directories.
+func NormalizeAgentExtensions(provider string, mcpServers []MCPServerConfig, skillDirs []string) ([]MCPServerConfig, []string, error) {
+	var outMCP []MCPServerConfig
+	var outSkills []string
+
+	if len(mcpServers) > 0 {
+		if strings.TrimSpace(provider) == "" {
+			return nil, nil, NewError(CodeInvalidArgument, "driver_config.mcp_servers requires provider pi, codex, claude or agy")
+		}
+		seenMCP := make(map[string]struct{}, len(mcpServers))
+		for _, raw := range mcpServers {
+			srv := MCPServerConfig{
+				Name:       strings.TrimSpace(raw.Name),
+				HostSource: strings.ToLower(strings.TrimSpace(raw.HostSource)),
+				Transport:  strings.ToLower(strings.TrimSpace(raw.Transport)),
+				Command:    strings.TrimSpace(raw.Command),
+				Cwd:        strings.TrimSpace(raw.Cwd),
+				URL:        strings.TrimSpace(raw.URL),
+				Enabled:    raw.Enabled,
+			}
+			if srv.Name == "" {
+				return nil, nil, NewError(CodeInvalidArgument, "driver_config.mcp_servers[].name is required")
+			}
+			if _, dup := seenMCP[srv.Name]; dup {
+				return nil, nil, NewError(CodeInvalidArgument, fmt.Sprintf("duplicate driver_config.mcp_servers entry %q", srv.Name))
+			}
+			seenMCP[srv.Name] = struct{}{}
+			for _, a := range raw.Args {
+				srv.Args = append(srv.Args, a)
+			}
+			if len(raw.Env) > 0 {
+				srv.Env = make(map[string]string, len(raw.Env))
+				for k, v := range raw.Env {
+					if tk := strings.TrimSpace(k); tk != "" {
+						srv.Env[tk] = v
+					}
+				}
+			}
+			if len(raw.Headers) > 0 {
+				srv.Headers = make(map[string]string, len(raw.Headers))
+				for k, v := range raw.Headers {
+					if tk := strings.TrimSpace(k); tk != "" {
+						srv.Headers[tk] = v
+					}
+				}
+			}
+			if srv.Transport == "" {
+				if srv.URL != "" && srv.Command == "" {
+					srv.Transport = "http"
+				} else {
+					srv.Transport = "stdio"
+				}
+			}
+			switch srv.Transport {
+			case "stdio":
+				if srv.Command == "" && srv.HostSource == "" {
+					return nil, nil, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (stdio) requires command", srv.Name))
+				}
+			case "http":
+				if srv.HostSource == "" || srv.URL != "" {
+					u, err := url.Parse(srv.URL)
+					if srv.URL == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+						return nil, nil, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (http) requires an http(s) url", srv.Name))
+					}
+				}
+			default:
+				return nil, nil, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q transport must be stdio or http", srv.Name))
+			}
+			outMCP = append(outMCP, srv)
+		}
+	}
+
+	if len(skillDirs) > 0 {
+		if strings.TrimSpace(provider) == "" {
+			return nil, nil, NewError(CodeInvalidArgument, "driver_config.skill_dirs requires provider pi, codex, claude or agy")
+		}
+		seenDir := make(map[string]struct{}, len(skillDirs))
+		for _, rawDir := range skillDirs {
+			trimmed := strings.TrimSpace(rawDir)
+			if trimmed == "" {
+				continue
+			}
+			if _, dup := seenDir[trimmed]; dup {
+				continue
+			}
+			seenDir[trimmed] = struct{}{}
+			outSkills = append(outSkills, trimmed)
+		}
+	}
+
+	return outMCP, outSkills, nil
 }
 
 // validPiProviderName accepts an empty name (no override) or a pi provider identifier.

@@ -142,6 +142,7 @@ func (s *Server) registerRoutes() {
 		r.Put("/members/{memberID}/permissions/{perm}", s.asHuman(s.handleSetPermission))
 
 		r.Get("/computers", s.handleListComputers)
+		r.Get("/computers/{computerID}/extensions", s.asHuman(s.handleDiscoverComputerExtensions))
 
 		r.Post("/agents", s.asHuman(s.handleCreateAgent))
 		r.Patch("/agents/{agentID}", s.asHuman(s.handleUpdateAgentProfile))
@@ -149,6 +150,7 @@ func (s *Server) registerRoutes() {
 		r.Post("/action-cards/{messageID}/dismiss", s.asHuman(s.handleDismissActionCard))
 		r.Post("/agents/{agentID}/control", s.asHuman(s.handleControlAgent))
 		r.Put("/agents/{agentID}/driver", s.asHuman(s.handleUpdateAgentDriver))
+		r.Put("/agents/{agentID}/extensions", s.asHuman(s.handleUpdateAgentExtensions))
 		r.Get("/agents/{agentID}/workspace", s.asHuman(s.handleListAgentWorkspace))
 		r.Get("/agents/{agentID}/workspace/file", s.asHuman(s.handleReadAgentWorkspaceFile))
 		r.Get("/agents/{agentID}/memory", s.asHuman(s.handleListAgentMemory))

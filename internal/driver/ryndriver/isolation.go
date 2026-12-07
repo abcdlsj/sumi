@@ -72,23 +72,70 @@ func PrepareIsolation(agentHome string, cfg domain.DriverConfig) error {
 }
 
 // ToRynMCPServers converts Sumi domain MCPServerConfig entries to ryn.MCPServer values.
+// Entries referencing a host_source are hydrated locally from the host's client configs
+// so secret env/headers never leave the Computer.
 func ToRynMCPServers(in []domain.MCPServerConfig) []ryn.MCPServer {
 	if len(in) == 0 {
 		return nil
 	}
+	var hostDefs []hostMCPDefinition
+	loadedHost := false
+	loadHost := func() []hostMCPDefinition {
+		if !loadedHost {
+			home, _ := os.UserHomeDir()
+			hostDefs = loadHostMCPDefinitions(home)
+			loadedHost = true
+		}
+		return hostDefs
+	}
+
 	out := make([]ryn.MCPServer, 0, len(in))
 	for _, s := range in {
-		out = append(out, ryn.MCPServer{
+		srv := ryn.MCPServer{
 			Name:      s.Name,
 			Transport: ryn.MCPTransport(s.Transport),
 			Command:   s.Command,
 			Args:      append([]string(nil), s.Args...),
-			Env:       s.Env,
+			Env:       cloneStringMap(s.Env),
 			Cwd:       s.Cwd,
 			URL:       s.URL,
-			Headers:   s.Headers,
+			Headers:   cloneStringMap(s.Headers),
 			Enabled:   s.Enabled,
-		})
+		}
+		if s.HostSource != "" {
+			if def, ok := resolveHostMCPDefinition(loadHost(), s.HostSource, s.Name); ok {
+				if srv.Transport == "" {
+					srv.Transport = ryn.MCPTransport(def.transport)
+				}
+				if srv.Command == "" {
+					srv.Command = def.command
+				}
+				if len(srv.Args) == 0 && len(def.args) > 0 {
+					srv.Args = append([]string(nil), def.args...)
+				}
+				if srv.Cwd == "" {
+					srv.Cwd = def.cwd
+				}
+				if srv.URL == "" {
+					srv.URL = def.url
+				}
+				if len(def.env) > 0 {
+					merged := cloneStringMap(def.env)
+					for k, v := range srv.Env {
+						merged[k] = v
+					}
+					srv.Env = merged
+				}
+				if len(def.headers) > 0 {
+					merged := cloneStringMap(def.headers)
+					for k, v := range srv.Headers {
+						merged[k] = v
+					}
+					srv.Headers = merged
+				}
+			}
+		}
+		out = append(out, srv)
 	}
 	return out
 }

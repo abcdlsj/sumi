@@ -111,8 +111,11 @@ func (h *computerHub) callWorkspace(ctx context.Context, computerID, reqID, requ
 	}
 	if !protocol.Has(cc.capabilities, requiredCap) {
 		msg := "computer does not support workspace viewing; please update the daemon"
-		if requiredCap == protocol.CapAgentMemory {
+		switch requiredCap {
+		case protocol.CapAgentMemory:
 			msg = "computer does not support memory viewing; please update the daemon"
+		case protocol.CapHostExtensions:
+			msg = "computer does not support host extensions discovery; please update the daemon"
 		}
 		return protocol.Envelope{}, domain.NewError(domain.CodeUnavailable, msg)
 	}
@@ -236,6 +239,29 @@ func (h *computerHub) ReadWorkspaceFile(ctx context.Context, computerID, agentMe
 		return nil, domain.NewError(domain.CodeInternal, "missing workspace file content")
 	}
 	return resp.WorkspaceReadResult.File, nil
+}
+
+func (h *computerHub) DiscoverExtensions(ctx context.Context, computerID string) (*domain.HostExtensionsCatalog, error) {
+	reqID := uuid.NewString()
+	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapHostExtensions, protocol.Envelope{
+		Type: protocol.TypeExtensionsDiscover,
+		ExtensionsDiscover: &protocol.ExtensionsDiscoverFrame{
+			RequestID: reqID,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.ExtensionsDiscoverResult == nil {
+		return nil, domain.NewError(domain.CodeInternal, "empty extensions discovery response")
+	}
+	if resp.ExtensionsDiscoverResult.ErrorCode != "" || resp.ExtensionsDiscoverResult.Error != "" {
+		return nil, workspaceResultError(resp.ExtensionsDiscoverResult.ErrorCode, resp.ExtensionsDiscoverResult.Error)
+	}
+	if resp.ExtensionsDiscoverResult.Catalog == nil {
+		return &domain.HostExtensionsCatalog{}, nil
+	}
+	return resp.ExtensionsDiscoverResult.Catalog, nil
 }
 
 func (h *computerHub) SendWake(computerID string, frame protocol.WakeFrame) {
@@ -420,6 +446,10 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		case protocol.TypeWorkspaceReadResult:
 			if frame.WorkspaceReadResult != nil {
 				s.hub.resolvePending(frame.WorkspaceReadResult.RequestID, frame)
+			}
+		case protocol.TypeExtensionsDiscoverResult:
+			if frame.ExtensionsDiscoverResult != nil {
+				s.hub.resolvePending(frame.ExtensionsDiscoverResult.RequestID, frame)
 			}
 		}
 	}

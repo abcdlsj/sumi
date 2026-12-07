@@ -176,6 +176,15 @@ func (s *Server) handleListComputers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"computers": comps})
 }
 
+func (s *Server) handleDiscoverComputerExtensions(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	cat, err := s.svc.DiscoverComputerExtensions(r.Context(), actor, chi.URLParam(r, "computerID"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cat)
+}
+
 func (s *Server) handlePairComputer(w http.ResponseWriter, r *http.Request) {
 	user, err := s.requireUser(r)
 	if err != nil {
@@ -250,6 +259,23 @@ func (s *Server) handleUpdateAgentDriver(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	agent, err := s.svc.UpdateAgentDriver(r.Context(), actor, chi.URLParam(r, "agentID"), body.DriverKind, body.DriverConfig)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agent": agent})
+}
+
+func (s *Server) handleUpdateAgentExtensions(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		MCPServers []domain.MCPServerConfig `json:"mcp_servers"`
+		SkillDirs  []string                 `json:"skill_dirs"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	agent, err := s.svc.UpdateAgentExtensions(r.Context(), actor, chi.URLParam(r, "agentID"), body.MCPServers, body.SkillDirs)
 	if err != nil {
 		writeError(w, err)
 		return

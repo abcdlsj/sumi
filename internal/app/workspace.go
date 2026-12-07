@@ -72,3 +72,28 @@ func (s *Service) ReadAgentLocalFile(ctx context.Context, actor domain.Member, a
 	}
 	return s.readAgentFile(ctx, actor, agentID, domain.ScopeLocal, localPath)
 }
+
+// DiscoverComputerExtensions queries a connected Computer for its read-only host Skills and MCP catalog.
+func (s *Service) DiscoverComputerExtensions(ctx context.Context, actor domain.Member, computerID string) (*domain.HostExtensionsCatalog, error) {
+	if actor.RetiredAt != nil || actor.Kind != domain.MemberKindHuman {
+		return nil, domain.NewError(domain.CodePermissionDenied, "only active human members can inspect computer extensions")
+	}
+	if s.workspace == nil {
+		return nil, domain.NewError(domain.CodeUnavailable, "computer connection hub is unavailable")
+	}
+	comps, err := s.ListComputers(ctx, actor.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, c := range comps {
+		if c.ID == computerID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, domain.NewError(domain.CodeNotFound, "computer not found in space")
+	}
+	return s.workspace.DiscoverExtensions(ctx, computerID)
+}

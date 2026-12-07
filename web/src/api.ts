@@ -37,6 +37,7 @@ export type MCPTransport = "stdio" | "http";
 
 export interface MCPServerConfig {
   name: string;
+  host_source?: string;
   transport?: MCPTransport;
   command?: string;
   args?: string[];
@@ -45,6 +46,31 @@ export interface MCPServerConfig {
   url?: string;
   headers?: Record<string, string>;
   enabled?: boolean;
+}
+
+export interface HostSkillItem {
+  name: string;
+  description?: string;
+  path: string;
+  source: string;
+}
+
+export interface HostMCPItem {
+  id: string;
+  name: string;
+  source: string;
+  transport: MCPTransport;
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  url?: string;
+  env_keys?: string[];
+  header_keys?: string[];
+}
+
+export interface HostExtensionsCatalog {
+  skills: HostSkillItem[];
+  mcp_servers: HostMCPItem[];
 }
 
 /** Browser-facing driver config; the API key is never returned, only whether one is set. */
@@ -771,6 +797,13 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ driver_kind, driver_config }),
     }),
+  updateAgentExtensions: (spaceSlug: string, agentID: string, payload: { mcp_servers: MCPServerConfig[]; skill_dirs: string[] }) =>
+    request<{ agent: Member }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/extensions`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  discoverComputerExtensions: (spaceSlug: string, computerID: string) =>
+    request<HostExtensionsCatalog>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}/extensions`),
   controlAgent: (spaceSlug: string, agentID: string, action: "restart" | "reset_session" | "reset_memory" | "stop_turn") =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/control`, {
       method: "POST",
