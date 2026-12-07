@@ -88,6 +88,23 @@ function readRecentConvs(spaceSlug: string): string[] {
   }
 }
 
+function readUngroupedCollapsed(spaceSlug: string): boolean {
+  try {
+    return localStorage.getItem(`sumi.channel_groups.ungrouped_collapsed.${spaceSlug}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeUngroupedCollapsed(spaceSlug: string, collapsed: boolean): void {
+  try {
+    if (collapsed) localStorage.setItem(`sumi.channel_groups.ungrouped_collapsed.${spaceSlug}`, "1");
+    else localStorage.removeItem(`sumi.channel_groups.ungrouped_collapsed.${spaceSlug}`);
+  } catch {
+    // ignore storage failures
+  }
+}
+
 function recordRecentConv(spaceSlug: string, convID: string): string[] {
   const prev = readRecentConvs(spaceSlug);
   const next = [convID, ...prev.filter((id) => id !== convID)].slice(0, 6);
@@ -309,6 +326,7 @@ export function Workbench({
   const [copyAgent, setCopyAgent] = useState<Member | null>(null);
   const [agentProposal, setAgentProposal] = useState<AgentCreateProposal | null>(null);
   const [editingGroup, setEditingGroup] = useState<ChannelGroup | null>(null);
+  const [ungroupedCollapsed, setUngroupedCollapsed] = useState<boolean>(() => readUngroupedCollapsed(spaceSlug));
   const [dragChannelID, setDragChannelID] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -325,6 +343,18 @@ export function Workbench({
   const historyRef = useRef<{ stack: MainView[]; index: number }>({ stack: [initialViewRef.current], index: 0 });
   const boot = bootQ.data;
   const panes = usePaneWidths(sidebarCollapsed);
+
+  useEffect(() => {
+    setUngroupedCollapsed(readUngroupedCollapsed(spaceSlug));
+  }, [spaceSlug]);
+
+  function toggleUngroupedCollapse() {
+    setUngroupedCollapsed((prev) => {
+      const next = !prev;
+      writeUngroupedCollapsed(spaceSlug, next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!detail && detailExpanded) {
@@ -1215,6 +1245,8 @@ export function Workbench({
                     onChannelSort={setChannelSort}
                     sortChannels={sortChannelsList}
                     onToggleGroupCollapse={toggleGroupCollapse}
+                    ungroupedCollapsed={ungroupedCollapsed}
+                    onToggleUngroupedCollapse={toggleUngroupedCollapse}
                     agents={agents}
                     people={people}
                     dms={dms}
@@ -1604,14 +1636,7 @@ export function Workbench({
             </NavItem>
           </div>
 
-          <div
-            onDragOver={(e) => handleGroupDragOver(e, "__ungrouped__")}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === "__ungrouped__" ? null : cur));
-            }}
-            onDrop={(e) => handleGroupDrop(e, "")}
-            className={`rounded-control transition-colors ${dropTarget === "__ungrouped__" ? "ring-1 ring-accent bg-nav-active" : ""}`}
-          >
+          <div>
             <SectionLabel
               action={
                 <div className="flex items-center gap-0.5">
@@ -1672,106 +1697,155 @@ export function Workbench({
             >
               Channels
             </SectionLabel>
-            <div className={channelGroups.length > 0 ? "side-list pb-1.5" : "side-list"}>
-              {ungroupedChannels.map(renderChannelRow)}
-              {ungroupedChannels.length === 0 && dragChannelID && (
-                <div className="px-2 py-2 text-caption text-nav-fg-3 text-center rounded-container border border-dashed border-nav-line-strong">
-                  Drop here to ungroup
-                </div>
-              )}
-            </div>
-          </div>
-
-          {channelGroups.length > 0 && (
-            <div className="side-groups" data-separated={ungroupedChannels.length > 0 ? "true" : undefined}>
-              {channelGroups.map((g) => {
-                const items = sortChannelsList(
-                  g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
-                  channelSort,
-                );
-                const groupMentions = items.reduce((sum, c) => sum + c.mention_count, 0);
-                const groupHasUnread = items.some((c) => c.unread_count > 0 && c.notify_level !== "mute");
-                const isOver = dropTarget === g.id;
-                const collapsedUnread = g.collapsed && (groupMentions > 0 || groupHasUnread);
-                return (
-                  <div
-                    key={g.id}
-                    onDragOver={(e) => handleGroupDragOver(e, g.id)}
-                    onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === g.id ? null : cur));
-                    }}
-                    onDrop={(e) => handleGroupDrop(e, g.id)}
-                    className={`rounded-control transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
-                  >
-                    <div className="group/grp side-group-head" data-unread={collapsedUnread ? "true" : undefined}>
-                      <button
-                        type="button"
-                        onClick={() => toggleGroupCollapse(g)}
-                        aria-expanded={!g.collapsed}
-                        className="min-w-0 flex-1 flex items-center gap-2 text-left"
-                      >
-                        <span className="size-4 shrink-0 flex items-center justify-center text-nav-fg-3">
-                          <ChevronRight className={`size-3.5 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`} />
-                        </span>
-                        <span className="truncate">{g.name}</span>
-                      </button>
-                      <div className="relative flex items-center shrink-0">
-                        <div className="flex items-center gap-1.5 group-hover/grp:opacity-0 group-focus-within/grp:opacity-0 transition-opacity">
-                          {g.collapsed && groupMentions > 0 ? (
-                            <Count n={groupMentions} />
+            {channelGroups.length === 0 ? (
+              <div className="side-list">{ungroupedChannels.map(renderChannelRow)}</div>
+            ) : (
+              <div className="side-groups">
+                {channelGroups.map((g) => {
+                  const items = sortChannelsList(
+                    g.conversation_ids.map((id) => channelByID.get(id)).filter((c): c is Conversation => Boolean(c)),
+                    channelSort,
+                  );
+                  const groupMentions = items.reduce((sum, c) => sum + c.mention_count, 0);
+                  const groupHasUnread = items.some((c) => c.unread_count > 0 && c.notify_level !== "mute");
+                  const isOver = dropTarget === g.id;
+                  const collapsedUnread = g.collapsed && (groupMentions > 0 || groupHasUnread);
+                  return (
+                    <div
+                      key={g.id}
+                      onDragOver={(e) => handleGroupDragOver(e, g.id)}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === g.id ? null : cur));
+                      }}
+                      onDrop={(e) => handleGroupDrop(e, g.id)}
+                      className={`rounded-control transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
+                    >
+                      <div className="group/grp side-group-head" data-unread={collapsedUnread ? "true" : undefined}>
+                        <button
+                          type="button"
+                          onClick={() => toggleGroupCollapse(g)}
+                          aria-expanded={!g.collapsed}
+                          className="min-w-0 flex-1 flex items-center gap-2 text-left"
+                        >
+                          <span className="size-4 shrink-0 flex items-center justify-center text-nav-fg-3">
+                            <ChevronRight className={`size-3.5 transition-transform duration-150 ${g.collapsed ? "" : "rotate-90"}`} />
+                          </span>
+                          <span className="truncate">{g.name}</span>
+                        </button>
+                        <div className="relative flex items-center shrink-0">
+                          <div className="flex items-center gap-1.5 group-hover/grp:opacity-0 group-focus-within/grp:opacity-0 transition-opacity">
+                            {g.collapsed && groupMentions > 0 ? (
+                              <Count n={groupMentions} />
+                            ) : (
+                              <>
+                                {g.collapsed && groupHasUnread && (
+                                  <span className="size-[5px] rounded-full bg-accent shrink-0" aria-label="Has unread channels" />
+                                )}
+                                <span className="font-mono text-label font-medium text-nav-fg-3 tabular px-1">{items.length}</span>
+                              </>
+                            )}
+                          </div>
+                          <div className="absolute right-0 flex items-center gap-0.5 opacity-0 pointer-events-none group-hover/grp:opacity-100 group-hover/grp:pointer-events-auto group-focus-within/grp:opacity-100 group-focus-within/grp:pointer-events-auto transition-opacity">
+                            <button
+                              type="button"
+                              title={`Rename ${g.name}`}
+                              aria-label={`Rename ${g.name}`}
+                              onClick={() => {
+                                setEditingGroup(g);
+                                setDialog("group");
+                              }}
+                              className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-fill-2 hover:text-nav-fg-strong flex items-center justify-center"
+                            >
+                              <Pencil className="size-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title={`Delete ${g.name}`}
+                              aria-label={`Delete ${g.name}`}
+                              onClick={() =>
+                                void groupAct.run(async () => {
+                                  await api.deleteChannelGroup(spaceSlug, g.id);
+                                  await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                                })
+                              }
+                              className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-fill-2 hover:text-nav-danger flex items-center justify-center"
+                            >
+                              <Trash2 className="size-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      {!g.collapsed && (
+                        <div className="side-group-list">
+                          {items.length > 0 ? (
+                            items.map(renderChannelRow)
                           ) : (
-                            <>
-                              {g.collapsed && groupHasUnread && (
-                                <span className="size-[5px] rounded-full bg-accent shrink-0" aria-label="Has unread channels" />
-                              )}
-                              <span className="font-mono text-label font-medium text-nav-fg-3 tabular px-1">{items.length}</span>
-                            </>
+                            <div className="px-2 py-1.5 text-caption text-nav-fg-3">Drag channels here</div>
                           )}
                         </div>
-                        <div className="absolute right-0 flex items-center gap-0.5 opacity-0 pointer-events-none group-hover/grp:opacity-100 group-hover/grp:pointer-events-auto group-focus-within/grp:opacity-100 group-focus-within/grp:pointer-events-auto transition-opacity">
-                          <button
-                            type="button"
-                            title={`Rename ${g.name}`}
-                            aria-label={`Rename ${g.name}`}
-                            onClick={() => {
-                              setEditingGroup(g);
-                              setDialog("group");
-                            }}
-                            className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-fill-2 hover:text-nav-fg-strong flex items-center justify-center"
-                          >
-                            <Pencil className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title={`Delete ${g.name}`}
-                            aria-label={`Delete ${g.name}`}
-                            onClick={() =>
-                              void groupAct.run(async () => {
-                                await api.deleteChannelGroup(spaceSlug, g.id);
-                                await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-                              })
-                            }
-                            className="size-5 rounded-chip text-nav-fg-3 hover:bg-nav-fill-2 hover:text-nav-danger flex items-center justify-center"
-                          >
-                            <Trash2 className="size-3" />
-                          </button>
-                        </div>
-                      </div>
+                      )}
                     </div>
-                    {!g.collapsed && (
-                      <div className="side-group-list">
-                        {items.length > 0 ? (
-                          items.map(renderChannelRow)
-                        ) : (
-                          <div className="px-2 py-1.5 text-caption text-nav-fg-3">Drag channels here</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+
+                {(ungroupedChannels.length > 0 || dragChannelID) && (() => {
+                  const ungroupedMentions = ungroupedChannels.reduce((sum, c) => sum + c.mention_count, 0);
+                  const ungroupedHasUnread = ungroupedChannels.some((c) => c.unread_count > 0 && c.notify_level !== "mute");
+                  const isOver = dropTarget === "__ungrouped__";
+                  const collapsedUnread = ungroupedCollapsed && (ungroupedMentions > 0 || ungroupedHasUnread);
+                  return (
+                    <div
+                      onDragOver={(e) => handleGroupDragOver(e, "__ungrouped__")}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((cur) => (cur === "__ungrouped__" ? null : cur));
+                      }}
+                      onDrop={(e) => handleGroupDrop(e, "")}
+                      className={`rounded-control transition-colors ${isOver ? "ring-1 ring-accent bg-nav-active" : ""}`}
+                    >
+                      {ungroupedChannels.length > 0 ? (
+                        <>
+                          <div className="side-group-head" data-unread={collapsedUnread ? "true" : undefined}>
+                            <button
+                              type="button"
+                              onClick={toggleUngroupedCollapse}
+                              aria-expanded={!ungroupedCollapsed}
+                              className="min-w-0 flex-1 flex items-center gap-2 text-left"
+                            >
+                              <span className="size-4 shrink-0 flex items-center justify-center text-nav-fg-3">
+                                <ChevronRight className={`size-3.5 transition-transform duration-150 ${ungroupedCollapsed ? "" : "rotate-90"}`} />
+                              </span>
+                              <span className="truncate">Ungrouped</span>
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {ungroupedCollapsed && ungroupedMentions > 0 ? (
+                                <Count n={ungroupedMentions} />
+                              ) : (
+                                <>
+                                  {ungroupedCollapsed && ungroupedHasUnread && (
+                                    <span className="size-[5px] rounded-full bg-accent shrink-0" aria-label="Has unread channels" />
+                                  )}
+                                  <span className="font-mono text-label font-medium text-nav-fg-3 tabular px-1">{ungroupedChannels.length}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          {!ungroupedCollapsed && (
+                            <div className="side-group-list">
+                              {ungroupedChannels.map(renderChannelRow)}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="px-2 py-2 text-caption text-nav-fg-3 text-center rounded-container border border-dashed border-nav-line-strong">
+                          Drop here to ungroup
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
 
           <div>
             <SectionLabel action={canGovern ? <SectionAdd label="New agent" onClick={() => openNewAgentDialog()} /> : undefined}>

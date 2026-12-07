@@ -914,12 +914,7 @@ html.desktop .titlebar-drag textarea {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 0 8px;
-}
-.side-groups[data-separated="true"] {
-  margin-top: 2px;
-  padding-top: 8px;
-  border-top: 1px solid var(--nav-line);
+  padding: 4px 0 8px;
 }
 .side-group-head {
   position: relative;

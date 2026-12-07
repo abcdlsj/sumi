@@ -161,6 +161,8 @@ export function MobileHomeView({
   onChannelSort,
   sortChannels,
   onToggleGroupCollapse,
+  ungroupedCollapsed,
+  onToggleUngroupedCollapse,
   agents,
   people,
   dms,
@@ -188,6 +190,8 @@ export function MobileHomeView({
   onChannelSort: (mode: ChannelSortPref) => void;
   sortChannels: (list: Conversation[], mode: ChannelSortPref) => Conversation[];
   onToggleGroupCollapse: (g: ChannelGroup) => void;
+  ungroupedCollapsed?: boolean;
+  onToggleUngroupedCollapse?: () => void;
   agents: Member[];
   people: Member[];
   dms: Conversation[];
@@ -201,7 +205,10 @@ export function MobileHomeView({
   onNewAgent: () => void;
 }) {
   const [collapsed, setCollapsed] = useState<Record<BuiltinSectionKey, boolean>>(readCollapsedSections);
+  const [localUngroupedCollapsed, setLocalUngroupedCollapsed] = useState(false);
   const [showAllChannels, setShowAllChannels] = useState(false);
+  const isUngroupedCollapsed = ungroupedCollapsed ?? localUngroupedCollapsed;
+  const toggleUngrouped = onToggleUngroupedCollapse ?? (() => setLocalUngroupedCollapsed((v) => !v));
 
   const toggleSection = (key: BuiltinSectionKey) => {
     setCollapsed((prev) => {
@@ -234,21 +241,25 @@ export function MobileHomeView({
       }),
     [channelGroups, channelByID, channelSort, sortChannels],
   );
+  const ungroupedMentions = useMemo(
+    () => ungroupedChannels.reduce((sum, c) => sum + c.mention_count, 0),
+    [ungroupedChannels],
+  );
+  const ungroupedHasUnread = useMemo(
+    () => ungroupedChannels.some((c) => c.unread_count > 0 && c.notify_level !== "mute"),
+    [ungroupedChannels],
+  );
   const totalChannelsCount = useMemo(
     () => ungroupedChannels.length + groupedChannelEntries.reduce((sum, e) => sum + e.items.length, 0),
     [ungroupedChannels.length, groupedChannelEntries],
   );
   const totalChannelsMentions = useMemo(
-    () =>
-      ungroupedChannels.reduce((sum, c) => sum + c.mention_count, 0) +
-      groupedChannelEntries.reduce((sum, e) => sum + e.mentions, 0),
-    [ungroupedChannels, groupedChannelEntries],
+    () => ungroupedMentions + groupedChannelEntries.reduce((sum, e) => sum + e.mentions, 0),
+    [ungroupedMentions, groupedChannelEntries],
   );
   const totalChannelsHasUnread = useMemo(
-    () =>
-      ungroupedChannels.some((c) => c.unread_count > 0 && c.notify_level !== "mute") ||
-      groupedChannelEntries.some((e) => e.hasUnread),
-    [ungroupedChannels, groupedChannelEntries],
+    () => ungroupedHasUnread || groupedChannelEntries.some((e) => e.hasUnread),
+    [ungroupedHasUnread, groupedChannelEntries],
   );
 
   const agentSummary = useMemo(() => {
@@ -545,40 +556,36 @@ export function MobileHomeView({
             }
           />
           {!collapsed.channels && (
-            <div className="space-y-2.5">
-              {(ungroupedChannels.length > 0 || groupedChannelEntries.length === 0) && (
-                <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
-                  {displayedChannels.length > 0 ? (
-                    <>
-                      {displayedChannels.map((c) => renderChannelRow(c))}
-                      {channelSplit.hiddenCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllChannels((v) => !v)}
-                          className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
-                        >
-                          {showAllChannels ? (
-                            <>
-                              <ChevronUp className="size-3.5" />
-                              <span>Show fewer</span>
-                            </>
-                          ) : (
-                            <>
-                              <ChevronDown className="size-3.5" />
-                              <span>Show {channelSplit.hiddenCount} more</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <div className="px-3.5 py-3 text-footnote text-fg-3">No channels yet</div>
-                  )}
-                </div>
-              )}
-
-              {groupedChannelEntries.length > 0 && (
-                <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
+            <div className="rounded-container bg-card border border-line overflow-hidden divide-y divide-line/70">
+              {groupedChannelEntries.length === 0 ? (
+                displayedChannels.length > 0 ? (
+                  <>
+                    {displayedChannels.map((c) => renderChannelRow(c))}
+                    {channelSplit.hiddenCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllChannels((v) => !v)}
+                        className="w-full min-h-[42px] px-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
+                      >
+                        {showAllChannels ? (
+                          <>
+                            <ChevronUp className="size-3.5" />
+                            <span>Show fewer</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="size-3.5" />
+                            <span>Show {channelSplit.hiddenCount} more</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="px-3.5 py-3 text-footnote text-fg-3">No channels yet</div>
+                )
+              ) : (
+                <>
                   {groupedChannelEntries.map(({ group: g, items, mentions, hasUnread }) => {
                     const collapsedUnread = g.collapsed && (mentions > 0 || hasUnread);
                     return (
@@ -626,7 +633,70 @@ export function MobileHomeView({
                       </div>
                     );
                   })}
-                </div>
+
+                  {ungroupedChannels.length > 0 && (() => {
+                    const collapsedUnread = isUngroupedCollapsed && (ungroupedMentions > 0 || ungroupedHasUnread);
+                    return (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={toggleUngrouped}
+                          aria-expanded={!isUngroupedCollapsed}
+                          className={`w-full min-h-[44px] px-3.5 py-2.5 flex items-center gap-2.5 text-left transition-colors ${
+                            !isUngroupedCollapsed ? "bg-subtle/60" : "active:bg-hover"
+                          }`}
+                        >
+                          <ChevronRight
+                            className={`size-4 shrink-0 text-fg-4 transition-transform duration-150 ${isUngroupedCollapsed ? "" : "rotate-90"}`}
+                          />
+                          <span
+                            className={`min-w-0 flex-1 truncate text-footnote font-semibold ${
+                              collapsedUnread ? "text-fg" : "text-fg-2"
+                            }`}
+                          >
+                            Ungrouped
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            {isUngroupedCollapsed && ungroupedMentions > 0 ? (
+                              <UnreadPill n={ungroupedMentions} />
+                            ) : (
+                              <>
+                                {isUngroupedCollapsed && ungroupedHasUnread && (
+                                  <span className="size-2 rounded-full bg-accent shrink-0" aria-label="Has unread channels" />
+                                )}
+                                <span className="font-mono text-label font-medium text-fg-4 tabular">{ungroupedChannels.length}</span>
+                              </>
+                            )}
+                          </span>
+                        </button>
+                        {!isUngroupedCollapsed && (
+                          <div className="relative border-t border-line/70 bg-card divide-y divide-line/60 before:content-[''] before:absolute before:left-[21.5px] before:top-0 before:bottom-0 before:w-px before:bg-line">
+                            {displayedChannels.map((c) => renderChannelRow(c, true))}
+                            {channelSplit.hiddenCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllChannels((v) => !v)}
+                                className="w-full min-h-[42px] pl-9 pr-3.5 py-2 flex items-center justify-center gap-1.5 text-footnote font-medium text-fg-3 active:bg-hover transition-colors"
+                              >
+                                {showAllChannels ? (
+                                  <>
+                                    <ChevronUp className="size-3.5" />
+                                    <span>Show fewer</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ChevronDown className="size-3.5" />
+                                    <span>Show {channelSplit.hiddenCount} more</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </>
               )}
             </div>
           )}

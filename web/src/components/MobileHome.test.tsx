@@ -193,6 +193,9 @@ describe("MobileHomeView", () => {
       />,
     );
 
+    // When custom groups exist, ungrouped channels are wrapped in a collapsible "Ungrouped" group
+    const ungroupedHeader = screen.getByRole("button", { name: /Ungrouped/i });
+    expect(ungroupedHeader.getAttribute("aria-expanded")).toBe("true");
     // Unread channel-8 is surfaced even though it was last in the array
     expect(screen.getByText("channel-8")).toBeTruthy();
     // 2 quiet channels are collapsed behind "Show 2 more"
@@ -200,6 +203,13 @@ describe("MobileHomeView", () => {
     expect(showMore).toBeTruthy();
     fireEvent.click(showMore);
     expect(screen.getByRole("button", { name: /Show fewer/i })).toBeTruthy();
+
+    // Collapsing "Ungrouped" hides its channels and re-expanding brings them back
+    fireEvent.click(ungroupedHeader);
+    expect(ungroupedHeader.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("channel-8")).toBeNull();
+    fireEvent.click(ungroupedHeader);
+    expect(screen.getByText("channel-8")).toBeTruthy();
 
     // Collapsed custom group hides its items and shows mention count badge
     expect(screen.queryByText("release-ops")).toBeNull();
