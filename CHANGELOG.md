@@ -2,6 +2,22 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.13.0] - 2026-12-07
+
+This release adds per-agent Skills & MCP configuration with driver-scoped host discovery and marketplace package aggregation, embeds user-space Tailnet (`tsnet`) in the iOS app with faster cold starts and smoother edge-swipe navigation, bundles Space Grotesk/Mono fonts across native shells, and defaults space switching to the first visible channel.
+
+### Added
+- **Per-agent Skills & MCP configuration**: Added dedicated Skills and MCP configuration per agent with driver-scoped host discovery, per-item selection, skill deduplication grouped by source directory, and tri-state marketplace/plugin package toggles in the agent DetailPane.
+- **Embedded iOS Tailnet (`tsnet`)**: Embedded a user-space Tailscale (`tsnet`) stack with a local loopback proxy in the iOS app for zero-config remote access, along with cold-start optimizations and a redesigned launch screen.
+- **Bundled native fonts**: Bundled `Space Grotesk` and `Space Mono` across the macOS Desktop and iOS native shells for consistent typography offline.
+
+### Changed
+- **Space switching default**: Switching spaces now defaults to the first visible channel.
+- **Skills & MCP DetailPane layout**: Placed the Skills & MCP tab ahead of Workspace and refined list row alignment, typography, and spacing to match the standard DetailPane system.
+
+### Fixed
+- **iOS & mobile Web ergonomics**: Eliminated iOS edge-swipe back jank with layered views, fixed mobile send tap-to-blur drops, and refined mobile onboarding and login layouts.
+
 ## [6.12.0] - 2026-12-07
 
 This release redesigns the mobile Home view with collapsible grouped channel lists and quick jump, adds iOS touch gestures (left-edge swipe back and lightbox swipe-down dismiss) and a downward-arrow keyboard dismiss button, unifies hover tooltips with a Sumi-styled `TooltipHost`, aligns the Tasks grid and mobile headers, and emits channel join notices.
