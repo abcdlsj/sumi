@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.14.0] - 2026-12-07
+
+This release adds channel rename closure with in-channel rename notices and a previous-slug CLI fallback, and refines channel group hierarchy across the desktop sidebar and mobile Home view.
+
+### Added
+- **Channel rename closure**: Renaming a channel now inserts a compact `channel_renamed` action notice (`renamed #old to #new`) into the conversation stream and stores `previous_slug` as a fallback alias in `sumi` CLI target resolution so in-flight agent turns and old `#slug` references keep resolving until the old slug is reused.
+
+### Changed
+- **Channel group hierarchy**: Refined grouped channel presentation on the desktop sidebar and mobile Home view, folding ungrouped channels into a collapsible `ungrouped` group when custom groups exist and tightening grouped channel indentation.
+
 ## [6.13.0] - 2026-12-07
 
 This release adds per-agent Skills & MCP configuration with driver-scoped host discovery and marketplace package aggregation, embeds user-space Tailnet (`tsnet`) in the iOS app with faster cold starts and smoother edge-swipe navigation, bundles Space Grotesk/Mono fonts across native shells, and defaults space switching to the first visible channel.
