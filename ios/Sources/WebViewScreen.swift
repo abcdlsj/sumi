@@ -3,113 +3,43 @@ import SwiftUI
 import WebKit
 
 struct WebViewScreen: View {
-    let loadURL: URL
+    let loadURL: URL?
     let displayURL: URL
+    let reloadToken: UUID
+    @Binding var isReady: Bool
+    @Binding var loadError: String?
     let onSwitchServer: () -> Void
-
-    @State private var isLoading = true
-    @State private var loadError: String?
-    @State private var reloadToken = UUID()
+    let onReload: () -> Void
 
     var body: some View {
-        ZStack {
-            SumiTheme.bg
-                .ignoresSafeArea()
-
-            SumiWebView(
-                url: loadURL,
-                displayURL: displayURL,
-                reloadToken: reloadToken,
-                isLoading: $isLoading,
-                loadError: $loadError,
-                onSwitchServer: onSwitchServer,
-                onReload: {
-                    loadError = nil
-                    reloadToken = UUID()
-                }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(edges: .bottom)
-
-            if isLoading && loadError == nil {
-                ProgressView()
-                    .tint(SumiTheme.accent)
-            }
-
-            if let loadError {
-                offlineOverlay(message: loadError)
-            }
-        }
-    }
-
-    private func offlineOverlay(message: String) -> some View {
-        VStack(spacing: 16) {
-            SumiBrandMark(size: 46)
-                .opacity(0.9)
-
-            VStack(spacing: 6) {
-                Text("Couldn't reach server")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(SumiTheme.fg)
-
-                Text(ServerStore.displayLabel(for: displayURL))
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(SumiTheme.fgSecondary)
-
-                Text(message)
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(SumiTheme.fgSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
-                    .padding(.horizontal, 28)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    loadError = nil
-                    reloadToken = UUID()
-                } label: {
-                    Text("Retry")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 20)
-                        .frame(height: 44)
-                        .background(SumiTheme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                Button(action: onSwitchServer) {
-                    Text("Switch Server")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(SumiTheme.fg)
-                        .padding(.horizontal, 18)
-                        .frame(height: 44)
-                        .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(SumiTheme.lineStrong, lineWidth: 1)
-                        )
-                }
-            }
-            .padding(.top, 6)
-        }
+        SumiWebView(
+            url: loadURL,
+            displayURL: displayURL,
+            reloadToken: reloadToken,
+            isReady: $isReady,
+            loadError: $loadError,
+            onSwitchServer: onSwitchServer,
+            onReload: onReload
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(SumiTheme.bg.ignoresSafeArea())
+        .background(SumiTheme.bg)
+        .ignoresSafeArea(edges: .bottom)
     }
 }
 
 private struct SumiWebView: UIViewRepresentable {
-    let url: URL
+    let url: URL?
     let displayURL: URL
     let reloadToken: UUID
-    @Binding var isLoading: Bool
+    @Binding var isReady: Bool
     @Binding var loadError: String?
     let onSwitchServer: () -> Void
     let onReload: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
-            serverOrigin: originString(url),
-            isLoading: $isLoading,
+            serverOrigin: url.map(originString) ?? "",
+            isReady: $isReady,
             loadError: $loadError,
             onSwitchServer: onSwitchServer,
             onReload: onReload
@@ -136,19 +66,27 @@ private struct SumiWebView: UIViewRepresentable {
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.keyboardDismissMode = .interactive
+        // Deliver touches immediately to web content so edge-swipe back and taps don't lag behind scrollView delay.
+        webView.scrollView.delaysContentTouches = false
+        webView.scrollView.canCancelContentTouches = true
         webView.hideInputAccessoryView()
 
-        context.coordinator.loadedURL = url
         context.coordinator.loadedDisplayURL = displayURL
         context.coordinator.lastReloadToken = reloadToken
-        webView.load(URLRequest(url: url))
+        if let url {
+            context.coordinator.loadedURL = url
+            webView.load(URLRequest(url: url))
+        }
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.serverOrigin = originString(url)
+        context.coordinator.serverOrigin = url.map(originString) ?? ""
         context.coordinator.onSwitchServer = onSwitchServer
         context.coordinator.onReload = onReload
+
+        guard let url else { return }
+
         if context.coordinator.loadedURL != url
             || context.coordinator.loadedDisplayURL != displayURL
             || context.coordinator.lastReloadToken != reloadToken {
@@ -196,20 +134,20 @@ private struct SumiWebView: UIViewRepresentable {
         var loadedURL: URL?
         var loadedDisplayURL: URL?
         var lastReloadToken: UUID?
-        @Binding var isLoading: Bool
+        @Binding var isReady: Bool
         @Binding var loadError: String?
         var onSwitchServer: () -> Void
         var onReload: () -> Void
 
         init(
             serverOrigin: String,
-            isLoading: Binding<Bool>,
+            isReady: Binding<Bool>,
             loadError: Binding<String?>,
             onSwitchServer: @escaping () -> Void,
             onReload: @escaping () -> Void
         ) {
             self.serverOrigin = serverOrigin
-            self._isLoading = isLoading
+            self._isReady = isReady
             self._loadError = loadError
             self.onSwitchServer = onSwitchServer
             self.onReload = onReload
@@ -229,12 +167,11 @@ private struct SumiWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            isLoading = true
             loadError = nil
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            isLoading = false
+            isReady = true
             loadError = nil
         }
 
@@ -243,7 +180,6 @@ private struct SumiWebView: UIViewRepresentable {
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
                 return
             }
-            isLoading = false
             loadError = error.localizedDescription
         }
 
@@ -252,7 +188,6 @@ private struct SumiWebView: UIViewRepresentable {
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
                 return
             }
-            isLoading = false
             loadError = error.localizedDescription
         }
 

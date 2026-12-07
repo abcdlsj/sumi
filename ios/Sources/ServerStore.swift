@@ -103,6 +103,7 @@ final class ServerStore: ObservableObject {
 
         preparingTailnet = true
         tailnetPrepError = nil
+        tailnet.preconfigureTarget(activeURL)
         Task {
             do {
                 let localProxy = try await tailnet.setTarget(activeURL)

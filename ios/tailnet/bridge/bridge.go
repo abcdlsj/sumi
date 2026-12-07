@@ -16,6 +16,7 @@ import (
 
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
 
@@ -56,31 +57,44 @@ type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 // Manager owns the user-space tsnet.Server and the loopback HTTP reverse proxy.
 type Manager struct {
 	mu       sync.RWMutex
+	starting bool
 	srv      *tsnet.Server
 	lc       *local.Client
 	stateDir string
 
-	listener net.Listener
-	httpSrv  *http.Server
-	proxyURL string
-	target   *url.URL
+	listener  net.Listener
+	httpSrv   *http.Server
+	transport *http.Transport
+	proxyURL  string
+	target    *url.URL
 
 	cancelWatch context.CancelFunc
 	status      Status
+	notifyCh    chan struct{}
+	prewarmed   string
 }
 
 // NewManager creates an idle Manager.
 func NewManager() *Manager {
 	return &Manager{
-		status: Status{State: StateStopped},
+		status:   Status{State: StateStopped},
+		notifyCh: make(chan struct{}),
 	}
 }
 
+// broadcastLocked wakes all WaitReady callers. Caller must hold m.mu.
+func (m *Manager) broadcastLocked() {
+	if m.notifyCh != nil {
+		close(m.notifyCh)
+	}
+	m.notifyCh = make(chan struct{})
+}
+
 // Start boots the embedded tsnet node and loopback reverse proxy.
-// Calling Start while already running returns the current status.
+// Calling Start while already starting or running returns the current status.
 func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 	m.mu.Lock()
-	if m.srv != nil {
+	if m.srv != nil || m.starting {
 		st := m.status
 		m.mu.Unlock()
 		return st, nil
@@ -88,10 +102,14 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 
 	stateDir = strings.TrimSpace(stateDir)
 	if stateDir == "" {
+		m.status = Status{State: StateError, LastError: "state directory is required"}
+		m.broadcastLocked()
 		m.mu.Unlock()
 		return Status{State: StateError, LastError: "state directory is required"}, errors.New("state directory is required")
 	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		m.status = Status{State: StateError, LastError: err.Error()}
+		m.broadcastLocked()
 		m.mu.Unlock()
 		return Status{State: StateError, LastError: err.Error()}, err
 	}
@@ -100,6 +118,30 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 	if hostname == "" {
 		hostname = "sumi-ios"
 	}
+
+	// Bind the loopback listener early so proxyURL is available immediately while tsnet initializes.
+	ln, proxyURL, err := listenLoopback(PreferredProxyPort)
+	if err != nil {
+		m.status = Status{State: StateError, LastError: err.Error()}
+		m.broadcastLocked()
+		m.mu.Unlock()
+		return Status{State: StateError, LastError: err.Error()}, err
+	}
+
+	m.starting = true
+	m.stateDir = stateDir
+	m.listener = ln
+	m.proxyURL = proxyURL
+	m.prewarmed = ""
+	m.status = Status{
+		State:    StateStarting,
+		ProxyURL: proxyURL,
+	}
+	if m.target != nil {
+		m.status.TargetURL = m.target.String()
+	}
+	m.broadcastLocked()
+	m.mu.Unlock()
 
 	srv := &tsnet.Server{
 		Dir:       stateDir,
@@ -110,6 +152,13 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 		UserLogf:  func(string, ...any) {},
 	}
 	if err := srv.Start(); err != nil {
+		_ = ln.Close()
+		m.mu.Lock()
+		m.starting = false
+		m.listener = nil
+		m.proxyURL = ""
+		m.status = Status{State: StateError, LastError: err.Error()}
+		m.broadcastLocked()
 		m.mu.Unlock()
 		return Status{State: StateError, LastError: err.Error()}, err
 	}
@@ -117,36 +166,37 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 	lc, err := srv.LocalClient()
 	if err != nil {
 		_ = srv.Close()
+		_ = ln.Close()
+		m.mu.Lock()
+		m.starting = false
+		m.listener = nil
+		m.proxyURL = ""
+		m.status = Status{State: StateError, LastError: err.Error()}
+		m.broadcastLocked()
 		m.mu.Unlock()
 		return Status{State: StateError, LastError: err.Error()}, err
 	}
 
-	ln, proxyURL, err := listenLoopback(PreferredProxyPort)
-	if err != nil {
+	httpSrv, transport := m.newProxyServer(srv.Dial)
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+
+	m.mu.Lock()
+	if !m.starting {
+		// Stop() was called concurrently while srv.Start() was in flight.
+		m.mu.Unlock()
+		cancelWatch()
+		_ = ln.Close()
 		_ = srv.Close()
-		m.mu.Unlock()
-		return Status{State: StateError, LastError: err.Error()}, err
+		return Status{State: StateStopped}, nil
 	}
-
+	m.starting = false
 	m.srv = srv
 	m.lc = lc
-	m.stateDir = stateDir
-	m.listener = ln
-	m.proxyURL = proxyURL
-	m.status = Status{
-		State:    StateStarting,
-		ProxyURL: proxyURL,
-	}
-	if m.target != nil {
-		m.status.TargetURL = m.target.String()
-	}
-
-	httpSrv := m.newProxyServer(srv.Dial)
 	m.httpSrv = httpSrv
-
-	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	m.transport = transport
 	m.cancelWatch = cancelWatch
 	st := m.status
+	m.broadcastLocked()
 	m.mu.Unlock()
 
 	go func() {
@@ -155,6 +205,43 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 	go m.watchLoop(watchCtx, lc)
 
 	return st, nil
+}
+
+// WaitReady blocks until the Tailnet node reaches a terminal startup state
+// (running, needs_login with auth URL or error, error, or stopped) or until timeoutMs elapses.
+func (m *Manager) WaitReady(timeoutMs int) Status {
+	if timeoutMs <= 0 {
+		return m.Status()
+	}
+	timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
+	defer timer.Stop()
+
+	for {
+		m.mu.RLock()
+		st := m.status
+		ch := m.notifyCh
+		m.mu.RUnlock()
+
+		if isWaitTerminal(st) {
+			return st
+		}
+		select {
+		case <-ch:
+		case <-timer.C:
+			return m.Status()
+		}
+	}
+}
+
+func isWaitTerminal(st Status) bool {
+	switch st.State {
+	case StateRunning, StateError, StateStopped:
+		return true
+	case StateNeedsLogin:
+		return st.AuthURL != "" || st.LastError != ""
+	default:
+		return false
+	}
 }
 
 // startProxyOnly is used in tests to start just the loopback reverse proxy with a custom dialer.
@@ -168,9 +255,11 @@ func (m *Manager) startProxyOnly(port int, dial dialFunc) (string, error) {
 	m.listener = ln
 	m.proxyURL = proxyURL
 	m.status.ProxyURL = proxyURL
-	m.httpSrv = m.newProxyServer(dial)
+	httpSrv, transport := m.newProxyServer(dial)
+	m.httpSrv = httpSrv
+	m.transport = transport
 	go func() {
-		_ = m.httpSrv.Serve(ln)
+		_ = httpSrv.Serve(ln)
 	}()
 	return proxyURL, nil
 }
@@ -184,6 +273,7 @@ func (m *Manager) Status() Status {
 }
 
 // SetTarget sets the upstream Sumi server URL forwarded by the local loopback proxy.
+// It may be called before or during Start so the node can prewarm the target as soon as it is running.
 func (m *Manager) SetTarget(raw string) TargetResult {
 	parsed, err := normalizeTargetURL(raw)
 	if err != nil {
@@ -194,10 +284,19 @@ func (m *Manager) SetTarget(raw string) TargetResult {
 	m.target = parsed
 	m.status.TargetURL = parsed.String()
 	proxyURL := m.proxyURL
+	isRunning := m.status.State == StateRunning
+	transport := m.transport
 	m.mu.Unlock()
 
+	if isRunning && transport != nil {
+		go m.prewarmTarget(parsed, transport)
+	}
+
 	if proxyURL == "" {
-		return TargetResult{OK: false, Error: "tailnet proxy is not running"}
+		return TargetResult{
+			OK:        true,
+			TargetURL: parsed.String(),
+		}
 	}
 	return TargetResult{
 		OK:        true,
@@ -234,17 +333,22 @@ func (m *Manager) Logout() error {
 // Stop shuts down the loopback proxy and tsnet node.
 func (m *Manager) Stop() error {
 	m.mu.Lock()
+	m.starting = false
 	cancelWatch := m.cancelWatch
 	m.cancelWatch = nil
 	httpSrv := m.httpSrv
 	m.httpSrv = nil
+	transport := m.transport
+	m.transport = nil
 	ln := m.listener
 	m.listener = nil
 	srv := m.srv
 	m.srv = nil
 	m.lc = nil
 	m.proxyURL = ""
+	m.prewarmed = ""
 	m.status = Status{State: StateStopped}
+	m.broadcastLocked()
 	m.mu.Unlock()
 
 	if cancelWatch != nil {
@@ -254,6 +358,9 @@ func (m *Manager) Stop() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = httpSrv.Shutdown(ctx)
 		cancel()
+	}
+	if transport != nil {
+		transport.CloseIdleConnections()
 	}
 	if ln != nil {
 		_ = ln.Close()
@@ -270,18 +377,19 @@ func FreeMemory() {
 }
 
 func (m *Manager) watchLoop(ctx context.Context, lc *local.Client) {
-	// Start an IPN bus watcher for instant BrowseToURL / state notifications.
+	// Start an IPN bus watcher for 0ms state, self-node, and BrowseToURL notifications.
 	go func() {
+		mask := ipn.NotifyInitialState | ipn.NotifyNoPrivateKeys | ipn.NotifyInitialStatus
 		for {
 			if ctx.Err() != nil {
 				return
 			}
-			watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState|ipn.NotifyNoPrivateKeys)
+			watcher, err := lc.WatchIPNBus(ctx, mask)
 			if err != nil {
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(1 * time.Second):
+				case <-time.After(300 * time.Millisecond):
 					continue
 				}
 			}
@@ -291,51 +399,153 @@ func (m *Manager) watchLoop(ctx context.Context, lc *local.Client) {
 					_ = watcher.Close()
 					break
 				}
-				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
-					m.mu.Lock()
-					m.status.AuthURL = *n.BrowseToURL
-					if m.status.State != StateRunning {
-						m.status.State = StateNeedsLogin
-					}
-					m.mu.Unlock()
-				}
-				if n.State != nil {
-					m.refreshStatus(ctx, lc)
-				}
+				m.handleIPNNotify(ctx, lc, n)
 			}
 		}
 	}()
 
-	ticker := time.NewTicker(750 * time.Millisecond)
-	defer ticker.Stop()
-
 	m.refreshStatus(ctx, lc)
 	for {
+		m.mu.RLock()
+		running := m.status.State == StateRunning
+		m.mu.RUnlock()
+
+		interval := 500 * time.Millisecond
+		if running {
+			interval = 5 * time.Second
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(interval):
 			m.refreshStatus(ctx, lc)
 		}
 	}
 }
 
+func (m *Manager) handleIPNNotify(ctx context.Context, lc *local.Client, n ipn.Notify) {
+	if n.InitialStatus != nil {
+		m.applyIPNStatus(n.InitialStatus)
+	}
+
+	var becameRunning bool
+	var needMetadata bool
+	var target *url.URL
+	var transport *http.Transport
+
+	m.mu.Lock()
+	changed := false
+	prevState := m.status.State
+
+	if n.BrowseToURL != nil && *n.BrowseToURL != "" {
+		if m.status.AuthURL != *n.BrowseToURL {
+			m.status.AuthURL = *n.BrowseToURL
+			changed = true
+		}
+		if m.status.State != StateRunning && m.status.State != StateNeedsLogin {
+			m.status.State = StateNeedsLogin
+			changed = true
+		}
+	}
+
+	if n.SelfChange != nil {
+		if dns := strings.TrimSuffix(n.SelfChange.Name, "."); dns != "" && m.status.DNSName != dns {
+			m.status.DNSName = dns
+			changed = true
+		}
+		for _, pfx := range n.SelfChange.Addresses {
+			addr := pfx.Addr()
+			if addr.Is4() {
+				if s := addr.String(); m.status.SelfIP != s {
+					m.status.SelfIP = s
+					changed = true
+				}
+				break
+			}
+		}
+	}
+
+	if n.State != nil {
+		switch *n.State {
+		case ipn.Running:
+			if m.status.State != StateRunning {
+				m.status.State = StateRunning
+				m.status.AuthURL = ""
+				m.status.LastError = ""
+				changed = true
+			}
+			if m.status.SelfIP == "" || m.status.TailnetName == "" {
+				needMetadata = true
+			}
+		case ipn.NeedsLogin:
+			if m.status.State != StateNeedsLogin {
+				m.status.State = StateNeedsLogin
+				m.status.LastError = ""
+				changed = true
+			}
+		case ipn.NeedsMachineAuth:
+			m.status.State = StateNeedsLogin
+			m.status.LastError = "Device requires approval in your Tailscale admin console."
+			changed = true
+		case ipn.Starting, ipn.Stopped, ipn.NoState:
+			next := StateStarting
+			if m.status.AuthURL != "" {
+				next = StateNeedsLogin
+			}
+			if m.status.State != next {
+				m.status.State = next
+				changed = true
+			}
+		}
+	}
+
+	if changed {
+		m.broadcastLocked()
+	}
+	if prevState != StateRunning && m.status.State == StateRunning {
+		becameRunning = true
+		target = m.target
+		transport = m.transport
+	}
+	m.mu.Unlock()
+
+	if becameRunning && target != nil && transport != nil {
+		go m.prewarmTarget(target, transport)
+	}
+	if needMetadata {
+		go m.refreshStatus(ctx, lc)
+	}
+}
+
 func (m *Manager) refreshStatus(ctx context.Context, lc *local.Client) {
 	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	st, err := lc.Status(qctx)
+	st, err := lc.StatusWithoutPeers(qctx)
 	cancel()
 	if err != nil {
 		if ctx.Err() != nil {
 			return
 		}
 		m.mu.Lock()
-		m.status.LastError = err.Error()
+		if m.status.LastError != err.Error() {
+			m.status.LastError = err.Error()
+			m.broadcastLocked()
+		}
 		m.mu.Unlock()
 		return
 	}
+	m.applyIPNStatus(st)
+}
+
+func (m *Manager) applyIPNStatus(st *ipnstate.Status) {
+	if st == nil {
+		return
+	}
+	var becameRunning bool
+	var target *url.URL
+	var transport *http.Transport
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	prev := m.status
 
 	if st.AuthURL != "" {
 		m.status.AuthURL = st.AuthURL
@@ -380,13 +590,60 @@ func (m *Manager) refreshStatus(ctx context.Context, lc *local.Client) {
 			m.status.State = StateStarting
 		}
 	}
+
+	if m.status != prev {
+		m.broadcastLocked()
+	}
+	if prev.State != StateRunning && m.status.State == StateRunning {
+		becameRunning = true
+		target = m.target
+		transport = m.transport
+	}
+	m.mu.Unlock()
+
+	if becameRunning && target != nil && transport != nil {
+		go m.prewarmTarget(target, transport)
+	}
 }
 
-func (m *Manager) newProxyServer(dial dialFunc) *http.Server {
+// prewarmTarget opens a keep-alive connection to the upstream Sumi server as soon as tsnet
+// reaches Running so the WireGuard peer handshake and TLS negotiation finish in parallel with WKWebView.
+func (m *Manager) prewarmTarget(target *url.URL, transport *http.Transport) {
+	if target == nil || transport == nil {
+		return
+	}
+	key := target.String()
+	m.mu.Lock()
+	if m.prewarmed == key {
+		m.mu.Unlock()
+		return
+	}
+	m.prewarmed = key
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+
+	probeURL := *target
+	probeURL.Path = singleJoiningSlash(target.Path, "/api/v1/health")
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, probeURL.String(), nil)
+	if err != nil {
+		return
+	}
+	client := &http.Client{Transport: transport}
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	_ = resp.Body.Close()
+}
+
+func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) {
 	transport := &http.Transport{
 		DialContext:           dial,
-		ForceAttemptHTTP2:     false,
+		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
@@ -460,7 +717,7 @@ func (m *Manager) newProxyServer(dial dialFunc) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
-	}
+	}, transport
 }
 
 func listenLoopback(preferredPort int) (net.Listener, string, error) {

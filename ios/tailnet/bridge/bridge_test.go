@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"tailscale.com/ipn/ipnstate"
 )
 
 func TestRewriteSetCookie(t *testing.T) {
@@ -152,4 +155,60 @@ func TestNormalizeTargetURL(t *testing.T) {
 	if _, err := normalizeTargetURL("   "); err == nil {
 		t.Fatal("expected error for empty URL")
 	}
+}
+
+func TestWaitReadyWakesImmediatelyAndPrewarmsTarget(t *testing.T) {
+	var headHits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead && r.URL.Path == "/api/v1/health" {
+			headHits.Add(1)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	// Pre-configure target before proxy or running state is ready.
+	preRes := mgr.SetTarget(upstream.URL)
+	if !preRes.OK || preRes.TargetURL != upstream.URL {
+		t.Fatalf("expected early SetTarget to succeed, got %+v", preRes)
+	}
+
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	if _, err := mgr.startProxyOnly(0, dialer.DialContext); err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+
+	mgr.mu.Lock()
+	mgr.status.State = StateStarting
+	mgr.mu.Unlock()
+
+	done := make(chan Status, 1)
+	start := time.Now()
+	go func() {
+		done <- mgr.WaitReady(5000)
+	}()
+
+	time.Sleep(40 * time.Millisecond)
+	mgr.applyIPNStatus(&ipnstate.Status{BackendState: "Running"})
+
+	got := <-done
+	elapsed := time.Since(start)
+	if got.State != StateRunning {
+		t.Fatalf("expected running state, got %+v", got)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("WaitReady woke too slowly: %v", elapsed)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if headHits.Load() > 0 {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("expected prewarm HEAD /api/v1/health request after transitioning to Running")
 }

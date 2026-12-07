@@ -48,6 +48,11 @@ func SumiTailnetStatus() *C.char {
 	return toJSONCString(manager().Status())
 }
 
+//export SumiTailnetWaitReady
+func SumiTailnetWaitReady(timeoutMs C.int) *C.char {
+	return toJSONCString(manager().WaitReady(int(timeoutMs)))
+}
+
 //export SumiTailnetSetTarget
 func SumiTailnetSetTarget(targetURL *C.char) *C.char {
 	res := manager().SetTarget(C.GoString(targetURL))

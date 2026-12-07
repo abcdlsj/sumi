@@ -231,13 +231,26 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         }
     }
 
+    func preconfigureTarget(_ targetURL: URL) {
+        guard Self.isAvailable else { return }
+        let raw = targetURL.absoluteString
+        Task.detached(priority: .userInitiated) {
+            _ = Self.callSetTarget(raw)
+        }
+    }
+
     func setTarget(_ targetURL: URL) async throws -> URL {
         guard Self.isAvailable else {
             throw TailnetError.unavailable
         }
+        // Register target immediately so Go can prewarm WG/TLS as soon as tsnet reaches Running.
+        let raw = targetURL.absoluteString
+        _ = await Task.detached(priority: .userInitiated) {
+            Self.callSetTarget(raw)
+        }.value
+
         try await waitUntilRunning(timeout: 15)
 
-        let raw = targetURL.absoluteString
         let res = await Task.detached(priority: .userInitiated) {
             Self.callSetTarget(raw)
         }.value
@@ -259,8 +272,9 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
 
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let cur = await Task.detached(priority: .utility) {
-                Self.callStatus()
+            let remainingMs = max(250, Int32(deadline.timeIntervalSinceNow * 1000))
+            let cur = await Task.detached(priority: .userInitiated) {
+                Self.callWaitReady(timeoutMs: min(remainingMs, 5000))
             }.value
             applyStatus(cur)
 
@@ -273,7 +287,10 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             if cur.state == "error" {
                 throw TailnetError.notRunning(cur.lastError ?? "Built-in Tailnet failed to start.")
             }
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            if cur.state == "stopped" {
+                // Start() may still be dispatching on another task; yield briefly before re-waiting.
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
         }
         throw TailnetError.notRunning("Built-in Tailnet is still connecting. Try again in a moment.")
     }
@@ -295,13 +312,14 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.enabled else { return }
+                let wasRunning = self.status.isRunning
                 let next = await Task.detached(priority: .utility) {
-                    Self.callStatus()
+                    wasRunning ? Self.callStatus() : Self.callWaitReady(timeoutMs: 2500)
                 }.value
                 if Task.isCancelled { return }
                 self.applyStatus(next)
 
-                let intervalNs: UInt64 = next.isRunning ? 3_000_000_000 : 600_000_000
+                let intervalNs: UInt64 = next.isRunning ? 5_000_000_000 : 1_000_000_000
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }
@@ -380,6 +398,14 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     private nonisolated static func callStatus() -> TailnetStatus {
         #if canImport(SumiTailnet)
         return decodeCString(SumiTailnetStatus(), as: TailnetStatus.self) ?? .stopped
+        #else
+        return .stopped
+        #endif
+    }
+
+    private nonisolated static func callWaitReady(timeoutMs: Int32) -> TailnetStatus {
+        #if canImport(SumiTailnet)
+        return decodeCString(SumiTailnetWaitReady(timeoutMs), as: TailnetStatus.self) ?? .stopped
         #else
         return .stopped
         #endif
