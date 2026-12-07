@@ -8,8 +8,8 @@ OUT_XCFW="$OUT_DIR/SumiTailnet.xcframework"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sumi-tailnet.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-# Trim unused Tailscale subsystems to keep iOS binary size and memory lean.
-TS_TAGS="ts_omit_aws,ts_omit_bird,ts_omit_capture,ts_omit_dbus,ts_omit_drive,ts_omit_kube,ts_omit_serve,ts_omit_ssh,ts_omit_syspolicy,ts_omit_taildrop,ts_omit_tpm,ts_omit_wakeonlan,ts_omit_webclient"
+# Trim unused Tailscale subsystems to keep iOS binary size, startup I/O, and memory lean.
+TS_TAGS="ts_omit_acme,ts_omit_aws,ts_omit_bird,ts_omit_captiveportal,ts_omit_capture,ts_omit_clientmetrics,ts_omit_clientupdate,ts_omit_cloud,ts_omit_dbus,ts_omit_drive,ts_omit_kube,ts_omit_logtail,ts_omit_netlog,ts_omit_peerapiserver,ts_omit_portlist,ts_omit_portmapper,ts_omit_posture,ts_omit_serve,ts_omit_ssh,ts_omit_syspolicy,ts_omit_taildrop,ts_omit_tailnetlock,ts_omit_tpm,ts_omit_wakeonlan,ts_omit_webclient"
 
 build_slice() {
   local sdk="$1"

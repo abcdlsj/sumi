@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -32,16 +34,31 @@ const (
 	StateError      = "error"
 )
 
+// StartupMetrics records timing and route diagnostics for the current Tailnet session.
+type StartupMetrics struct {
+	SrvStartMs        int64  `json:"srv_start_ms,omitempty"`
+	ControlReadyMs    int64  `json:"control_ready_ms,omitempty"`
+	DirectRaceMs      int64  `json:"direct_race_ms,omitempty"`
+	DirectWinner      bool   `json:"direct_winner,omitempty"`
+	Route             string `json:"route,omitempty"`
+	NetmapCacheFound  bool   `json:"netmap_cache_found,omitempty"`
+	SystemProxy       string `json:"system_proxy,omitempty"`
+	AssetCacheHits    int64  `json:"asset_cache_hits,omitempty"`
+	AssetCacheEntries int    `json:"asset_cache_entries,omitempty"`
+}
+
 // Status describes the current embedded Tailnet and local proxy state.
 type Status struct {
-	State       string `json:"state"`
-	SelfIP      string `json:"self_ip,omitempty"`
-	DNSName     string `json:"dns_name,omitempty"`
-	TailnetName string `json:"tailnet_name,omitempty"`
-	AuthURL     string `json:"auth_url,omitempty"`
-	ProxyURL    string `json:"proxy_url,omitempty"`
-	TargetURL   string `json:"target_url,omitempty"`
-	LastError   string `json:"last_error,omitempty"`
+	State       string          `json:"state"`
+	DirectReady bool            `json:"direct_ready,omitempty"`
+	SelfIP      string          `json:"self_ip,omitempty"`
+	DNSName     string          `json:"dns_name,omitempty"`
+	TailnetName string          `json:"tailnet_name,omitempty"`
+	AuthURL     string          `json:"auth_url,omitempty"`
+	ProxyURL    string          `json:"proxy_url,omitempty"`
+	TargetURL   string          `json:"target_url,omitempty"`
+	LastError   string          `json:"last_error,omitempty"`
+	Metrics     *StartupMetrics `json:"metrics,omitempty"`
 }
 
 // TargetResult is returned by SetTarget.
@@ -54,9 +71,12 @@ type TargetResult struct {
 
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
+type origPathKey struct{}
+
 // Manager owns the user-space tsnet.Server and the loopback HTTP reverse proxy.
 type Manager struct {
 	mu       sync.RWMutex
+	startGen uint64
 	starting bool
 	srv      *tsnet.Server
 	lc       *local.Client
@@ -67,11 +87,27 @@ type Manager struct {
 	transport *http.Transport
 	proxyURL  string
 	target    *url.URL
+	cache     *assetCache
 
+	watchCtx    context.Context
 	cancelWatch context.CancelFunc
 	status      Status
 	notifyCh    chan struct{}
 	prewarmed   string
+
+	// Direct-race state: when the target is directly reachable (e.g. home Wi-Fi or system VPN),
+	// traffic bypasses tsnet startup latency while tsnet warms up in the background as failover.
+	directOK     bool
+	directTarget string
+	directRaced  string
+
+	// Startup diagnostics.
+	startAt          time.Time
+	srvStartMs       int64
+	controlReadyMs   int64
+	directRaceMs     int64
+	directWinner     bool
+	netmapCacheFound bool
 }
 
 // NewManager creates an idle Manager.
@@ -82,7 +118,7 @@ func NewManager() *Manager {
 	}
 }
 
-// broadcastLocked wakes all WaitReady callers. Caller must hold m.mu.
+// broadcastLocked wakes all WaitReady and dialUpstream callers. Caller must hold m.mu.
 func (m *Manager) broadcastLocked() {
 	if m.notifyCh != nil {
 		close(m.notifyCh)
@@ -90,12 +126,39 @@ func (m *Manager) broadcastLocked() {
 	m.notifyCh = make(chan struct{})
 }
 
-// Start boots the embedded tsnet node and loopback reverse proxy.
+func (m *Manager) snapshotStatusLocked() Status {
+	st := m.status
+	if st.State != StateStopped {
+		route := "starting"
+		if m.directOK && m.target != nil && m.directTarget == m.target.String() {
+			route = "direct"
+		} else if st.State == StateRunning {
+			route = "tsnet"
+		}
+		st.Metrics = &StartupMetrics{
+			SrvStartMs:        m.srvStartMs,
+			ControlReadyMs:    m.controlReadyMs,
+			DirectRaceMs:      m.directRaceMs,
+			DirectWinner:      m.directWinner,
+			Route:             route,
+			NetmapCacheFound:  m.netmapCacheFound,
+			SystemProxy:       currentSystemProxyLabel(),
+			AssetCacheHits:    m.cache.Hits(),
+			AssetCacheEntries: m.cache.Entries(),
+		}
+	}
+	return st
+}
+
+// Start boots the loopback reverse proxy immediately (0ms) and starts the embedded tsnet node
+// asynchronously in the background so WKWebView can load cached static assets in parallel.
 // Calling Start while already starting or running returns the current status.
 func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
+	initSystemProxyHook()
+
 	m.mu.Lock()
 	if m.srv != nil || m.starting {
-		st := m.status
+		st := m.snapshotStatusLocked()
 		m.mu.Unlock()
 		return st, nil
 	}
@@ -119,7 +182,7 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 		hostname = "sumi-ios"
 	}
 
-	// Bind the loopback listener early so proxyURL is available immediately while tsnet initializes.
+	// Bind and serve the loopback listener immediately so proxyURL is live at 0ms.
 	ln, proxyURL, err := listenLoopback(PreferredProxyPort)
 	if err != nil {
 		m.status = Status{State: StateError, LastError: err.Error()}
@@ -128,87 +191,119 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 		return Status{State: StateError, LastError: err.Error()}, err
 	}
 
+	cache, _ := newAssetCache(filepath.Join(stateDir, "http-cache"))
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	httpSrv, transport := m.newProxyServer(m.dialUpstream)
+
+	m.startGen++
+	gen := m.startGen
 	m.starting = true
 	m.stateDir = stateDir
 	m.listener = ln
+	m.httpSrv = httpSrv
+	m.transport = transport
 	m.proxyURL = proxyURL
+	m.cache = cache
+	m.watchCtx = watchCtx
+	m.cancelWatch = cancelWatch
 	m.prewarmed = ""
+	m.directOK = false
+	m.directTarget = ""
+	m.directRaced = ""
+
+	m.startAt = time.Now()
+	m.srvStartMs = 0
+	m.controlReadyMs = 0
+	m.directRaceMs = 0
+	m.directWinner = false
+	m.netmapCacheFound = hasNetmapCache(stateDir)
+
 	m.status = Status{
 		State:    StateStarting,
 		ProxyURL: proxyURL,
 	}
-	if m.target != nil {
-		m.status.TargetURL = m.target.String()
+	target := m.target
+	if target != nil {
+		m.status.TargetURL = target.String()
 	}
-	m.broadcastLocked()
-	m.mu.Unlock()
-
-	srv := &tsnet.Server{
-		Dir:       stateDir,
-		Hostname:  hostname,
-		AuthKey:   strings.TrimSpace(authKey),
-		Ephemeral: false,
-		Logf:      func(string, ...any) {},
-		UserLogf:  func(string, ...any) {},
-	}
-	if err := srv.Start(); err != nil {
-		_ = ln.Close()
-		m.mu.Lock()
-		m.starting = false
-		m.listener = nil
-		m.proxyURL = ""
-		m.status = Status{State: StateError, LastError: err.Error()}
-		m.broadcastLocked()
-		m.mu.Unlock()
-		return Status{State: StateError, LastError: err.Error()}, err
-	}
-
-	lc, err := srv.LocalClient()
-	if err != nil {
-		_ = srv.Close()
-		_ = ln.Close()
-		m.mu.Lock()
-		m.starting = false
-		m.listener = nil
-		m.proxyURL = ""
-		m.status = Status{State: StateError, LastError: err.Error()}
-		m.broadcastLocked()
-		m.mu.Unlock()
-		return Status{State: StateError, LastError: err.Error()}, err
-	}
-
-	httpSrv, transport := m.newProxyServer(srv.Dial)
-	watchCtx, cancelWatch := context.WithCancel(context.Background())
-
-	m.mu.Lock()
-	if !m.starting {
-		// Stop() was called concurrently while srv.Start() was in flight.
-		m.mu.Unlock()
-		cancelWatch()
-		_ = ln.Close()
-		_ = srv.Close()
-		return Status{State: StateStopped}, nil
-	}
-	m.starting = false
-	m.srv = srv
-	m.lc = lc
-	m.httpSrv = httpSrv
-	m.transport = transport
-	m.cancelWatch = cancelWatch
-	st := m.status
+	st := m.snapshotStatusLocked()
 	m.broadcastLocked()
 	m.mu.Unlock()
 
 	go func() {
 		_ = httpSrv.Serve(ln)
 	}()
-	go m.watchLoop(watchCtx, lc)
+
+	if target != nil {
+		go m.raceDirect(gen, watchCtx, target)
+	}
+	go m.bootTSNet(gen, watchCtx, stateDir, hostname, strings.TrimSpace(authKey))
 
 	return st, nil
 }
 
-// WaitReady blocks until the Tailnet node reaches a terminal startup state
-// (running, needs_login with auth URL or error, error, or stopped) or until timeoutMs elapses.
+func (m *Manager) bootTSNet(gen uint64, watchCtx context.Context, stateDir, hostname, authKey string) {
+	srvStartBegin := time.Now()
+	srv := &tsnet.Server{
+		Dir:       stateDir,
+		Hostname:  hostname,
+		AuthKey:   authKey,
+		Ephemeral: false,
+		Logf:      func(string, ...any) {},
+		UserLogf:  func(string, ...any) {},
+	}
+	if err := srv.Start(); err != nil {
+		m.mu.Lock()
+		if m.startGen != gen {
+			m.mu.Unlock()
+			return
+		}
+		m.starting = false
+		m.status.State = StateError
+		m.status.LastError = err.Error()
+		m.broadcastLocked()
+		m.mu.Unlock()
+		return
+	}
+
+	lc, err := srv.LocalClient()
+	if err != nil {
+		_ = srv.Close()
+		m.mu.Lock()
+		if m.startGen != gen {
+			m.mu.Unlock()
+			return
+		}
+		m.starting = false
+		m.status.State = StateError
+		m.status.LastError = err.Error()
+		m.broadcastLocked()
+		m.mu.Unlock()
+		return
+	}
+
+	srvElapsed := time.Since(srvStartBegin).Milliseconds()
+
+	m.mu.Lock()
+	if m.startGen != gen || !m.starting {
+		// Stop() was called concurrently while srv.Start() was in flight.
+		m.mu.Unlock()
+		_ = srv.Close()
+		return
+	}
+	m.starting = false
+	m.srv = srv
+	m.lc = lc
+	m.srvStartMs = srvElapsed
+	m.broadcastLocked()
+	m.mu.Unlock()
+
+	m.watchLoop(watchCtx, lc)
+}
+
+// WaitReady blocks until the local proxy is ready to forward upstream traffic
+// (either tsnet Running or Direct Race succeeded), or until a terminal state
+// (needs_login with auth URL or error, error, stopped) or timeoutMs elapses.
 func (m *Manager) WaitReady(timeoutMs int) Status {
 	if timeoutMs <= 0 {
 		return m.Status()
@@ -218,7 +313,7 @@ func (m *Manager) WaitReady(timeoutMs int) Status {
 
 	for {
 		m.mu.RLock()
-		st := m.status
+		st := m.snapshotStatusLocked()
 		ch := m.notifyCh
 		m.mu.RUnlock()
 
@@ -234,6 +329,9 @@ func (m *Manager) WaitReady(timeoutMs int) Status {
 }
 
 func isWaitTerminal(st Status) bool {
+	if st.DirectReady {
+		return true
+	}
 	switch st.State {
 	case StateRunning, StateError, StateStopped:
 		return true
@@ -267,13 +365,13 @@ func (m *Manager) startProxyOnly(port int, dial dialFunc) (string, error) {
 // Status returns a snapshot of the current Tailnet status.
 func (m *Manager) Status() Status {
 	m.mu.RLock()
-	st := m.status
+	st := m.snapshotStatusLocked()
 	m.mu.RUnlock()
 	return st
 }
 
 // SetTarget sets the upstream Sumi server URL forwarded by the local loopback proxy.
-// It may be called before or during Start so the node can prewarm the target as soon as it is running.
+// It may be called before or during Start so direct race and prewarm can begin immediately.
 func (m *Manager) SetTarget(raw string) TargetResult {
 	parsed, err := normalizeTargetURL(raw)
 	if err != nil {
@@ -281,13 +379,30 @@ func (m *Manager) SetTarget(raw string) TargetResult {
 	}
 
 	m.mu.Lock()
+	prevTarget := ""
+	if m.target != nil {
+		prevTarget = m.target.String()
+	}
+	nextTarget := parsed.String()
 	m.target = parsed
-	m.status.TargetURL = parsed.String()
+	m.status.TargetURL = nextTarget
+	if prevTarget != nextTarget {
+		m.directOK = false
+		m.directTarget = ""
+		m.directRaced = ""
+		m.status.DirectReady = false
+		m.prewarmed = ""
+	}
 	proxyURL := m.proxyURL
 	isRunning := m.status.State == StateRunning
 	transport := m.transport
+	watchCtx := m.watchCtx
+	gen := m.startGen
 	m.mu.Unlock()
 
+	if watchCtx != nil {
+		go m.raceDirect(gen, watchCtx, parsed)
+	}
 	if isRunning && transport != nil {
 		go m.prewarmTarget(parsed, transport)
 	}
@@ -295,13 +410,13 @@ func (m *Manager) SetTarget(raw string) TargetResult {
 	if proxyURL == "" {
 		return TargetResult{
 			OK:        true,
-			TargetURL: parsed.String(),
+			TargetURL: nextTarget,
 		}
 	}
 	return TargetResult{
 		OK:        true,
 		ProxyURL:  proxyURL,
-		TargetURL: parsed.String(),
+		TargetURL: nextTarget,
 	}
 }
 
@@ -333,9 +448,11 @@ func (m *Manager) Logout() error {
 // Stop shuts down the loopback proxy and tsnet node.
 func (m *Manager) Stop() error {
 	m.mu.Lock()
+	m.startGen++
 	m.starting = false
 	cancelWatch := m.cancelWatch
 	m.cancelWatch = nil
+	m.watchCtx = nil
 	httpSrv := m.httpSrv
 	m.httpSrv = nil
 	transport := m.transport
@@ -347,6 +464,9 @@ func (m *Manager) Stop() error {
 	m.lc = nil
 	m.proxyURL = ""
 	m.prewarmed = ""
+	m.directOK = false
+	m.directTarget = ""
+	m.directRaced = ""
 	m.status = Status{State: StateStopped}
 	m.broadcastLocked()
 	m.mu.Unlock()
@@ -374,6 +494,129 @@ func (m *Manager) Stop() error {
 // FreeMemory returns unused Go heap pages to iOS on memory warnings.
 func FreeMemory() {
 	debug.FreeOSMemory()
+}
+
+// dialUpstream routes upstream connections through the direct path when Direct Race
+// has confirmed direct reachability, or waits for tsnet to reach Running and dials over tsnet.
+func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
+	directDialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+
+	for {
+		m.mu.RLock()
+		directOK := m.directOK && m.target != nil && m.directTarget == m.target.String()
+		state := m.status.State
+		lastErr := m.status.LastError
+		srv := m.srv
+		ch := m.notifyCh
+		m.mu.RUnlock()
+
+		if directOK {
+			conn, err := directDialer.DialContext(ctx, network, addr)
+			if err == nil {
+				return conn, nil
+			}
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			// Direct path dropped (e.g. switched from Wi-Fi to cellular); fall back to tsnet.
+			m.mu.Lock()
+			if m.directOK {
+				m.directOK = false
+				m.status.DirectReady = false
+				m.broadcastLocked()
+			}
+			m.mu.Unlock()
+			continue
+		}
+
+		if state == StateRunning && srv != nil {
+			return srv.Dial(ctx, network, addr)
+		}
+		if state == StateNeedsLogin {
+			return nil, errors.New("tailnet sign-in required")
+		}
+		if state == StateError {
+			if lastErr != "" {
+				return nil, errors.New(lastErr)
+			}
+			return nil, errors.New("tailnet failed to start")
+		}
+		if state == StateStopped {
+			return nil, errors.New("tailnet stopped")
+		}
+
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// raceDirect probes whether target is directly reachable (e.g. LAN Wi-Fi or system VPN)
+// without waiting for tsnet controlplane/DERP startup.
+func (m *Manager) raceDirect(gen uint64, watchCtx context.Context, target *url.URL) {
+	if target == nil || watchCtx == nil {
+		return
+	}
+	targetKey := target.String()
+
+	m.mu.Lock()
+	if m.startGen != gen || m.directRaced == targetKey {
+		m.mu.Unlock()
+		return
+	}
+	m.directRaced = targetKey
+	m.mu.Unlock()
+
+	begin := time.Now()
+	probeCtx, cancel := context.WithTimeout(watchCtx, 650*time.Millisecond)
+	defer cancel()
+
+	directTr := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout: 450 * time.Millisecond,
+		}).DialContext,
+		Proxy:               nil, // True direct reachability check only.
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: 450 * time.Millisecond,
+	}
+	defer directTr.CloseIdleConnections()
+
+	probeURL := *target
+	probeURL.Path = singleJoiningSlash(target.Path, "/api/v1/health")
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodHead, probeURL.String(), nil)
+	if err != nil {
+		return
+	}
+	resp, err := (&http.Client{Transport: directTr}).Do(req)
+	if err != nil {
+		return
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return
+	}
+
+	elapsed := time.Since(begin).Milliseconds()
+
+	m.mu.Lock()
+	if m.startGen != gen || m.target == nil || m.target.String() != targetKey {
+		m.mu.Unlock()
+		return
+	}
+	m.directOK = true
+	m.directTarget = targetKey
+	m.status.DirectReady = true
+	m.directRaceMs = elapsed
+	if m.status.State != StateRunning {
+		m.directWinner = true
+	}
+	m.broadcastLocked()
+	m.mu.Unlock()
 }
 
 func (m *Manager) watchLoop(ctx context.Context, lc *local.Client) {
@@ -472,6 +715,9 @@ func (m *Manager) handleIPNNotify(ctx context.Context, lc *local.Client, n ipn.N
 				m.status.State = StateRunning
 				m.status.AuthURL = ""
 				m.status.LastError = ""
+				if m.controlReadyMs == 0 && !m.startAt.IsZero() {
+					m.controlReadyMs = time.Since(m.startAt).Milliseconds()
+				}
 				changed = true
 			}
 			if m.status.SelfIP == "" || m.status.TailnetName == "" {
@@ -506,6 +752,9 @@ func (m *Manager) handleIPNNotify(ctx context.Context, lc *local.Client, n ipn.N
 		becameRunning = true
 		target = m.target
 		transport = m.transport
+		if !m.netmapCacheFound && m.stateDir != "" {
+			m.netmapCacheFound = hasNetmapCache(m.stateDir)
+		}
 	}
 	m.mu.Unlock()
 
@@ -571,6 +820,9 @@ func (m *Manager) applyIPNStatus(st *ipnstate.Status) {
 		m.status.State = StateRunning
 		m.status.AuthURL = ""
 		m.status.LastError = ""
+		if m.controlReadyMs == 0 && !m.startAt.IsZero() {
+			m.controlReadyMs = time.Since(m.startAt).Milliseconds()
+		}
 	case "NeedsLogin":
 		m.status.State = StateNeedsLogin
 		m.status.LastError = ""
@@ -598,6 +850,9 @@ func (m *Manager) applyIPNStatus(st *ipnstate.Status) {
 		becameRunning = true
 		target = m.target
 		transport = m.transport
+		if !m.netmapCacheFound && m.stateDir != "" {
+			m.netmapCacheFound = hasNetmapCache(m.stateDir)
+		}
 	}
 	m.mu.Unlock()
 
@@ -636,6 +891,72 @@ func (m *Manager) prewarmTarget(target *url.URL, transport *http.Transport) {
 		return
 	}
 	_ = resp.Body.Close()
+}
+
+// revalidateAsset refreshes a non-immutable cached asset (like index.html) in the background
+// once upstream connectivity is available.
+func (m *Manager) revalidateAsset(target *url.URL, reqPath, etag string) {
+	if target == nil {
+		return
+	}
+	m.mu.RLock()
+	cache := m.cache
+	transport := m.transport
+	watchCtx := m.watchCtx
+	m.mu.RUnlock()
+	if cache == nil || transport == nil {
+		return
+	}
+	targetOrigin := target.Scheme + "://" + target.Host
+	key := cacheKey(targetOrigin, reqPath)
+	if !cache.beginRevalidate(key) {
+		return
+	}
+	defer cache.endRevalidate(key)
+
+	parentCtx := watchCtx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
+	defer cancel()
+
+	fetchURL := *target
+	if target.Path != "" && target.Path != "/" {
+		fetchURL.Path = singleJoiningSlash(target.Path, reqPath)
+	} else {
+		fetchURL.Path = reqPath
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fetchURL.String(), nil)
+	if err != nil {
+		return
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := (&http.Client{Transport: transport}).Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(resp.Header.Values("Set-Cookie")) > 0 {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCacheEntryBytes+1))
+	if err != nil || len(body) == 0 || len(body) > maxCacheEntryBytes {
+		return
+	}
+	_, immutable := isCacheablePath(reqPath)
+	_ = cache.Put(
+		targetOrigin,
+		reqPath,
+		resp.Header.Get("Content-Type"),
+		resp.Header.Get("ETag"),
+		resp.Header.Get("Cache-Control"),
+		immutable,
+		body,
+	)
 }
 
 func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) {
@@ -679,6 +1000,7 @@ func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) 
 			m.mu.RLock()
 			target := m.target
 			proxyURL := m.proxyURL
+			cache := m.cache
 			m.mu.RUnlock()
 
 			if cookies := resp.Header.Values("Set-Cookie"); len(cookies) > 0 {
@@ -692,6 +1014,31 @@ func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) 
 					resp.Header.Set("Location", rewriteLocation(loc, target, proxyURL))
 				}
 			}
+
+			// Tee cacheable static GET responses to the local disk cache.
+			if cache != nil && target != nil && resp.Request != nil &&
+				resp.Request.Method == http.MethodGet &&
+				resp.StatusCode == http.StatusOK &&
+				len(resp.Header.Values("Set-Cookie")) == 0 &&
+				(resp.ContentLength < 0 || resp.ContentLength <= maxCacheEntryBytes) {
+				origPath, _ := resp.Request.Context().Value(origPathKey{}).(string)
+				if origPath == "" {
+					origPath = resp.Request.URL.Path
+				}
+				if cacheable, immutable := isCacheablePath(origPath); cacheable {
+					targetOrigin := target.Scheme + "://" + target.Host
+					contentType := resp.Header.Get("Content-Type")
+					etag := resp.Header.Get("ETag")
+					cacheControl := resp.Header.Get("Cache-Control")
+					resp.Body = newCachingReadCloser(resp.Body, maxCacheEntryBytes, func(body []byte) {
+						_ = cache.Put(targetOrigin, origPath, contentType, etag, cacheControl, immutable, body)
+					})
+					if !immutable {
+						resp.Header.Set("Cache-Control", "no-cache")
+					}
+					resp.Header.Set("X-Sumi-Cache", "MISS")
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -703,15 +1050,35 @@ func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) 
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.mu.RLock()
-		hasTarget := m.target != nil
+		target := m.target
+		cache := m.cache
 		m.mu.RUnlock()
-		if !hasTarget {
+		if target == nil {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("tailnet target not configured"))
 			return
 		}
-		proxy.ServeHTTP(w, r)
+
+		// Serve cached static frontend assets immediately from disk (0ms, no tunnel wait).
+		if cache != nil &&
+			r.Method == http.MethodGet &&
+			r.Header.Get("Upgrade") == "" &&
+			!strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+			if cacheable, immutable := isCacheablePath(r.URL.Path); cacheable {
+				targetOrigin := target.Scheme + "://" + target.Host
+				if asset, ok := cache.Get(targetOrigin, r.URL.Path); ok {
+					serveCachedAsset(w, asset)
+					if !immutable {
+						go m.revalidateAsset(target, r.URL.Path, asset.Meta.ETag)
+					}
+					return
+				}
+			}
+		}
+
+		req := r.WithContext(context.WithValue(r.Context(), origPathKey{}, r.URL.Path))
+		proxy.ServeHTTP(w, req)
 	})
 
 	return &http.Server{

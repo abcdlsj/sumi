@@ -33,6 +33,18 @@ func toJSONCString(v any) *C.char {
 	return C.CString(string(b))
 }
 
+//export SumiTailnetSetSystemProxy
+func SumiTailnetSetSystemProxy(proxyURL *C.char) *C.char {
+	type resp struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error,omitempty"`
+	}
+	if err := bridge.SetSystemProxy(C.GoString(proxyURL)); err != nil {
+		return toJSONCString(resp{OK: false, Error: err.Error()})
+	}
+	return toJSONCString(resp{OK: true})
+}
+
 //export SumiTailnetStart
 func SumiTailnetStart(stateDir, hostname, authKey *C.char) *C.char {
 	st, err := manager().Start(C.GoString(stateDir), C.GoString(hostname), C.GoString(authKey))

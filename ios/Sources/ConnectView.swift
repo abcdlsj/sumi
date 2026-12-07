@@ -284,6 +284,14 @@ struct ConnectView: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
+
+                            if let metricsLine = tailnet.status.metricsSummary {
+                                Text(metricsLine)
+                                    .font(SumiFont.mono(11))
+                                    .foregroundStyle(SumiTheme.fgTertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
 
                         Spacer(minLength: 6)

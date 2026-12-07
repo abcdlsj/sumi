@@ -106,14 +106,22 @@ final class ServerStore: ObservableObject {
         tailnet.preconfigureTarget(activeURL)
         Task {
             do {
-                let localProxy = try await tailnet.setTarget(activeURL)
+                // Expose the loopback proxy URL immediately so WKWebView can boot from the
+                // local static asset cache in parallel with Direct Race and tsnet startup.
+                let localProxy = try await tailnet.setTargetOptimistic(activeURL)
                 if self.activeURL == activeURL && self.tailnet.enabled {
                     self.proxyURL = localProxy
                     self.tailnetPrepError = nil
                 }
+
+                try await tailnet.waitUntilRunning(timeout: 15)
+                if self.activeURL == activeURL && self.tailnet.enabled {
+                    self.tailnetPrepError = nil
+                }
+            } catch TailnetError.needsLogin {
+                // ContentView observes tailnet.status.needsLogin and presents the sign-in flow.
             } catch {
                 if self.activeURL == activeURL && self.tailnet.enabled {
-                    self.proxyURL = nil
                     self.tailnetPrepError = error.localizedDescription
                 }
             }

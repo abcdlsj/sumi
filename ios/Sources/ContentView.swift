@@ -66,8 +66,8 @@ struct ContentView: View {
             webError = nil
             store.prepareActiveConnectionIfNeeded()
         }
-        .onChange(of: tailnet.status.isRunning) { running in
-            if running && store.activeURL != nil && store.webViewURL == nil {
+        .onChange(of: tailnet.status.isReady) { ready in
+            if ready && store.activeURL != nil && store.webViewURL == nil {
                 store.prepareActiveConnectionIfNeeded()
             }
         }
@@ -75,7 +75,7 @@ struct ContentView: View {
 
     private func retryConnection() {
         webError = nil
-        if tailnet.enabled && store.webViewURL == nil {
+        if tailnet.enabled && (store.webViewURL == nil || store.tailnetPrepError != nil) {
             store.prepareActiveConnectionIfNeeded()
         } else {
             webReady = false
@@ -115,7 +115,7 @@ private struct LaunchOverlayView: View {
     /// 0-based active step index during connecting.
     private var activeStepIndex: Int {
         if tailnet.enabled {
-            if !tailnet.status.isRunning { return 0 }
+            if !tailnet.status.isReady { return 0 }
             if store.webViewURL == nil { return 1 }
             return 2
         }
@@ -146,7 +146,7 @@ private struct LaunchOverlayView: View {
             return "Can't reach server"
         }
         if tailnet.enabled {
-            if !tailnet.status.isRunning {
+            if !tailnet.status.isReady {
                 return "Starting Tailnet"
             }
             if store.webViewURL == nil {
@@ -169,13 +169,13 @@ private struct LaunchOverlayView: View {
                 : "Make sure the Sumi server is running and reachable from this network."
         }
         if tailnet.enabled {
-            if !tailnet.status.isRunning {
+            if !tailnet.status.isReady {
                 return "Bringing up the encrypted tunnel for this device."
             }
             if store.webViewURL == nil {
                 return "Tunnel is ready. Handshaking with your Sumi server."
             }
-            return "Tunnel is ready. Loading your workspace."
+            return "Connection is ready. Loading your workspace."
         }
         return "Connecting to your Sumi server and loading the workspace."
     }
@@ -192,14 +192,20 @@ private struct LaunchOverlayView: View {
     }
 
     private var routeLabel: String {
-        tailnet.enabled ? "Built-in Tailnet" : "Direct"
+        if tailnet.enabled {
+            if tailnet.status.isDirectReady && !tailnet.status.isRunning {
+                return "Direct (Tailnet standby)"
+            }
+            return "Built-in Tailnet"
+        }
+        return "Direct"
     }
 
     private var routeDotColor: Color {
         if needsLogin { return SumiTheme.accent }
         if activeError != nil { return SumiTheme.danger }
         if tailnet.enabled {
-            return tailnet.status.isRunning ? SumiTheme.online : SumiTheme.accent
+            return tailnet.status.isReady ? SumiTheme.online : SumiTheme.accent
         }
         return SumiTheme.accent
     }

@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,4 +214,240 @@ func TestWaitReadyWakesImmediatelyAndPrewarmsTarget(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatal("expected prewarm HEAD /api/v1/health request after transitioning to Running")
+}
+
+func TestStaticAssetCacheServesOfflineAndNeverCachesAPI(t *testing.T) {
+	var indexVersion atomic.Int32
+	indexVersion.Store(1)
+	var apiHits atomic.Int32
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, indexVersion.Load()))
+			_, _ = fmt.Fprintf(w, "<html>v%d</html>", indexVersion.Load())
+		case "/assets/app-abc123.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte("console.log('sumi');"))
+		case "/api/v1/health":
+			n := apiHits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"hit":%d}`, n)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	cache, err := newAssetCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("newAssetCache: %v", err)
+	}
+	mgr.mu.Lock()
+	mgr.cache = cache
+	mgr.mu.Unlock()
+
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	proxyURL, err := mgr.startProxyOnly(0, dialer.DialContext)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	if res := mgr.SetTarget(upstream.URL); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	// First GET / and /assets/app-abc123.js -> MISS, populates disk cache.
+	resp, err := http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("get /: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "<html>v1</html>" || resp.Header.Get("X-Sumi-Cache") != "MISS" {
+		t.Fatalf("unexpected first /: body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
+	}
+
+	resp, err = http.Get(proxyURL + "/assets/app-abc123.js")
+	if err != nil {
+		t.Fatalf("get asset: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "console.log('sumi');" || resp.Header.Get("X-Sumi-Cache") != "MISS" {
+		t.Fatalf("unexpected first asset: body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
+	}
+
+	// API must never be cached.
+	for want := 1; want <= 2; want++ {
+		resp, err := http.Get(proxyURL + "/api/v1/health")
+		if err != nil {
+			t.Fatalf("get api %d: %v", want, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if string(b) != fmt.Sprintf(`{"hit":%d}`, want) {
+			t.Fatalf("expected uncached api hit %d, got %q", want, string(b))
+		}
+	}
+
+	// Update upstream index to v2, then request / -> immediate stale HIT (v1), background revalidate updates to v2.
+	indexVersion.Store(2)
+	resp, err = http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("get / stale: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "<html>v1</html>" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
+		t.Fatalf("expected stale HIT v1, got body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
+	}
+
+	// Wait for background revalidation to store v2.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if asset, ok := cache.Get(upstream.URL, "/"); ok && string(asset.Body) == "<html>v2</html>" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Shut down upstream completely: cached static assets must still serve with 200 HIT!
+	upstream.Close()
+
+	resp, err = http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("get / offline: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "<html>v2</html>" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
+		t.Fatalf("expected offline HIT v2, got %d %q cache=%q", resp.StatusCode, string(body), resp.Header.Get("X-Sumi-Cache"))
+	}
+
+	resp, err = http.Get(proxyURL + "/assets/app-abc123.js")
+	if err != nil {
+		t.Fatalf("get asset offline: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "console.log('sumi');" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
+		t.Fatalf("expected offline asset HIT, got %d %q", resp.StatusCode, string(body))
+	}
+}
+
+func TestDirectRaceWakesWaitReadyAndProxiesBeforeTSNetRunning(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"direct":true}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	mgr.mu.Lock()
+	mgr.watchCtx = watchCtx
+	mgr.cancelWatch = cancelWatch
+	mgr.status.State = StateStarting
+	mgr.startAt = time.Now()
+	mgr.mu.Unlock()
+
+	proxyURL, err := mgr.startProxyOnly(0, mgr.dialUpstream)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+
+	res := mgr.SetTarget(upstream.URL)
+	if !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	st := mgr.WaitReady(2000)
+	if !st.DirectReady {
+		t.Fatalf("expected DirectReady=true, got %+v", st)
+	}
+	if st.Metrics == nil || !st.Metrics.DirectWinner || st.Metrics.Route != "direct" {
+		t.Fatalf("expected direct winner metrics, got %+v", st.Metrics)
+	}
+
+	// API request through loopback proxy must succeed immediately even though tsnet is still Starting.
+	resp, err := http.Get(proxyURL + "/api/v1/health")
+	if err != nil {
+		t.Fatalf("proxy health over direct race: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != `{"direct":true}` {
+		t.Fatalf("unexpected direct proxy response: %d %q", resp.StatusCode, string(body))
+	}
+}
+
+func TestSystemProxyResolutionAndBypass(t *testing.T) {
+	t.Cleanup(func() {
+		_ = SetSystemProxy("")
+	})
+
+	if err := SetSystemProxy("http://127.0.0.1:6152"); err != nil {
+		t.Fatalf("SetSystemProxy: %v", err)
+	}
+	if got := currentSystemProxyLabel(); got != "127.0.0.1:6152" {
+		t.Fatalf("expected label 127.0.0.1:6152, got %q", got)
+	}
+
+	ctrlURL, _ := url.Parse("https://controlplane.tailscale.com/ts2021")
+	p, err := resolveSystemProxy(ctrlURL)
+	if err != nil || p == nil || p.Host != "127.0.0.1:6152" {
+		t.Fatalf("expected controlplane to use proxy, got (%v, %v)", p, err)
+	}
+
+	for _, bypass := range []string{
+		"http://127.0.0.1:18473/api/v1/health",
+		"http://localhost:8087/",
+		"http://192.168.1.10:8087/",
+		"http://100.64.0.5:8087/",
+		"https://mac.tail123.ts.net/",
+	} {
+		u, _ := url.Parse(bypass)
+		got, err := resolveSystemProxy(u)
+		if err != nil || got != nil {
+			t.Fatalf("expected bypass for %s, got (%v, %v)", bypass, got, err)
+		}
+	}
+
+	if err := SetSystemProxy(""); err != nil {
+		t.Fatalf("clear SetSystemProxy: %v", err)
+	}
+	p, err = resolveSystemProxy(ctrlURL)
+	if err != nil || p != nil {
+		t.Fatalf("expected nil proxy after clear, got (%v, %v)", p, err)
+	}
+}
+
+func TestHasNetmapCache(t *testing.T) {
+	dir := t.TempDir()
+	if hasNetmapCache(dir) {
+		t.Fatal("expected false on empty dir")
+	}
+	cacheDir := filepath.Join(dir, "profile-data", "prof1", "netmap-cache")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if hasNetmapCache(dir) {
+		t.Fatal("expected false when netmap-cache dir is empty")
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "netmap.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if !hasNetmapCache(dir) {
+		t.Fatal("expected true when netmap-cache contains files")
+	}
 }

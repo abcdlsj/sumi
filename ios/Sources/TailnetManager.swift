@@ -1,12 +1,39 @@
 import AuthenticationServices
+import CFNetwork
 import Foundation
+import os
 import UIKit
 #if canImport(SumiTailnet)
 import SumiTailnet
 #endif
 
+struct TailnetStartupMetrics: Decodable, Equatable {
+    let srvStartMs: Int64?
+    let controlReadyMs: Int64?
+    let directRaceMs: Int64?
+    let directWinner: Bool?
+    let route: String?
+    let netmapCacheFound: Bool?
+    let systemProxy: String?
+    let assetCacheHits: Int64?
+    let assetCacheEntries: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case srvStartMs = "srv_start_ms"
+        case controlReadyMs = "control_ready_ms"
+        case directRaceMs = "direct_race_ms"
+        case directWinner = "direct_winner"
+        case route
+        case netmapCacheFound = "netmap_cache_found"
+        case systemProxy = "system_proxy"
+        case assetCacheHits = "asset_cache_hits"
+        case assetCacheEntries = "asset_cache_entries"
+    }
+}
+
 struct TailnetStatus: Decodable, Equatable {
     let state: String
+    let directReady: Bool?
     let selfIP: String?
     let dnsName: String?
     let tailnetName: String?
@@ -14,9 +41,11 @@ struct TailnetStatus: Decodable, Equatable {
     let proxyURL: String?
     let targetURL: String?
     let lastError: String?
+    let metrics: TailnetStartupMetrics?
 
     enum CodingKeys: String, CodingKey {
         case state
+        case directReady = "direct_ready"
         case selfIP = "self_ip"
         case dnsName = "dns_name"
         case tailnetName = "tailnet_name"
@@ -24,22 +53,55 @@ struct TailnetStatus: Decodable, Equatable {
         case proxyURL = "proxy_url"
         case targetURL = "target_url"
         case lastError = "last_error"
+        case metrics
     }
 
     static let stopped = TailnetStatus(
         state: "stopped",
+        directReady: nil,
         selfIP: nil,
         dnsName: nil,
         tailnetName: nil,
         authURL: nil,
         proxyURL: nil,
         targetURL: nil,
-        lastError: nil
+        lastError: nil,
+        metrics: nil
     )
 
     var isRunning: Bool { state == "running" }
+    var isDirectReady: Bool { directReady == true }
+    var isReady: Bool { isRunning || isDirectReady }
     var needsLogin: Bool { state == "needs_login" }
     var isStarting: Bool { state == "starting" }
+
+    var metricsSummary: String? {
+        guard let m = metrics else { return nil }
+        var parts: [String] = []
+        if m.route == "direct", let ms = m.directRaceMs {
+            parts.append("direct \(ms)ms")
+        } else if let ms = m.controlReadyMs, ms > 0 {
+            if ms >= 1000 {
+                parts.append(String(format: "tsnet %.1fs", Double(ms) / 1000.0))
+            } else {
+                parts.append("tsnet \(ms)ms")
+            }
+        } else if let ms = m.srvStartMs, ms > 0 {
+            parts.append("init \(ms)ms")
+        }
+        if let hits = m.assetCacheHits, hits > 0 {
+            parts.append("cache \(hits) hits")
+        } else if let entries = m.assetCacheEntries, entries > 0 {
+            parts.append("cache \(entries) files")
+        }
+        if let proxy = m.systemProxy, !proxy.isEmpty {
+            parts.append("proxy \(proxy)")
+        }
+        if let nm = m.netmapCacheFound {
+            parts.append(nm ? "netmap cached" : "netmap cold")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 }
 
 private struct TailnetTargetResponse: Decodable {
@@ -77,6 +139,7 @@ enum TailnetError: LocalizedError {
 @MainActor
 final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     private static let enabledKey = "sumi.ios.tailnet.enabled"
+    private static let logger = Logger(subsystem: "com.abcdlsj.sumi", category: "Tailnet")
 
     static var isAvailable: Bool {
         #if canImport(SumiTailnet)
@@ -93,6 +156,8 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     private var pollTask: Task<Void, Never>?
     private var authSession: ASWebAuthenticationSession?
     private var memWarningObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+    private var loggedReadySummary = false
 
     override init() {
         self.enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
@@ -108,6 +173,18 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             #endif
         }
 
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.enabled, Self.isAvailable else { return }
+            let proxy = Self.detectSystemHTTPProxy()
+            Task.detached(priority: .utility) {
+                Self.callSetSystemProxy(proxy)
+            }
+        }
+
         if enabled && Self.isAvailable {
             start()
         }
@@ -116,6 +193,9 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     deinit {
         pollTask?.cancel()
         if let observer = memWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = foregroundObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -134,13 +214,15 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         guard Self.isAvailable else {
             status = TailnetStatus(
                 state: "error",
+                directReady: nil,
                 selfIP: nil,
                 dnsName: nil,
                 tailnetName: nil,
                 authURL: nil,
                 proxyURL: nil,
                 targetURL: nil,
-                lastError: TailnetError.unavailable.localizedDescription
+                lastError: TailnetError.unavailable.localizedDescription,
+                metrics: nil
             )
             return
         }
@@ -149,25 +231,30 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             return
         }
 
+        loggedReadySummary = false
         status = TailnetStatus(
             state: "starting",
+            directReady: nil,
             selfIP: status.selfIP,
             dnsName: status.dnsName,
             tailnetName: status.tailnetName,
             authURL: nil,
             proxyURL: status.proxyURL,
             targetURL: status.targetURL,
-            lastError: nil
+            lastError: nil,
+            metrics: status.metrics
         )
 
         let stateDir = Self.stateDirectoryPath()
         let hostname = Self.deviceHostname()
+        let systemProxy = Self.detectSystemHTTPProxy()
 
         Task {
             let next = await Task.detached(priority: .userInitiated) {
-                Self.callStart(stateDir: stateDir, hostname: hostname)
+                Self.callSetSystemProxy(systemProxy)
+                return Self.callStart(stateDir: stateDir, hostname: hostname)
             }.value
-            self.status = next
+            self.applyStatus(next)
             self.startPolling()
         }
     }
@@ -178,6 +265,7 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         authSession?.cancel()
         authSession = nil
         authInProgress = false
+        loggedReadySummary = false
         status = .stopped
 
         Task.detached(priority: .utility) {
@@ -191,6 +279,7 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         authSession?.cancel()
         authSession = nil
         authInProgress = false
+        loggedReadySummary = false
         enabled = false
         UserDefaults.standard.set(false, forKey: Self.enabledKey)
         status = .stopped
@@ -239,11 +328,42 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         }
     }
 
+    /// Configures the upstream target and returns the local loopback proxy URL immediately
+    /// without waiting for tsnet to reach Running, allowing WKWebView to render cached static
+    /// assets in parallel while Direct Race and tsnet connect in the background.
+    func setTargetOptimistic(_ targetURL: URL) async throws -> URL {
+        guard Self.isAvailable else {
+            throw TailnetError.unavailable
+        }
+        if !enabled {
+            throw TailnetError.notRunning("Built-in Tailnet is turned off.")
+        }
+        if status.state == "stopped" || status.state == "error" {
+            start()
+        }
+
+        let raw = targetURL.absoluteString
+        let deadline = Date().addingTimeInterval(2.5)
+        while Date() < deadline {
+            let res = await Task.detached(priority: .userInitiated) {
+                Self.callSetTarget(raw)
+            }.value
+            if !res.ok {
+                throw TailnetError.proxyError(res.error ?? "Failed to configure Tailnet proxy.")
+            }
+            if let proxyStr = res.proxyURL, let proxyURL = URL(string: proxyStr) {
+                return proxyURL
+            }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        throw TailnetError.proxyError("Local Tailnet proxy did not start in time.")
+    }
+
     func setTarget(_ targetURL: URL) async throws -> URL {
         guard Self.isAvailable else {
             throw TailnetError.unavailable
         }
-        // Register target immediately so Go can prewarm WG/TLS as soon as tsnet reaches Running.
+        // Register target immediately so Go can start Direct Race and prewarm WG/TLS as soon as ready.
         let raw = targetURL.absoluteString
         _ = await Task.detached(priority: .userInitiated) {
             Self.callSetTarget(raw)
@@ -278,7 +398,7 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             }.value
             applyStatus(cur)
 
-            if cur.isRunning {
+            if cur.isReady {
                 return
             }
             if cur.needsLogin {
@@ -333,6 +453,10 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             authSession = nil
             authInProgress = false
         }
+        if next.isReady && !loggedReadySummary, let summary = next.metricsSummary {
+            loggedReadySummary = true
+            Self.logger.info("[SumiTailnet] ready: \(summary, privacy: .public)")
+        }
     }
 
     private static func stateDirectoryPath() -> String {
@@ -362,6 +486,29 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         return trimmed.isEmpty ? "sumi-ios" : "sumi-\(trimmed)"
     }
 
+    private nonisolated static func detectSystemHTTPProxy() -> String {
+        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+            return ""
+        }
+        if let enabled = settings[kCFNetworkProxiesHTTPEnable as String] as? NSNumber,
+           enabled.intValue != 0,
+           let host = settings[kCFNetworkProxiesHTTPProxy as String] as? String,
+           !host.isEmpty,
+           let port = settings[kCFNetworkProxiesHTTPPort as String] as? Int,
+           port > 0 {
+            return "http://\(host):\(port)"
+        }
+        if let enabled = settings["HTTPSEnable"] as? NSNumber,
+           enabled.intValue != 0,
+           let host = settings["HTTPSProxy"] as? String,
+           !host.isEmpty,
+           let port = settings["HTTPSPort"] as? Int,
+           port > 0 {
+            return "http://\(host):\(port)"
+        }
+        return ""
+    }
+
     // MARK: - C Bridge wrappers
 
     private nonisolated static func decodeCString<T: Decodable>(_ ptr: UnsafeMutablePointer<CChar>?, as type: T.Type) -> T? {
@@ -374,6 +521,17 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         let str = String(cString: ptr)
         guard let data = str.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private nonisolated static func callSetSystemProxy(_ proxyURL: String) {
+        #if canImport(SumiTailnet)
+        let ptr = proxyURL.withCString { proxyPtr in
+            SumiTailnetSetSystemProxy(UnsafeMutablePointer(mutating: proxyPtr))
+        }
+        if let ptr {
+            SumiTailnetFreeString(ptr)
+        }
+        #endif
     }
 
     private nonisolated static func callStart(stateDir: String, hostname: String) -> TailnetStatus {
