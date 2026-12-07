@@ -576,6 +576,44 @@ describe("live agent status and DM header details", () => {
     }
   });
 
+  it("prevents pre-click blur on Send mousedown and blurs after sending on mobile", async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("max-width"),
+      media: q,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const sendSpy = vi.spyOn(api, "sendMessage").mockResolvedValue({
+        message: msg(3, lisi, "Hello mobile"),
+      });
+      renderView();
+      await screen.findByText("message 2");
+
+      const box = screen.getByRole("textbox", { name: "Message #engineering" });
+      fireEvent.focus(box);
+      fireEvent.change(box, { target: { value: "Hello mobile" } });
+
+      const sendBtn = screen.getByRole("button", { name: "Send" });
+      const md = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      sendBtn.dispatchEvent(md);
+      expect(md.defaultPrevented).toBe(true);
+
+      const blurSpy = vi.spyOn(box, "blur");
+      fireEvent.click(sendBtn);
+
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("studio", "conv-eng", "Hello mobile", undefined, []));
+      expect(blurSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
   it("collapses channel header actions into overflow menu and supports inline channel switching on mobile", async () => {
     const origMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((q: string) => ({

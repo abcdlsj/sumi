@@ -395,12 +395,13 @@ export function ReplyBox({
     e?.preventDefault();
     const rawBody = textRef.current?.value ?? reply;
     if ((!rawBody.trim() && draft.ids.length === 0) || draft.uploading || busy) return;
+    if (mobile) textRef.current?.blur();
     const ok = await run(() => onSend(rawBody.trim() || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
     if (ok) {
       setReplyValue("");
       draft.clear();
       mentions.close();
-      textRef.current?.focus();
+      if (!mobile) textRef.current?.focus();
     }
   }
 
@@ -451,7 +452,7 @@ export function ReplyBox({
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
               if (mentions.handleKeyDown(e)) return;
-              if (isComposerSendEvent(e, sendKey)) {
+              if (!mobile && isComposerSendEvent(e, sendKey)) {
                 e.preventDefault();
                 void submit();
               }
@@ -474,6 +475,7 @@ export function ReplyBox({
           )}
           <button
             type="submit"
+            onMouseDown={(e) => e.preventDefault()}
             aria-label="Send"
             title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
             disabled={busy || (!reply.trim() && draft.ids.length === 0) || draft.uploading}

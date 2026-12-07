@@ -581,7 +581,13 @@ function MessageComposer({
       setComposerValue("");
       mentions.close();
       onSent();
-      textRef.current?.focus();
+      if (mobile) {
+        textRef.current?.blur();
+      } else {
+        textRef.current?.focus();
+      }
+    } else if (mobile) {
+      textRef.current?.blur();
     }
 
     let sentMsg: Message | null = null;
@@ -605,7 +611,7 @@ function MessageComposer({
         mergeMessageIntoCache(qc, spaceSlug, conv.id, sentMsg);
       }
       onSent();
-      textRef.current?.focus();
+      if (!mobile) textRef.current?.focus();
     } else if (tempID && sentMsg) {
       replaceMessageInCache(qc, spaceSlug, conv.id, tempID, sentMsg);
     }
@@ -782,6 +788,7 @@ function MessageComposer({
             )}
             <button
               type="submit"
+              onMouseDown={(e) => e.preventDefault()}
               aria-label="Send"
               title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
               disabled={(!composer.trim() && draft.ids.length === 0) || draft.uploading || send.busy}

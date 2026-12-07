@@ -1158,7 +1158,7 @@ export function Workbench({
   return (
     <AvatarSeedProvider members={boot.members}>
     <div
-      className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe" : "h-full grid bg-bg"}
+      className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe overflow-hidden" : "h-full grid bg-bg"}
       style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailWidth}px` }}
     >
       {mobile ? (
