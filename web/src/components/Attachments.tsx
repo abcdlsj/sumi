@@ -333,6 +333,9 @@ function ImageLightbox({
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const pinchRef = useRef<{ startDist: number; startScale: number } | null>(null);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -479,7 +482,42 @@ function ImageLightbox({
       });
     };
     overlay.addEventListener("wheel", handleWheel, { passive: false });
-    return () => overlay.removeEventListener("wheel", handleWheel);
+
+    const touchDist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        dragRef.current = null;
+        pinchRef.current = {
+          startDist: Math.max(1, touchDist(e.touches)),
+          startScale: scaleRef.current,
+        };
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchRef.current) {
+        e.preventDefault();
+        const ratio = touchDist(e.touches) / pinchRef.current.startDist;
+        const next = Math.min(6, Math.max(1, pinchRef.current.startScale * ratio));
+        setScale(next);
+        if (next <= 1.02) setPan({ x: 0, y: 0 });
+      }
+    };
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchRef.current = null;
+      }
+    };
+    overlay.addEventListener("touchstart", handleTouchStart, { passive: true });
+    overlay.addEventListener("touchmove", handleTouchMove, { passive: false });
+    overlay.addEventListener("touchend", handleTouchEnd, { passive: true });
+    overlay.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    return () => {
+      overlay.removeEventListener("wheel", handleWheel);
+      overlay.removeEventListener("touchstart", handleTouchStart);
+      overlay.removeEventListener("touchmove", handleTouchMove);
+      overlay.removeEventListener("touchend", handleTouchEnd);
+      overlay.removeEventListener("touchcancel", handleTouchEnd);
+    };
   }, []);
 
   useSwipeDownDismiss(overlayRef, contentRef, {
@@ -494,14 +532,14 @@ function ImageLightbox({
   });
 
   function onPointerDown(e: ReactPointerEvent<HTMLImageElement>) {
-    if (scale <= 1) return;
+    if (scale <= 1 || pinchRef.current) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLImageElement>) {
-    if (!dragRef.current) return;
+    if (!dragRef.current || pinchRef.current) return;
     setPan({
       x: dragRef.current.px + (e.clientX - dragRef.current.x),
       y: dragRef.current.py + (e.clientY - dragRef.current.y),
@@ -596,6 +634,7 @@ function ImageLightbox({
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
               cursor: scale > 1 ? "grab" : "zoom-in",
+              touchAction: "none",
             }}
             className={`object-contain select-none transition-transform duration-100 ${
               fullscreen ? "max-w-screen max-h-screen" : "max-w-[86vw] max-h-[72vh]"

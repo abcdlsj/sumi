@@ -3,10 +3,12 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var store: ServerStore
     @ObservedObject var tailnet: TailnetManager
+    let foregroundResumeToken: UUID
     @State private var showSwitcher = false
     @State private var webReady = false
     @State private var webError: String?
     @State private var webReloadToken = UUID()
+    @State private var webResumeToken = UUID()
 
     private var showLaunchOverlay: Bool {
         guard store.activeURL != nil else { return false }
@@ -28,6 +30,7 @@ struct ContentView: View {
                         loadURL: store.webViewURL,
                         displayURL: displayURL,
                         reloadToken: webReloadToken,
+                        resumeToken: webResumeToken,
                         isReady: $webReady,
                         loadError: $webError,
                         onSwitchServer: { showSwitcher = true },
@@ -67,9 +70,37 @@ struct ContentView: View {
             store.prepareActiveConnectionIfNeeded()
         }
         .onChange(of: tailnet.status.isReady) { ready in
-            if ready && store.activeURL != nil && store.webViewURL == nil {
+            guard ready, store.activeURL != nil else { return }
+            if store.webViewURL == nil {
                 store.prepareActiveConnectionIfNeeded()
+            } else if webReady {
+                webResumeToken = UUID()
             }
+        }
+        .onChange(of: foregroundResumeToken) { _ in
+            handleForegroundResume()
+        }
+        .onChange(of: tailnet.networkChangeToken) { _ in
+            handleNetworkChange()
+        }
+    }
+
+    private func handleForegroundResume() {
+        tailnet.handleForegroundResume()
+        guard store.activeURL != nil else { return }
+        if store.tailnetPrepError != nil || webError != nil || (tailnet.enabled && store.webViewURL == nil) {
+            retryConnection()
+        } else if webReady {
+            webResumeToken = UUID()
+        }
+    }
+
+    private func handleNetworkChange() {
+        guard store.activeURL != nil else { return }
+        if store.tailnetPrepError != nil || webError != nil {
+            retryConnection()
+        } else if webReady {
+            webResumeToken = UUID()
         }
     }
 

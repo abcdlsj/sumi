@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/client/local"
@@ -81,13 +82,16 @@ type Manager struct {
 	srv      *tsnet.Server
 	lc       *local.Client
 	stateDir string
+	hostname string
+	authKey  string
 
-	listener  net.Listener
-	httpSrv   *http.Server
-	transport *http.Transport
-	proxyURL  string
-	target    *url.URL
-	cache     *assetCache
+	listener   net.Listener
+	httpSrv    *http.Server
+	transport  *http.Transport
+	proxyURL   string
+	proxyAlive atomic.Bool
+	target     *url.URL
+	cache      *assetCache
 
 	watchCtx    context.Context
 	cancelWatch context.CancelFunc
@@ -199,10 +203,13 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 	gen := m.startGen
 	m.starting = true
 	m.stateDir = stateDir
+	m.hostname = hostname
+	m.authKey = strings.TrimSpace(authKey)
 	m.listener = ln
 	m.httpSrv = httpSrv
 	m.transport = transport
 	m.proxyURL = proxyURL
+	m.proxyAlive.Store(true)
 	m.cache = cache
 	m.watchCtx = watchCtx
 	m.cancelWatch = cancelWatch
@@ -232,6 +239,7 @@ func (m *Manager) Start(stateDir, hostname, authKey string) (Status, error) {
 
 	go func() {
 		_ = httpSrv.Serve(ln)
+		m.proxyAlive.Store(false)
 	}()
 
 	if target != nil {
@@ -356,8 +364,10 @@ func (m *Manager) startProxyOnly(port int, dial dialFunc) (string, error) {
 	httpSrv, transport := m.newProxyServer(dial)
 	m.httpSrv = httpSrv
 	m.transport = transport
+	m.proxyAlive.Store(true)
 	go func() {
 		_ = httpSrv.Serve(ln)
+		m.proxyAlive.Store(false)
 	}()
 	return proxyURL, nil
 }
@@ -463,6 +473,7 @@ func (m *Manager) Stop() error {
 	m.srv = nil
 	m.lc = nil
 	m.proxyURL = ""
+	m.proxyAlive.Store(false)
 	m.prewarmed = ""
 	m.directOK = false
 	m.directTarget = ""
@@ -494,6 +505,180 @@ func (m *Manager) Stop() error {
 // FreeMemory returns unused Go heap pages to iOS on memory warnings.
 func FreeMemory() {
 	debug.FreeOSMemory()
+}
+
+// Resume refreshes upstream connectivity after iOS returns from background suspension
+// or switches network interfaces (e.g. Wi-Fi <-> Cellular). It verifies and self-heals
+// the loopback proxy listener if iOS reclaimed it, evicts stale pooled sockets, refreshes
+// tsnet status, re-probes direct reachability, and auto-restarts tsnet if its sockets
+// went defunct during suspension.
+func (m *Manager) Resume() Status {
+	m.mu.Lock()
+	if m.status.State == StateStopped {
+		st := m.snapshotStatusLocked()
+		m.mu.Unlock()
+		return st
+	}
+	gen := m.startGen
+	watchCtx := m.watchCtx
+	lc := m.lc
+	target := m.target
+	transport := m.transport
+	ln := m.listener
+	isRunning := m.status.State == StateRunning
+	m.prewarmed = ""
+	m.directRaced = ""
+	m.mu.Unlock()
+
+	// 1. iOS can reclaim listening sockets (SO_DEFUNCT) while suspended. Verify the
+	//    loopback proxy is actually accepting connections; if not, rebind on the same port.
+	if !m.isListenerAccepting(ln) {
+		m.rebindProxyListener(gen)
+		m.mu.RLock()
+		transport = m.transport
+		m.mu.RUnlock()
+	}
+
+	// 2. Evict all idle pooled TCP sockets from before suspension.
+	if transport != nil {
+		transport.CloseIdleConnections()
+	}
+	if lc != nil && watchCtx != nil {
+		go m.refreshStatus(watchCtx, lc)
+	}
+	if target != nil && watchCtx != nil {
+		go m.probeDirect(gen, watchCtx, target, true)
+	}
+	if isRunning && target != nil && transport != nil && watchCtx != nil {
+		go m.verifyAndRecoverUpstream(gen, watchCtx, target, transport)
+	}
+	return m.Status()
+}
+
+func (m *Manager) isListenerAccepting(ln net.Listener) bool {
+	if ln == nil || !m.proxyAlive.Load() {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp4", ln.Addr().String(), 150*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func (m *Manager) rebindProxyListener(gen uint64) {
+	m.mu.Lock()
+	if m.startGen != gen || m.status.State == StateStopped {
+		m.mu.Unlock()
+		return
+	}
+	oldSrv := m.httpSrv
+	oldTr := m.transport
+	oldLn := m.listener
+	m.mu.Unlock()
+
+	if oldTr != nil {
+		oldTr.CloseIdleConnections()
+	}
+	if oldSrv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		_ = oldSrv.Shutdown(ctx)
+		cancel()
+	}
+	if oldLn != nil {
+		_ = oldLn.Close()
+	}
+
+	ln, proxyURL, err := listenLoopback(PreferredProxyPort)
+	if err != nil {
+		return
+	}
+	httpSrv, transport := m.newProxyServer(m.dialUpstream)
+
+	m.mu.Lock()
+	if m.startGen != gen || m.status.State == StateStopped {
+		m.mu.Unlock()
+		_ = ln.Close()
+		return
+	}
+	m.listener = ln
+	m.httpSrv = httpSrv
+	m.transport = transport
+	m.proxyURL = proxyURL
+	m.status.ProxyURL = proxyURL
+	m.proxyAlive.Store(true)
+	m.broadcastLocked()
+	m.mu.Unlock()
+
+	go func() {
+		_ = httpSrv.Serve(ln)
+		m.proxyAlive.Store(false)
+	}()
+}
+
+// verifyAndRecoverUpstream probes the upstream server after foreground resume.
+// If the probe succeeds, a warm keep-alive connection is ready for WKWebView;
+// if it fails while tsnet claims Running (defunct UDP/DERP sockets after iOS suspension),
+// it restarts tsnet.Server in-place without disrupting the loopback proxy origin.
+func (m *Manager) verifyAndRecoverUpstream(gen uint64, watchCtx context.Context, target *url.URL, transport *http.Transport) {
+	ctx, cancel := context.WithTimeout(watchCtx, 3*time.Second)
+	defer cancel()
+
+	probeURL := *target
+	probeURL.Path = singleJoiningSlash(target.Path, "/api/v1/health")
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, probeURL.String(), nil)
+	if err != nil {
+		return
+	}
+	resp, err := (&http.Client{Transport: transport}).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		return
+	}
+	if watchCtx.Err() != nil {
+		return
+	}
+
+	m.mu.Lock()
+	if m.startGen != gen || m.starting || m.srv == nil || m.directOK || m.stateDir == "" {
+		m.mu.Unlock()
+		return
+	}
+	oldSrv := m.srv
+	oldCancel := m.cancelWatch
+	stateDir := m.stateDir
+	hostname := m.hostname
+	authKey := m.authKey
+
+	newWatchCtx, newCancel := context.WithCancel(context.Background())
+	m.startGen++
+	nextGen := m.startGen
+	m.starting = true
+	m.srv = nil
+	m.lc = nil
+	m.watchCtx = newWatchCtx
+	m.cancelWatch = newCancel
+	m.prewarmed = ""
+	m.directRaced = ""
+	m.status.State = StateStarting
+	m.status.LastError = ""
+	m.startAt = time.Now()
+	m.srvStartMs = 0
+	m.controlReadyMs = 0
+	m.broadcastLocked()
+	m.mu.Unlock()
+
+	if oldCancel != nil {
+		oldCancel()
+	}
+	if oldSrv != nil {
+		_ = oldSrv.Close()
+	}
+	if target != nil {
+		go m.probeDirect(nextGen, newWatchCtx, target, false)
+	}
+	go m.bootTSNet(nextGen, newWatchCtx, stateDir, hostname, authKey)
 }
 
 // dialUpstream routes upstream connections through the direct path when Direct Race
@@ -559,18 +744,35 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 // raceDirect probes whether target is directly reachable (e.g. LAN Wi-Fi or system VPN)
 // without waiting for tsnet controlplane/DERP startup.
 func (m *Manager) raceDirect(gen uint64, watchCtx context.Context, target *url.URL) {
+	m.probeDirect(gen, watchCtx, target, false)
+}
+
+func (m *Manager) probeDirect(gen uint64, watchCtx context.Context, target *url.URL, clearOnFail bool) {
 	if target == nil || watchCtx == nil {
 		return
 	}
 	targetKey := target.String()
 
 	m.mu.Lock()
-	if m.startGen != gen || m.directRaced == targetKey {
+	if m.startGen != gen || (!clearOnFail && m.directRaced == targetKey) {
 		m.mu.Unlock()
 		return
 	}
 	m.directRaced = targetKey
 	m.mu.Unlock()
+
+	clearDirect := func() {
+		if !clearOnFail {
+			return
+		}
+		m.mu.Lock()
+		if m.startGen == gen && m.directOK && m.directTarget == targetKey {
+			m.directOK = false
+			m.status.DirectReady = false
+			m.broadcastLocked()
+		}
+		m.mu.Unlock()
+	}
 
 	begin := time.Now()
 	probeCtx, cancel := context.WithTimeout(watchCtx, 650*time.Millisecond)
@@ -590,14 +792,17 @@ func (m *Manager) raceDirect(gen uint64, watchCtx context.Context, target *url.U
 	probeURL.Path = singleJoiningSlash(target.Path, "/api/v1/health")
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodHead, probeURL.String(), nil)
 	if err != nil {
+		clearDirect()
 		return
 	}
 	resp, err := (&http.Client{Transport: directTr}).Do(req)
 	if err != nil {
+		clearDirect()
 		return
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		clearDirect()
 		return
 	}
 

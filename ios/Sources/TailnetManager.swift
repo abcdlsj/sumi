@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CFNetwork
 import Foundation
+import Network
 import os
 import UIKit
 #if canImport(SumiTailnet)
@@ -152,11 +153,14 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     @Published var enabled: Bool
     @Published private(set) var status: TailnetStatus = .stopped
     @Published private(set) var authInProgress = false
+    @Published private(set) var networkChangeToken = UUID()
 
     private var pollTask: Task<Void, Never>?
     private var authSession: ASWebAuthenticationSession?
     private var memWarningObserver: NSObjectProtocol?
-    private var foregroundObserver: NSObjectProtocol?
+    private let pathMonitor = NWPathMonitor()
+    private let pathMonitorQueue = DispatchQueue(label: "com.abcdlsj.sumi.netpath", qos: .utility)
+    private var lastNetworkSignature: String?
     private var loggedReadySummary = false
 
     override init() {
@@ -173,17 +177,20 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             #endif
         }
 
-        foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self, self.enabled, Self.isAvailable else { return }
-            let proxy = Self.detectSystemHTTPProxy()
-            Task.detached(priority: .utility) {
-                Self.callSetSystemProxy(proxy)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let iface = path.availableInterfaces.map { "\($0.type)" }.sorted().joined(separator: ",")
+            let sig = "\(path.status):\(iface)"
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let prev = self.lastNetworkSignature
+                self.lastNetworkSignature = sig
+                // Ignore the initial snapshot on launch; only react to real interface/reachability transitions.
+                guard prev != nil, prev != sig, path.status == .satisfied else { return }
+                self.networkChangeToken = UUID()
+                self.handleForegroundResume()
             }
         }
+        pathMonitor.start(queue: pathMonitorQueue)
 
         if enabled && Self.isAvailable {
             start()
@@ -192,10 +199,8 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
 
     deinit {
         pollTask?.cancel()
+        pathMonitor.cancel()
         if let observer = memWarningObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        if let observer = foregroundObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -296,6 +301,27 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
                 Self.callStatus()
             }.value
             self.applyStatus(next)
+        }
+    }
+
+    /// Evicts stale pooled sockets, updates system proxy settings, re-probes direct/tsnet
+    /// paths, and ensures status polling is active when returning from background or switching networks.
+    func handleForegroundResume() {
+        guard enabled, Self.isAvailable else { return }
+        if status.state == "stopped" || status.state == "error" {
+            start()
+            return
+        }
+        let proxy = Self.detectSystemHTTPProxy()
+        Task {
+            let next = await Task.detached(priority: .userInitiated) {
+                Self.callSetSystemProxy(proxy)
+                return Self.callResume()
+            }.value
+            self.applyStatus(next)
+            if self.pollTask == nil {
+                self.startPolling()
+            }
         }
     }
 
@@ -556,6 +582,14 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     private nonisolated static func callStatus() -> TailnetStatus {
         #if canImport(SumiTailnet)
         return decodeCString(SumiTailnetStatus(), as: TailnetStatus.self) ?? .stopped
+        #else
+        return .stopped
+        #endif
+    }
+
+    private nonisolated static func callResume() -> TailnetStatus {
+        #if canImport(SumiTailnet)
+        return decodeCString(SumiTailnetResume(), as: TailnetStatus.self) ?? .stopped
         #else
         return .stopped
         #endif

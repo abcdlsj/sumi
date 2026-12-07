@@ -451,3 +451,106 @@ func TestHasNetmapCache(t *testing.T) {
 		t.Fatal("expected true when netmap-cache contains files")
 	}
 }
+
+func TestManagerResumeReprobesDirectAndClearsOnFailure(t *testing.T) {
+	var ok atomic.Bool
+	ok.Store(true)
+	var probes atomic.Int32
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" {
+			probes.Add(1)
+			if ok.Load() {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	if _, err := mgr.startProxyOnly(0, dialer.DialContext); err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	watchCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr.mu.Lock()
+	mgr.watchCtx = watchCtx
+	mgr.cancelWatch = cancel
+	mgr.status.State = StateRunning
+	mgr.mu.Unlock()
+
+	if res := mgr.SetTarget(upstream.URL); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	// Wait for initial direct race to succeed.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if mgr.Status().DirectReady {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !mgr.Status().DirectReady {
+		t.Fatal("expected DirectReady=true after initial race")
+	}
+
+	// Simulate switching off Wi-Fi: direct health now fails; Resume() must re-probe and clear DirectReady.
+	ok.Store(false)
+	beforeProbes := probes.Load()
+	_ = mgr.Resume()
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !mgr.Status().DirectReady && probes.Load() > beforeProbes {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if mgr.Status().DirectReady {
+		t.Fatal("expected DirectReady=false after Resume() re-probe failed")
+	}
+
+	// Simulate switching back to Wi-Fi: Resume() must re-probe and restore DirectReady.
+	ok.Store(true)
+	_ = mgr.Resume()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if mgr.Status().DirectReady {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !mgr.Status().DirectReady {
+		t.Fatal("expected DirectReady=true after Resume() re-probe succeeded")
+	}
+
+	// Simulate iOS reclaiming the loopback listener while suspended: Resume() must rebind it.
+	mgr.mu.RLock()
+	oldLn := mgr.listener
+	mgr.mu.RUnlock()
+	if err := oldLn.Close(); err != nil {
+		t.Fatalf("close listener: %v", err)
+	}
+	time.Sleep(30 * time.Millisecond)
+
+	st := mgr.Resume()
+	if st.ProxyURL == "" {
+		t.Fatal("expected ProxyURL after listener rebind")
+	}
+	resp, err := http.Get(st.ProxyURL + "/api/v1/health")
+	if err != nil {
+		t.Fatalf("GET via rebound proxy failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 via rebound proxy, got %d", resp.StatusCode)
+	}
+}

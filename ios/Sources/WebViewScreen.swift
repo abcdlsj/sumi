@@ -6,6 +6,7 @@ struct WebViewScreen: View {
     let loadURL: URL?
     let displayURL: URL
     let reloadToken: UUID
+    let resumeToken: UUID
     @Binding var isReady: Bool
     @Binding var loadError: String?
     let onSwitchServer: () -> Void
@@ -16,6 +17,7 @@ struct WebViewScreen: View {
             url: loadURL,
             displayURL: displayURL,
             reloadToken: reloadToken,
+            resumeToken: resumeToken,
             isReady: $isReady,
             loadError: $loadError,
             onSwitchServer: onSwitchServer,
@@ -31,6 +33,7 @@ private struct SumiWebView: UIViewRepresentable {
     let url: URL?
     let displayURL: URL
     let reloadToken: UUID
+    let resumeToken: UUID
     @Binding var isReady: Bool
     @Binding var loadError: String?
     let onSwitchServer: () -> Void
@@ -61,11 +64,18 @@ private struct SumiWebView: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
         // Let Sumi's in-app touch gestures handle edge-swipe navigation instead of WKWebView browser history.
         webView.allowsBackForwardNavigationGestures = false
+        webView.allowsLinkPreview = false
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.keyboardDismissMode = .interactive
+        webView.scrollView.bounces = false
+        webView.scrollView.alwaysBounceVertical = false
+        webView.scrollView.alwaysBounceHorizontal = false
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.scrollView.delegate = context.coordinator
         // Deliver touches immediately to web content so edge-swipe back and taps don't lag behind scrollView delay.
         webView.scrollView.delaysContentTouches = false
         webView.scrollView.canCancelContentTouches = true
@@ -73,6 +83,7 @@ private struct SumiWebView: UIViewRepresentable {
 
         context.coordinator.loadedDisplayURL = displayURL
         context.coordinator.lastReloadToken = reloadToken
+        context.coordinator.lastResumeToken = resumeToken
         if let url {
             context.coordinator.loadedURL = url
             webView.load(URLRequest(url: url))
@@ -95,7 +106,16 @@ private struct SumiWebView: UIViewRepresentable {
             context.coordinator.loadedURL = url
             context.coordinator.loadedDisplayURL = displayURL
             context.coordinator.lastReloadToken = reloadToken
+            context.coordinator.lastResumeToken = resumeToken
             webView.load(URLRequest(url: url))
+            return
+        }
+
+        if context.coordinator.lastResumeToken != resumeToken {
+            context.coordinator.lastResumeToken = resumeToken
+            if isReady && webView.url != nil {
+                webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('sumi:resume'));")
+            }
         }
     }
 
@@ -107,6 +127,23 @@ private struct SumiWebView: UIViewRepresentable {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let js = """
+        document.documentElement.classList.add("ios");
+        (function() {
+          function lockViewport() {
+            var meta = document.querySelector('meta[name="viewport"]');
+            if (!meta) return;
+            var content = meta.getAttribute("content") || "";
+            if (content.indexOf("user-scalable=no") === -1) {
+              meta.setAttribute("content", content + ", maximum-scale=1.0, user-scalable=no");
+            }
+          }
+          if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", lockViewport, { once: true });
+          } else {
+            lockViewport();
+          }
+          document.addEventListener("gesturestart", function(e) { e.preventDefault(); }, { passive: false });
+        })();
         window.__SUMI_IOS__ = {
           serverLabel: "\(label)",
           serverUrl: "\(raw)",
@@ -129,11 +166,12 @@ private struct SumiWebView: UIViewRepresentable {
         return comps.string ?? url.absoluteString
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
         var serverOrigin: String
         var loadedURL: URL?
         var loadedDisplayURL: URL?
         var lastReloadToken: UUID?
+        var lastResumeToken: UUID?
         @Binding var isReady: Bool
         @Binding var loadError: String?
         var onSwitchServer: () -> Void
@@ -151,6 +189,11 @@ private struct SumiWebView: UIViewRepresentable {
             self._loadError = loadError
             self.onSwitchServer = onSwitchServer
             self.onReload = onReload
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            // Disable browser-level pinch zoom; in-app ImageLightbox handles image zoom directly.
+            nil
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -189,6 +232,16 @@ private struct SumiWebView: UIViewRepresentable {
                 return
             }
             loadError = error.localizedDescription
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            // iOS jetsams backgrounded WKWebView content processes under memory pressure;
+            // recover automatically instead of showing a blank page on return.
+            DispatchQueue.main.async {
+                self.isReady = false
+                self.loadError = nil
+                self.onReload()
+            }
         }
 
         func webView(

@@ -512,10 +512,12 @@ export function Workbench({
   }, [boot, initialPeerID, spaceSlug, channelSort, setMainView]);
 
   useEffect(() => {
-    const es = new EventSource(`/api/v1/spaces/${spaceSlug}/events`, { withCredentials: true });
+    let es: EventSource | null = null;
     let dropped = false;
     let stateTimer: number | null = null;
     let reconnectTimer: number | null = null;
+    let hiddenAt: number | null = null;
+    let lastResumeAt = 0;
 
     const invalidateAll = () => {
       for (const k of ["bootstrap", "inbox", "tasks", "messages", "task", "conv-members", "archived-channels"]) {
@@ -677,32 +679,86 @@ export function Workbench({
       }
     };
 
-    es.onopen = () => {
+    const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-      if (dropped) {
-        dropped = false;
-        setReconnecting(false);
-        invalidateAll();
-      }
     };
-    es.onerror = () => {
-      dropped = true;
-      if (reconnectTimer === null) {
-        reconnectTimer = window.setTimeout(() => {
-          reconnectTimer = null;
-          if (dropped) setReconnecting(true);
-        }, 1800);
+
+    const connect = () => {
+      if (es) {
+        es.onopen = null;
+        es.onerror = null;
+        es.close();
       }
+      const next = new EventSource(`/api/v1/spaces/${spaceSlug}/events`, { withCredentials: true });
+      next.onopen = () => {
+        if (es !== next) return;
+        clearReconnectTimer();
+        if (dropped) {
+          dropped = false;
+          setReconnecting(false);
+          invalidateAll();
+        }
+      };
+      next.onerror = () => {
+        if (es !== next) return;
+        dropped = true;
+        if (reconnectTimer === null) {
+          reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = null;
+            if (dropped) setReconnecting(true);
+          }, 1800);
+        }
+      };
+      for (const ev of SSE_EVENTS) next.addEventListener(ev, handleEvent(ev));
+      es = next;
     };
-    for (const ev of SSE_EVENTS) es.addEventListener(ev, handleEvent(ev));
-    return () => {
-      if (stateTimer !== null) window.clearTimeout(stateTimer);
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+
+    const resumeNow = () => {
+      const now = Date.now();
+      if (now - lastResumeAt < 400) return;
+      lastResumeAt = now;
+      clearReconnectTimer();
+      dropped = false;
       setReconnecting(false);
-      es.close();
+      invalidateAll();
+      connect();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      const awayMs = hiddenAt !== null ? Date.now() - hiddenAt : 0;
+      hiddenAt = null;
+      if (dropped || awayMs >= 1500) {
+        resumeNow();
+      }
+    };
+
+    const onOnline = () => resumeNow();
+    const onSumiResume = () => resumeNow();
+
+    connect();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("sumi:resume", onSumiResume);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("sumi:resume", onSumiResume);
+      if (stateTimer !== null) window.clearTimeout(stateTimer);
+      clearReconnectTimer();
+      setReconnecting(false);
+      if (es) {
+        es.onopen = null;
+        es.onerror = null;
+        es.close();
+        es = null;
+      }
     };
   }, [spaceSlug, qc]);
 

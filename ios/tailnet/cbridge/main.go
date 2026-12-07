@@ -60,6 +60,11 @@ func SumiTailnetStatus() *C.char {
 	return toJSONCString(manager().Status())
 }
 
+//export SumiTailnetResume
+func SumiTailnetResume() *C.char {
+	return toJSONCString(manager().Resume())
+}
+
 //export SumiTailnetWaitReady
 func SumiTailnetWaitReady(timeoutMs C.int) *C.char {
 	return toJSONCString(manager().WaitReady(int(timeoutMs)))

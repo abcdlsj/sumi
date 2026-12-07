@@ -264,6 +264,26 @@ describe("Workbench", () => {
     expect(bootSpy.mock.calls.length).toBe(callsBefore);
   });
 
+  it("reconnects EventSource and refreshes queries immediately on sumi:resume", async () => {
+    const bootSpy = vi.spyOn(api, "bootstrap");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("complementary", { name: "Sidebar" });
+    const firstES = MockEventSource.latest;
+    expect(firstES).not.toBeNull();
+    const callsBefore = bootSpy.mock.calls.length;
+
+    window.dispatchEvent(new CustomEvent("sumi:resume"));
+
+    await waitFor(() => expect(MockEventSource.latest).not.toBe(firstES));
+    await waitFor(() => expect(bootSpy.mock.calls.length).toBeGreaterThan(callsBefore));
+  });
+
   it("toggles sidebar with Cmd+B, opens shortcuts with Cmd+/, and searches messages in Cmd+K", async () => {
     const searchSpy = vi.spyOn(api, "searchMessages").mockResolvedValue({
       hits: [

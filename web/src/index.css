@@ -386,6 +386,7 @@ html.desktop {
   label[for],
   select {
     cursor: pointer;
+    touch-action: manipulation;
   }
   :root:not([data-input-modality="pointer"]) :focus-visible {
     outline: 2px solid var(--accent);
@@ -395,6 +396,33 @@ html.desktop {
   ::selection {
     background: color-mix(in srgb, var(--accent) 24%, transparent);
   }
+}
+
+/* Native iOS shell feel: suppress browser tap flash, long-press callout, and accidental
+   selection of UI chrome while keeping message text, code blocks, and inputs selectable. */
+html.ios,
+html.ios body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html.ios input,
+html.ios textarea,
+html.ios select,
+html.ios [contenteditable="true"],
+html.ios .md,
+html.ios .md *,
+html.ios pre,
+html.ios code {
+  user-select: text;
+  -webkit-user-select: text;
+}
+html.ios input,
+html.ios textarea,
+html.ios select {
+  font-size: max(16px, 1em);
 }
 
 .font-body,
