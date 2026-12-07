@@ -364,6 +364,13 @@ func RunUpgrade(args []string) int {
 			fmt.Printf("computer: upgraded pid %d -> %d (mode=%s, agents preserved)\n", resp.OldPID, resp.NewPID, resp.Mode)
 		}
 	}
+
+	if prunedRel, err := PruneReleases(root, DefaultKeepReleases); err == nil && prunedRel > 0 {
+		fmt.Printf("pruned:   %d old release(s)\n", prunedRel)
+	}
+	if prunedBak, err := PruneBackups(root, DefaultKeepBackups); err == nil && prunedBak > 0 {
+		fmt.Printf("pruned:   %d old backup(s)\n", prunedBak)
+	}
 	return 0
 }
 

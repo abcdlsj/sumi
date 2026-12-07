@@ -108,6 +108,8 @@ func StageBinary(ctx context.Context, dataRoot, sourcePath string) (string, Buil
 	alreadyStaged := false
 	if existingHash, err := FileHash(targetPath); err == nil && existingHash == info.BinaryHash {
 		alreadyStaged = true
+		now := time.Now()
+		_ = os.Chtimes(targetPath, now, now)
 	}
 	if !alreadyStaged {
 		if err := os.MkdirAll(releaseDir, 0o700); err != nil {

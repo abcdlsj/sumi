@@ -116,7 +116,21 @@ func (r *ServerRunner) Start() error {
 		return err
 	}
 	_ = WritePID(datadir.ServerPIDPath(r.cfg.DataRoot), os.Getpid())
+	go r.pruneLocalArtifacts()
 	return nil
+}
+
+func (r *ServerRunner) pruneLocalArtifacts() {
+	if removed, err := PruneReleases(r.cfg.DataRoot, DefaultKeepReleases); err != nil {
+		r.logger.Warn("prune old releases failed", "error", err.Error())
+	} else if removed > 0 {
+		r.logger.Info("pruned old staged releases", "removed", removed)
+	}
+	if removed, err := PruneBackups(r.cfg.DataRoot, DefaultKeepBackups); err != nil {
+		r.logger.Warn("prune old backups failed", "error", err.Error())
+	} else if removed > 0 {
+		r.logger.Info("pruned old database backups", "removed", removed)
+	}
 }
 
 func (r *ServerRunner) startServing(ln net.Listener) error {
