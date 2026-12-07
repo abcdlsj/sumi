@@ -105,7 +105,8 @@ describe("AgentExtensionsTab", () => {
     // Claude dir group is expanded by default; codex skill & MCP are filtered out.
     await screen.findByText("refactor-go");
     expect(screen.getByText("~/.claude/skills")).toBeTruthy();
-    expect(screen.getByText("ops-kit@my-market")).toBeTruthy();
+    expect(screen.getByText("ops-kit")).toBeTruthy();
+    expect(screen.getByText("@my-market")).toBeTruthy();
     expect(screen.queryByText("ui-audit")).toBeNull();
     expect(screen.queryByText("codex-only")).toBeNull();
     expect(screen.getByText("vireo")).toBeTruthy();
@@ -113,7 +114,7 @@ describe("AgentExtensionsTab", () => {
 
     // Marketplace package group starts collapsed; expanding reveals its skills.
     expect(screen.queryByText("deploy")).toBeNull();
-    fireEvent.click(screen.getByText("ops-kit@my-market"));
+    fireEvent.click(screen.getByText("ops-kit"));
     expect(screen.getByText("deploy")).toBeTruthy();
     expect(screen.getByText("rollback")).toBeTruthy();
 

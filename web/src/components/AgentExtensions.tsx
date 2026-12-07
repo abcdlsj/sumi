@@ -45,9 +45,9 @@ function CheckboxBox({
   return (
     <span
       aria-hidden
-      className={`size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
+      className={`size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors peer-focus-visible:shadow-[var(--ring)] ${
         active
-          ? "bg-accent border-accent text-white"
+          ? "bg-accent border-accent text-accent-fg"
           : "bg-card border-line-strong text-transparent"
       } ${disabled ? "opacity-50" : ""}`}
     >
@@ -125,6 +125,14 @@ function groupSkills(skills: HostSkillItem[]): SkillGroup[] {
   return out;
 }
 
+function splitPackageLabel(label: string): { primary: string; secondary?: string } {
+  const at = label.indexOf("@");
+  if (at > 0 && at < label.length - 1) {
+    return { primary: label.slice(0, at), secondary: label.slice(at) };
+  }
+  return { primary: label };
+}
+
 function HostSkillRow({
   skill,
   checked,
@@ -139,7 +147,7 @@ function HostSkillRow({
   const [open, setOpen] = useState(false);
   return (
     <div
-      className={`px-3 py-2 flex items-start gap-2 transition-colors ${
+      className={`group pl-9 pr-2.5 py-2 flex items-start gap-1.5 transition-colors ${
         readOnly ? "" : "hover:bg-subtle/60"
       }`}
     >
@@ -150,23 +158,24 @@ function HostSkillRow({
       >
         <input
           type="checkbox"
-          className="sr-only"
+          className="sr-only peer"
           disabled={readOnly}
           checked={checked}
           onChange={onToggle}
         />
-        <span className="mt-0.5">
+        <span className="mt-[1px] shrink-0">
           <CheckboxBox checked={checked} disabled={readOnly} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2 min-w-0">
-            <span className="text-footnote font-medium text-fg shrink-0">{skill.name}</span>
-            {!open && skill.description && (
-              <span className="text-caption text-fg-3 truncate min-w-0">{skill.description}</span>
-            )}
+          <span className="block text-footnote font-medium text-fg truncate leading-snug">
+            {skill.name}
           </span>
-          {open && skill.description && (
-            <span className="block text-caption text-fg-3 mt-1 whitespace-normal break-words">
+          {skill.description && (
+            <span
+              className={`block text-caption text-fg-3 mt-0.5 leading-snug ${
+                open ? "whitespace-normal break-words" : "truncate"
+              }`}
+            >
               {skill.description}
             </span>
           )}
@@ -178,7 +187,11 @@ function HostSkillRow({
           aria-expanded={open}
           aria-label={open ? `Collapse ${skill.name} description` : `Expand ${skill.name} description`}
           onClick={() => setOpen((v) => !v)}
-          className="size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0 mt-0.5 transition-colors"
+          className={`size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0 mt-0.5 transition-opacity ${
+            open
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          }`}
         >
           {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         </button>
@@ -208,7 +221,7 @@ function sameExtensions(
   return JSON.stringify(aMCP) === JSON.stringify(bMCP);
 }
 
-function SkillGroupCard({
+function SkillGroupSection({
   group,
   selectedSkillSet,
   readOnly,
@@ -229,14 +242,19 @@ function SkillGroupCard({
   const selectedInGroup = group.skills.reduce((acc, sk) => acc + (selectedSkillSet.has(sk.path) ? 1 : 0), 0);
   const allSelected = group.skills.length > 0 && selectedInGroup === group.skills.length;
   const someSelected = selectedInGroup > 0 && !allSelected;
+  const pkgParts = group.kind === "package" ? splitPackageLabel(group.label) : null;
 
   return (
-    <div className="rounded-control border border-line bg-card overflow-hidden">
-      <div className="px-3 py-2 flex items-center gap-2 bg-subtle/30">
+    <div>
+      <div
+        className={`px-3 py-2 flex items-center gap-2.5 transition-colors ${
+          isExpanded ? "bg-subtle/45" : "bg-card hover:bg-subtle/50"
+        }`}
+      >
         <label className={`flex items-center shrink-0 ${readOnly ? "" : "cursor-pointer"}`}>
           <input
             type="checkbox"
-            className="sr-only"
+            className="sr-only peer"
             disabled={readOnly}
             checked={allSelected}
             aria-label={`Select all skills in ${group.label}`}
@@ -248,35 +266,43 @@ function SkillGroupCard({
           type="button"
           aria-expanded={isExpanded}
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center justify-between gap-2 min-w-0 flex-1 text-left group"
+          className="flex items-center justify-between gap-2 min-w-0 flex-1 text-left group/btn"
         >
-          <span className="flex items-baseline gap-1.5 min-w-0">
+          {pkgParts ? (
+            <span className="min-w-0 flex-1" title={group.label}>
+              <span className="block text-footnote font-medium text-fg truncate leading-snug">
+                {pkgParts.primary}
+              </span>
+              {pkgParts.secondary && (
+                <span className="block font-mono text-label text-fg-4 truncate leading-tight">
+                  {pkgParts.secondary}
+                </span>
+              )}
+            </span>
+          ) : (
             <span
-              className={`font-mono text-caption truncate ${
-                group.kind === "package" ? "font-medium text-fg" : "text-fg-2"
-              }`}
+              className="font-mono text-caption font-medium text-fg-2 truncate min-w-0 flex-1"
               title={group.label}
             >
               {group.label}
             </span>
-            <span className="font-mono text-caption text-fg-4 tabular shrink-0">
-              ({group.skills.length})
+          )}
+          <span className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`font-mono text-label tabular ${
+                selectedInGroup > 0 ? "text-accent-text font-medium" : "text-fg-4"
+              }`}
+            >
+              {selectedInGroup > 0 ? `${selectedInGroup}/${group.skills.length}` : group.skills.length}
             </span>
-          </span>
-          <span className="flex items-center gap-2 shrink-0">
-            {selectedInGroup > 0 && (
-              <span className="font-mono text-caption text-accent tabular">
-                {selectedInGroup}/{group.skills.length}
-              </span>
-            )}
-            <span className="text-fg-4 group-hover:text-fg transition-colors">
+            <span className="text-fg-4 group-hover/btn:text-fg transition-colors">
               {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             </span>
           </span>
         </button>
       </div>
       {isExpanded && (
-        <div className="border-t border-line divide-y divide-line max-h-60 overflow-y-auto scroll-thin">
+        <div className="border-t border-line/70 divide-y divide-line/60 bg-card max-h-60 overflow-y-auto scroll-thin">
           {group.skills.map((sk) => (
             <HostSkillRow
               key={sk.path}
@@ -541,24 +567,26 @@ export function AgentExtensionsEditor({
       : loadError;
 
   return (
-    <div className={compact ? "space-y-3" : "space-y-5"}>
+    <div className={compact ? "space-y-3" : "divide-y divide-line"}>
       {discoveryStatus && (
-        <div className="rounded-control border border-line bg-subtle/45 px-3 py-2 text-footnote text-fg-3 flex items-center justify-between gap-2">
-          <span className="min-w-0">{discoveryStatus}</span>
-          {online && (
-            <button
-              type="button"
-              onClick={refetch}
-              className="text-caption font-medium text-fg-2 hover:text-fg shrink-0"
-            >
-              Retry
-            </button>
-          )}
+        <div className={compact ? "" : "px-5 py-3"}>
+          <div className="rounded-control border border-line bg-subtle/45 px-3 py-2 text-footnote text-fg-3 flex items-center justify-between gap-2">
+            <span className="min-w-0">{discoveryStatus}</span>
+            {online && (
+              <button
+                type="button"
+                onClick={refetch}
+                className="text-caption font-medium text-fg-2 hover:text-fg shrink-0"
+              >
+                Retry
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {/* ─── Skills Section ─── */}
-      <section className={compact ? "rounded-container border border-line bg-card overflow-hidden" : "space-y-2"}>
+      <section className={compact ? "rounded-container border border-line bg-card overflow-hidden" : "px-5 py-4 space-y-2.5"}>
         <div
           className={
             compact
@@ -580,21 +608,22 @@ export function AgentExtensionsEditor({
               </span>
             </button>
           ) : (
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-footnote font-semibold text-fg">Skills</h3>
-              <span className="font-mono text-caption text-fg-3 tabular">
-                {skillDirs.length} selected{hostSkills.length > 0 ? ` · ${hostSkills.length} on host` : ""}
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h3 className="text-caption font-semibold text-fg-3 uppercase tracking-[0.06em]">Skills</h3>
+              <span className="font-mono text-label text-fg-4 tabular">
+                {skillDirs.length}
+                {hostSkills.length > 0 ? `/${hostSkills.length}` : " selected"}
               </span>
             </div>
           )}
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {online && (
               <button
                 type="button"
                 title="Rescan host skills & MCP"
                 aria-label="Rescan host"
                 onClick={refetch}
-                className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center transition-colors"
+                className="size-6 rounded-control text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center transition-colors"
               >
                 <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
               </button>
@@ -606,7 +635,7 @@ export function AgentExtensionsEditor({
                   setSkillsOpen(true);
                   setAddingSkill((v) => !v);
                 }}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-control border border-line bg-card text-caption font-medium text-fg-2 hover:text-fg hover:border-line-strong transition-colors"
+                className="inline-flex items-center gap-1 h-6 px-1.5 rounded-control text-caption font-medium text-fg-3 hover:text-fg hover:bg-hover transition-colors"
               >
                 <Plus className="size-3" />
                 <span>Add path</span>
@@ -616,7 +645,7 @@ export function AgentExtensionsEditor({
         </div>
 
         {skillsOpen && (
-          <div className={compact ? "border-t border-line p-2.5 space-y-2" : "space-y-2"}>
+          <div className={compact ? "border-t border-line p-2.5 space-y-2" : "space-y-2.5"}>
             {addingSkill && !readOnly && (
               <div className="flex items-center gap-1.5">
                 <input
@@ -635,7 +664,7 @@ export function AgentExtensionsEditor({
                   }}
                   placeholder="/path/to/skill-folder"
                   spellCheck={false}
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
                 />
                 <Button type="button" size="sm" variant="secondary" disabled={!newSkillPath.trim()} onClick={addCustomSkill}>
                   Add
@@ -654,7 +683,7 @@ export function AgentExtensionsEditor({
                   value={skillQuery}
                   onChange={(e) => setSkillQuery(e.target.value)}
                   placeholder="Filter skills…"
-                  className="w-full h-8 pl-8 pr-7 rounded-control border border-line bg-card text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                  className="w-full h-8 pl-8 pr-7 rounded-control border border-line bg-subtle/40 text-footnote text-fg outline-none placeholder:text-fg-4 focus:bg-card focus:border-accent focus:shadow-[var(--ring)] transition-colors"
                 />
                 {skillQuery && (
                   <button
@@ -670,11 +699,11 @@ export function AgentExtensionsEditor({
             )}
 
             {loading && !catalog && customSkillPaths.length === 0 ? (
-              <div className="rounded-control border border-line bg-card px-3 py-3 text-footnote text-fg-3">
+              <div className="rounded-container border border-line bg-card px-3 py-3 text-footnote text-fg-3">
                 Scanning host skills…
               </div>
             ) : skillGroups.length === 0 && customSkillPaths.length === 0 ? (
-              <div className="rounded-control border border-line bg-card px-3 py-3 text-footnote text-fg-3">
+              <div className="rounded-container border border-line bg-card px-3 py-3 text-footnote text-fg-3">
                 {skillQuery
                   ? "No matching skills."
                   : provider
@@ -682,20 +711,18 @@ export function AgentExtensionsEditor({
                     : "No host skills found. Use Add path to mount a skill folder."}
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
                 {customSkillPaths.length > 0 && (
-                  <div className="rounded-control border border-line bg-card overflow-hidden">
-                    <div className="px-3 py-2 flex items-center justify-between gap-2 bg-subtle/30">
-                      <span className="flex items-baseline gap-1.5 min-w-0">
-                        <span className="font-mono text-caption text-fg-2 truncate">Custom paths</span>
-                        <span className="font-mono text-caption text-fg-4 tabular shrink-0">
-                          ({customSkillPaths.length})
-                        </span>
+                  <div>
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 bg-subtle/45">
+                      <span className="font-mono text-caption font-medium text-fg-2 truncate">Custom paths</span>
+                      <span className="font-mono text-label text-accent-text font-medium tabular shrink-0">
+                        {customSkillPaths.length}
                       </span>
                     </div>
-                    <div className="border-t border-line divide-y divide-line">
+                    <div className="border-t border-line/70 divide-y divide-line/60">
                       {customSkillPaths.map((p) => (
-                        <div key={`custom:${p}`} className="px-3 py-2 flex items-center gap-2.5 hover:bg-subtle/50">
+                        <div key={`custom:${p}`} className="pl-9 pr-3 py-2 flex items-center gap-2.5 hover:bg-subtle/60 transition-colors">
                           <button
                             type="button"
                             disabled={readOnly}
@@ -703,14 +730,14 @@ export function AgentExtensionsEditor({
                             className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                           >
                             <CheckboxBox checked disabled={readOnly} />
-                            <span className="font-mono text-footnote text-fg truncate min-w-0">{p}</span>
+                            <span className="font-mono text-caption text-fg truncate min-w-0">{p}</span>
                           </button>
                           {!readOnly && (
                             <button
                               type="button"
                               aria-label={`Remove ${p}`}
                               onClick={() => toggleSkill(p)}
-                              className="size-6 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
+                              className="size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
                             >
                               <X className="size-3.5" />
                             </button>
@@ -722,7 +749,7 @@ export function AgentExtensionsEditor({
                 )}
 
                 {skillGroups.map((group) => (
-                  <SkillGroupCard
+                  <SkillGroupSection
                     key={group.id}
                     group={group}
                     selectedSkillSet={selectedSkillSet}
@@ -739,7 +766,7 @@ export function AgentExtensionsEditor({
       </section>
 
       {/* ─── MCP Servers Section ─── */}
-      <section className={compact ? "rounded-container border border-line bg-card overflow-hidden" : "space-y-2"}>
+      <section className={compact ? "rounded-container border border-line bg-card overflow-hidden" : "px-5 py-4 space-y-2.5"}>
         <div
           className={
             compact
@@ -761,14 +788,15 @@ export function AgentExtensionsEditor({
               </span>
             </button>
           ) : (
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-footnote font-semibold text-fg">MCP servers</h3>
-              <span className="font-mono text-caption text-fg-3 tabular">
-                {enabledMCPCount} selected{hostMCPs.length > 0 ? ` · ${hostMCPs.length} on host` : ""}
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h3 className="text-caption font-semibold text-fg-3 uppercase tracking-[0.06em]">MCP servers</h3>
+              <span className="font-mono text-label text-fg-4 tabular">
+                {enabledMCPCount}
+                {hostMCPs.length > 0 ? `/${hostMCPs.length}` : " selected"}
               </span>
             </div>
           )}
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {!readOnly && (
               <button
                 type="button"
@@ -777,7 +805,7 @@ export function AgentExtensionsEditor({
                   setAddingMCP((v) => !v);
                   setMcpFormErr(null);
                 }}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-control border border-line bg-card text-caption font-medium text-fg-2 hover:text-fg hover:border-line-strong transition-colors"
+                className="inline-flex items-center gap-1 h-6 px-1.5 rounded-control text-caption font-medium text-fg-3 hover:text-fg hover:bg-hover transition-colors"
               >
                 <Plus className="size-3" />
                 <span>Add custom</span>
@@ -787,9 +815,9 @@ export function AgentExtensionsEditor({
         </div>
 
         {mcpOpen && (
-          <div className={compact ? "border-t border-line p-2.5 space-y-2" : "space-y-2"}>
+          <div className={compact ? "border-t border-line p-2.5 space-y-2" : "space-y-2.5"}>
             {addingMCP && !readOnly && (
-              <div className="rounded-control border border-line bg-subtle/35 p-2.5 space-y-2">
+              <div className="rounded-container border border-line bg-subtle/35 p-2.5 space-y-2">
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -798,7 +826,7 @@ export function AgentExtensionsEditor({
                     onChange={(e) => setMcpName(e.target.value)}
                     placeholder="server-name"
                     spellCheck={false}
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
                   />
                   <div className="inline-flex rounded-control border border-line bg-card p-0.5 text-caption">
                     {(["stdio", "http"] as const).map((t) => (
@@ -822,7 +850,7 @@ export function AgentExtensionsEditor({
                     onChange={(e) => setMcpURL(e.target.value)}
                     placeholder="https://mcp.example.com/sse"
                     spellCheck={false}
-                    className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                    className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
                   />
                 ) : (
                   <input
@@ -831,7 +859,7 @@ export function AgentExtensionsEditor({
                     onChange={(e) => setMcpCmd(e.target.value)}
                     placeholder="npx -y @modelcontextprotocol/server-filesystem /path"
                     spellCheck={false}
-                    className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
+                    className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
                   />
                 )}
                 <textarea
@@ -840,7 +868,7 @@ export function AgentExtensionsEditor({
                   onChange={(e) => setMcpExtra(e.target.value)}
                   placeholder={mcpTransport === "http" ? "Optional headers (Header: Value, one per line)" : "Optional env (KEY=VALUE, one per line)"}
                   spellCheck={false}
-                  className="w-full px-2.5 py-1.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent resize-y"
+                  className="w-full px-2.5 py-1.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)] resize-y"
                 />
                 {mcpFormErr && <p className="text-caption text-danger">{mcpFormErr}</p>}
                 <div className="flex justify-end gap-1.5">
@@ -854,7 +882,7 @@ export function AgentExtensionsEditor({
               </div>
             )}
 
-            <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden max-h-64 overflow-y-auto scroll-thin">
+            <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden max-h-64 overflow-y-auto scroll-thin">
               {loading && !catalog && customMCPs.length === 0 ? (
                 <div className="px-3 py-3 text-footnote text-fg-3">Scanning host MCP servers…</div>
               ) : hostMCPs.length === 0 && customMCPs.length === 0 ? (
@@ -876,33 +904,33 @@ export function AgentExtensionsEditor({
                     return (
                       <label
                         key={item.id}
-                        className={`px-3 py-2 flex items-start gap-2.5 transition-colors ${
+                        className={`px-3 py-2.5 flex items-start gap-2.5 transition-colors ${
                           readOnly ? "" : "cursor-pointer hover:bg-subtle/60"
                         }`}
                       >
                         <input
                           type="checkbox"
-                          className="sr-only"
+                          className="sr-only peer"
                           disabled={readOnly}
                           checked={checked}
                           onChange={() => toggleHostMCP(item)}
                         />
-                        <span className="mt-0.5">
+                        <span className="mt-[1px] shrink-0">
                           <CheckboxBox checked={checked} disabled={readOnly} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="text-footnote font-medium text-fg truncate">{item.name}</span>
-                            <span className="font-mono text-caption text-fg-4 shrink-0">
-                              {item.source} · {item.transport}
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="text-footnote font-medium text-fg truncate leading-snug">{item.name}</span>
+                            <span className="font-mono text-label text-fg-4 bg-subtle px-1.5 py-0.5 rounded-chip shrink-0">
+                              {provider ? item.transport : `${item.source} · ${item.transport}`}
                             </span>
                           </span>
                           <span className="block font-mono text-caption text-fg-3 truncate mt-0.5">
                             {mcpSummary(item)}
                           </span>
                           {secretHint && (
-                            <span className="block font-mono text-caption text-fg-4 truncate mt-0.5">
-                              {secretHint} (resolved locally)
+                            <span className="block font-mono text-label text-fg-4 truncate mt-0.5">
+                              {secretHint} · resolved locally
                             </span>
                           )}
                         </span>
@@ -913,22 +941,22 @@ export function AgentExtensionsEditor({
                     const checked = srv.enabled !== false;
                     const transport: MCPTransport = srv.transport ?? (srv.url && !srv.command ? "http" : "stdio");
                     return (
-                      <div key={`custom:${srv.name}`} className="px-3 py-2 flex items-start gap-2.5 hover:bg-subtle/50">
+                      <div key={`custom:${srv.name}`} className="px-3 py-2.5 flex items-start gap-2.5 hover:bg-subtle/60 transition-colors">
                         <button
                           type="button"
                           disabled={readOnly}
                           onClick={() => toggleCustomMCP(srv.name)}
                           className="flex items-start gap-2.5 min-w-0 flex-1 text-left"
                         >
-                          <span className="mt-0.5">
+                          <span className="mt-[1px] shrink-0">
                             <CheckboxBox checked={checked} disabled={readOnly} />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="flex items-baseline justify-between gap-2">
-                              <span className={`text-footnote font-medium truncate ${checked ? "text-fg" : "text-fg-4 line-through"}`}>
+                            <span className="flex items-center justify-between gap-2">
+                              <span className={`text-footnote font-medium truncate leading-snug ${checked ? "text-fg" : "text-fg-4 line-through"}`}>
                                 {srv.name}
                               </span>
-                              <span className="font-mono text-caption text-fg-4 shrink-0">
+                              <span className="font-mono text-label text-fg-4 bg-subtle px-1.5 py-0.5 rounded-chip shrink-0">
                                 {srv.host_source ?? "custom"} · {transport}
                               </span>
                             </span>
@@ -942,7 +970,7 @@ export function AgentExtensionsEditor({
                             type="button"
                             aria-label={`Remove MCP server ${srv.name}`}
                             onClick={() => removeCustomMCP(srv.name)}
-                            className="size-6 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0 mt-0.5"
+                            className="size-5 rounded-chip text-fg-4 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0 mt-0.5"
                           >
                             <X className="size-3.5" />
                           </button>
@@ -1002,10 +1030,7 @@ export function AgentExtensionsTab({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex-1 overflow-y-auto scroll-thin px-5 py-4">
-        <p className="text-footnote text-fg-3 mb-4">
-          Select host skills and MCP servers to mount into <span className="font-medium text-fg-2">@{member.display_name}</span>&apos;s isolated runtime. Saving rebuilds the agent session.
-        </p>
+      <div className="flex-1 overflow-y-auto scroll-thin">
         <AgentExtensionsEditor
           spaceSlug={spaceSlug}
           computer={computer}
@@ -1018,6 +1043,9 @@ export function AgentExtensionsTab({
           }}
           readOnly={!canGovern}
         />
+        <p className="px-5 pb-4 text-caption text-fg-4">
+          Mounted into <span className="font-mono text-fg-3">@{member.display_name}</span>&apos;s isolated runtime. Saving rebuilds the session.
+        </p>
       </div>
       {canGovern && dirty && (
         <div className="px-5 py-3 border-t border-line bg-panel flex items-center justify-between gap-2 shrink-0 animate-fade-in">
