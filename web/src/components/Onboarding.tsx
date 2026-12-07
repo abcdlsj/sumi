@@ -163,16 +163,38 @@ function BrandPanel({ step, desktop }: { step: OnboardingStep; desktop: boolean 
   );
 }
 
-function MobileSteps({ step }: { step: OnboardingStep }) {
-  const idx = STEPS.findIndex((s) => s.key === step);
+function MobileHeader({ desktop }: { desktop: boolean }) {
   return (
-    <div className="lg:hidden mb-6 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <SumiMark size={28} />
-          <span className="text-callout font-semibold text-fg tracking-tight">Sumi</span>
+    <header
+      className={`lg:hidden shrink-0 border-b border-line bg-panel ${desktop ? "" : "pt-safe"}`}
+    >
+      <div
+        className={`h-[52px] px-5 flex items-center justify-between gap-3 ${
+          desktop ? "pl-[84px] titlebar-drag" : ""
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <SumiMark size={26} />
+          <span className="text-subhead font-semibold text-fg tracking-tight">Sumi</span>
         </div>
-        <DesktopServerTrigger variant="pill" surface="page" />
+        <div className="titlebar-no-drag shrink-0">
+          <DesktopServerTrigger variant="pill" surface="page" />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function MobileStepProgress({ step, className = "" }: { step: OnboardingStep; className?: string }) {
+  const idx = STEPS.findIndex((s) => s.key === step);
+  const meta = STEPS[idx] ?? STEPS[0];
+  return (
+    <div className={`space-y-2.5 ${className}`}>
+      <div className="flex items-center justify-between text-caption font-mono text-fg-3 uppercase tracking-wider">
+        <span>
+          Step {idx + 1} of {STEPS.length}
+        </span>
+        <span>{meta.label}</span>
       </div>
       <div className="flex gap-1.5">
         {STEPS.map((s, i) => (
@@ -183,6 +205,37 @@ function MobileSteps({ step }: { step: OnboardingStep }) {
         ))}
       </div>
     </div>
+  );
+}
+
+function MobileAccountFooter() {
+  const iosBridge = typeof window !== "undefined" ? window.__SUMI_IOS__ : undefined;
+  const hostLabel =
+    iosBridge?.serverLabel ||
+    (typeof window !== "undefined" ? window.location.host : "");
+
+  return (
+    <footer className="sm:hidden mt-auto pt-8">
+      <div className="border-t border-line pt-4 space-y-2">
+        <p className="text-footnote text-fg-3 leading-relaxed">
+          One workspace for people and persistent agents.
+        </p>
+        {hostLabel && (
+          <div className="flex items-center justify-between gap-3 text-caption">
+            <span className="font-mono text-fg-4 truncate">{hostLabel}</span>
+            {iosBridge && (
+              <button
+                type="button"
+                onClick={() => iosBridge.openServerPicker()}
+                className="text-fg-2 font-medium hover:text-fg shrink-0"
+              >
+                Switch server
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </footer>
   );
 }
 
@@ -244,7 +297,7 @@ function AccountStep({
         </div>
       )}
       <div>
-        <h1 className="text-display font-semibold text-fg tracking-tight">
+        <h1 className="text-[26px] leading-[1.2] sm:text-display font-semibold text-fg tracking-tight">
           {isRemote
             ? mode === "login"
               ? "Sign in to remote server"
@@ -253,7 +306,7 @@ function AccountStep({
               ? "Welcome back"
               : "Create your account"}
         </h1>
-        <p className="mt-1.5 text-subhead text-fg-3">
+        <p className="mt-1.5 text-callout sm:text-subhead text-fg-3">
           {isRemote
             ? mode === "login"
               ? `Access your spaces and agents on ${remoteLabel}.`
@@ -270,6 +323,7 @@ function AccountStep({
           setMode(m);
           setError(null);
         }}
+        itemClassName="h-9 sm:h-7 text-callout sm:text-footnote"
         options={[
           { value: "login", label: "Sign in" },
           { value: "register", label: "Create account" },
@@ -283,6 +337,7 @@ function AccountStep({
         leading={<Mail />}
         value={email}
         placeholder="you@example.com"
+        className="h-11 sm:h-9"
         onChange={(e) => {
           setEmail(e.target.value);
           if (!nameTouched) setDisplayName(sanitizeDisplayName(e.target.value.split("@")[0] ?? ""));
@@ -297,6 +352,7 @@ function AccountStep({
             autoComplete="nickname"
             leading={<AtSign />}
             value={displayName}
+            className="h-11 sm:h-9"
             onChange={(e) => {
               setNameTouched(true);
               setDisplayName(e.target.value);
@@ -314,6 +370,7 @@ function AccountStep({
         autoComplete={mode === "login" ? "current-password" : "new-password"}
         leading={<Lock />}
         value={password}
+        className="h-11 sm:h-9"
         onChange={(e) => setPassword(e.target.value)}
         minLength={8}
         hint={mode === "register" ? "At least 8 characters." : undefined}
@@ -324,16 +381,18 @@ function AccountStep({
             type="button"
             onClick={() => setShowPw((v) => !v)}
             aria-label={showPw ? "Hide password" : "Show password"}
-            className="size-7 rounded-container text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
+            className="size-8 sm:size-7 rounded-container text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center"
           >
             {showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
         }
       />
       {error && !error.field && <FormError text={error.text} />}
-      <Button type="submit" size="lg" loading={busy} className="w-full">
-        {mode === "login" ? "Sign in" : "Create account"}
-      </Button>
+      <div className="pt-1">
+        <Button type="submit" size="lg" loading={busy} className="w-full h-11 sm:h-10">
+          {mode === "login" ? "Sign in" : "Create account"}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -416,45 +475,49 @@ function RemoteSignInView({
   onAuthenticated: () => void;
 }) {
   return (
-    <div className="relative h-full flex flex-col bg-bg overflow-hidden">
+    <div className="relative h-full flex flex-col bg-panel sm:bg-bg overflow-hidden">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0"
+        className="hidden sm:block pointer-events-none absolute inset-0"
         style={{
           background:
             "radial-gradient(ellipse 68% 42% at 50% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 68%)",
         }}
       />
-      <header
-        className={`relative z-20 h-[52px] shrink-0 flex items-center justify-between px-5 border-b border-line/70 bg-bg/80 backdrop-blur-sm ${
-          desktop ? "pl-[84px] titlebar-drag" : ""
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <SumiMark size={24} />
-          <span className="text-callout font-semibold tracking-tight text-fg">Sumi</span>
-        </div>
-        <div className="titlebar-no-drag">
-          <DesktopServerTrigger variant="pill" surface="page" />
+      <header className={`relative z-20 shrink-0 border-b border-line/70 bg-panel sm:bg-bg/80 backdrop-blur-sm ${desktop ? "" : "pt-safe"}`}>
+        <div
+          className={`h-[52px] flex items-center justify-between px-5 ${
+            desktop ? "pl-[84px] titlebar-drag" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <SumiMark size={24} />
+            <span className="text-callout font-semibold tracking-tight text-fg">Sumi</span>
+          </div>
+          <div className="titlebar-no-drag">
+            <DesktopServerTrigger variant="pill" surface="page" />
+          </div>
         </div>
       </header>
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col items-center justify-center px-6 py-10">
-        <div className="w-full max-w-[432px] animate-rise-in">
-          <div className="rounded-xl border border-line-strong bg-card p-7 sm:p-8 shadow-sm">
-            <div className="mb-6 flex items-center justify-between gap-2 px-3 py-2 rounded-container bg-subtle border border-line">
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <Globe className="size-3.5 text-accent shrink-0" />
-                <span className="text-caption font-medium text-fg-2 shrink-0">Remote server</span>
-              </span>
-              <span className="text-caption font-mono text-fg-3 truncate" title={serverUrl}>
-                {label}
-              </span>
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-thin">
+        <div className="min-h-full flex flex-col sm:items-center sm:justify-center px-5 pt-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
+          <div className="w-full sm:max-w-[432px] animate-rise-in">
+            <div className="sm:rounded-xl sm:border sm:border-line-strong sm:bg-card sm:p-8 sm:shadow-sm">
+              <div className="mb-5 sm:mb-6 flex items-center justify-between gap-2 px-3 py-2 rounded-container bg-subtle border border-line">
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Globe className="size-3.5 text-accent shrink-0" />
+                  <span className="text-caption font-medium text-fg-2 shrink-0">Remote server</span>
+                </span>
+                <span className="text-caption font-mono text-fg-3 truncate" title={serverUrl}>
+                  {label}
+                </span>
+              </div>
+              <AccountStep onAuthenticated={onAuthenticated} remoteLabel={label} />
             </div>
-            <AccountStep onAuthenticated={onAuthenticated} remoteLabel={label} />
+            <p className="mt-6 sm:mt-5 text-left sm:text-center text-footnote text-fg-3">
+              Connected to <span className="font-mono text-fg-2">{label}</span>. Switch back to Local anytime from the top right.
+            </p>
           </div>
-          <p className="mt-5 text-center text-footnote text-fg-3">
-            Connected to <span className="font-mono text-fg-2">{label}</span>. Switch back to Local anytime from the top right.
-          </p>
         </div>
       </main>
     </div>
@@ -504,19 +567,25 @@ export function Onboarding({
   if (step === "agent") body = <AgentStep spaceSlug={spaceSlug} onDone={(a) => onFinish(a.id)} onSkip={() => onFinish()} />;
 
   return (
-    <div className="relative h-full flex bg-bg">
-      {desktop && <div aria-hidden className="fixed inset-x-0 top-0 h-[52px] z-20 titlebar-drag" />}
+    <div className="relative h-full flex flex-col lg:flex-row bg-panel sm:bg-bg">
+      {desktop && <div aria-hidden className="hidden lg:block fixed inset-x-0 top-0 h-[52px] z-20 titlebar-drag" />}
       <BrandPanel step={step} desktop={desktop} />
-      <main className="relative flex-1 min-w-0 overflow-y-auto scroll-thin">
-        <div className={`min-h-full flex flex-col px-6 pb-10 ${desktop ? "pt-[68px]" : "pt-10"}`}>
-          <div className="flex-1 flex items-center justify-center">
-            <div className="w-full max-w-[480px]">
-              <MobileSteps step={step} />
+      <MobileHeader desktop={desktop} />
+      <main className="relative flex-1 min-w-0 min-h-0 overflow-y-auto scroll-thin">
+        <div
+          className={`min-h-full flex flex-col px-5 pt-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-10 ${
+            desktop ? "sm:pt-10 lg:pt-[68px]" : "sm:pt-10"
+          }`}
+        >
+          <div className="flex-1 flex flex-col sm:items-center sm:justify-center">
+            <div className="w-full sm:max-w-[480px]">
+              {step !== "account" && <MobileStepProgress step={step} className="sm:hidden mb-6" />}
+              <MobileStepProgress step={step} className="hidden sm:block lg:hidden mb-5" />
               <div
                 key={step}
-                className="animate-rise-in rounded-xl border border-line bg-card p-7 sm:p-8 shadow-sm"
+                className="animate-rise-in sm:rounded-xl sm:border sm:border-line sm:bg-card sm:p-8 sm:shadow-sm"
               >
-                <div className="mb-5 flex items-center justify-between text-caption font-mono text-fg-3 uppercase tracking-wider">
+                <div className="hidden sm:flex mb-5 items-center justify-between text-caption font-mono text-fg-3 uppercase tracking-wider">
                   <span>
                     Step {stepIndex + 1} of {STEPS.length}
                   </span>
@@ -525,9 +594,10 @@ export function Onboarding({
                 {body}
               </div>
             </div>
+            {step === "account" && !user && <MobileAccountFooter />}
           </div>
           {user && (
-            <div className="text-center text-footnote text-fg-3 pt-8">
+            <div className="text-center text-footnote text-fg-3 pt-8 mt-auto sm:mt-0">
               Signed in as <span className="text-fg-2 font-medium">{user.email}</span>
               <span className="mx-2 text-fg-4">·</span>
               <button onClick={onLogout} className="hover:text-fg underline decoration-line-strong underline-offset-2">
