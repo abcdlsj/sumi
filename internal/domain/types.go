@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type MemberKind string
@@ -202,20 +203,14 @@ type AgentActivity struct {
 	RetryReason    string `json:"retry_reason,omitempty"`
 }
 
+const maxActivityToolRunes = 64
+
 // SanitizeActivity bounds an activity reported by a Computer to safe, short display fields.
 func SanitizeActivity(a *AgentActivity) *AgentActivity {
 	if a == nil {
 		return nil
 	}
-	tool := make([]rune, 0, 32)
-	for _, r := range a.Tool {
-		if len(tool) == 32 {
-			break
-		}
-		if r == '_' || r == '-' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			tool = append(tool, r)
-		}
-	}
+	tool := sanitizeActivityTool(a.Tool)
 	retryAttempt := max(a.RetryAttempt, 0)
 	retryMax := 0
 	retryReason := ""
@@ -224,7 +219,7 @@ func SanitizeActivity(a *AgentActivity) *AgentActivity {
 		retryReason = BoundErrorDetail(a.RetryReason)
 	}
 	out := &AgentActivity{
-		Tool:           string(tool),
+		Tool:           tool,
 		StalledSeconds: max(a.StalledSeconds, 0),
 		RetryAttempt:   retryAttempt,
 		RetryMax:       retryMax,
@@ -234,6 +229,31 @@ func SanitizeActivity(a *AgentActivity) *AgentActivity {
 		return nil
 	}
 	return out
+}
+
+func sanitizeActivityTool(raw string) string {
+	var b strings.Builder
+	inSpace := true
+	for _, r := range raw {
+		switch {
+		case unicode.IsSpace(r):
+			if !inSpace {
+				b.WriteByte(' ')
+				inSpace = true
+			}
+		case unicode.IsControl(r):
+			// Drop non-whitespace control characters.
+		default:
+			b.WriteRune(r)
+			inSpace = false
+		}
+	}
+	cleaned := strings.TrimSpace(b.String())
+	runes := []rune(cleaned)
+	if len(runes) <= maxActivityToolRunes {
+		return cleaned
+	}
+	return strings.TrimRight(string(runes[:maxActivityToolRunes-1]), " ") + "…"
 }
 
 type Computer struct {

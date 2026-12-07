@@ -81,12 +81,20 @@ func TestTurnActivityCoalescesToolChanges(t *testing.T) {
 	}
 }
 
-func TestSanitizeActivityDropsFreeText(t *testing.T) {
-	a := domain.SanitizeActivity(&domain.AgentActivity{Tool: "execute: rm -rf /tmp/secret body"})
-	if a == nil || a.Tool != "executerm-rftmpsecretbody"[:len(a.Tool)] || len(a.Tool) > 32 {
-		t.Fatalf("sanitized tool=%+v", a)
+func TestSanitizeActivityNormalizesAndBoundsTool(t *testing.T) {
+	a := domain.SanitizeActivity(&domain.AgentActivity{Tool: "  node\t-e  \"const http = require('http')\"\n"})
+	if a == nil || a.Tool != `node -e "const http = require('http')"` {
+		t.Fatalf("expected readable tool with spaces preserved, got %+v", a)
 	}
-	if domain.SanitizeActivity(&domain.AgentActivity{Tool: "  "}) != nil {
+	ctrl := domain.SanitizeActivity(&domain.AgentActivity{Tool: "execute\x00\x07  test"})
+	if ctrl == nil || ctrl.Tool != "execute test" {
+		t.Fatalf("expected control chars dropped, got %+v", ctrl)
+	}
+	long := domain.SanitizeActivity(&domain.AgentActivity{Tool: "node -e 'const http = require(\"http\"); const fs = require(\"fs\"); console.log(123)'"})
+	if long == nil || len([]rune(long.Tool)) > 64 || long.Tool[len(long.Tool)-len("…"):] != "…" {
+		t.Fatalf("expected long tool bounded with ellipsis, got %+v", long)
+	}
+	if domain.SanitizeActivity(&domain.AgentActivity{Tool: "  \t\n\x00 "}) != nil {
 		t.Fatalf("empty activity must be nil")
 	}
 }
