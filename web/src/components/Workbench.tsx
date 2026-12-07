@@ -843,11 +843,14 @@ export function Workbench({
 
   const desktop = isDesktopShell();
   const mobile = isMobileViewport && !desktop;
+  const mobileHomeRef = useRef<HTMLDivElement | null>(null);
   const mobileChatRef = useRef<HTMLElement | null>(null);
   const mobileDetailRef = useRef<HTMLDivElement | null>(null);
+  const showMobileChat = Boolean(mobileChatOpen && mainView.kind === "conversation" && activeConvID);
   useEdgeSwipeBack(mobileChatRef, {
-    enabled: Boolean(boot && mobile && mobileChatOpen && mainView.kind === "conversation" && activeConvID && !detail && !dialog && !expandedArtifactID),
+    enabled: Boolean(boot && mobile && showMobileChat && !detail && !dialog && !expandedArtifactID),
     onBack: () => setMobileChatOpen(false),
+    underlayRef: mobileHomeRef,
   });
   useEdgeSwipeBack(mobileDetailRef, {
     enabled: Boolean(boot && mobile && detail && !dialog && !expandedArtifactID),
@@ -858,6 +861,7 @@ export function Workbench({
         setDetail(null);
       }
     },
+    underlayRef: showMobileChat ? mobileChatRef : mobileHomeRef,
   });
 
   if (!boot) {
@@ -1158,35 +1162,21 @@ export function Workbench({
   return (
     <AvatarSeedProvider members={boot.members}>
     <div
-      className={mobile ? "h-full flex flex-col bg-panel min-w-0 min-h-0 pt-safe overflow-hidden" : "h-full grid bg-bg"}
+      className={mobile ? "h-full relative flex flex-col bg-panel min-w-0 min-h-0 overflow-hidden" : "h-full grid bg-bg"}
       style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailWidth}px` }}
     >
       {mobile ? (
         <>
-          {mobileChatOpen && mainView.kind === "conversation" && activeConv ? (
-            <main ref={mobileChatRef} className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
-              <ErrorBoundary resetKey={`c:${mainView.convID}`} label="main view">
-                <ConversationView
-                  key={activeConv.id}
-                  spaceSlug={spaceSlug}
-                  boot={boot}
-                  conv={activeConv}
-                  focusMessageID={mainView.focusMessageID}
-                  activeDetail={detail}
-                  onOpenDetail={setDetail}
-                  onOpenConversation={handleOpenConversation}
-                  onOpenDM={handleOpenDM}
-                  onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
-                  onArchived={handleArchived}
-                  onUnarchived={handleUnarchived}
-                  onDeleted={handleDeleted}
-                  onMobileBack={() => setMobileChatOpen(false)}
-                />
-              </ErrorBoundary>
-            </main>
-          ) : (
-            <>
-              <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
+          {/* Keep the root tab shell mounted underneath so edge-swipe back reveals it live at 0ms mount cost. */}
+          <div
+            ref={mobileHomeRef}
+            aria-hidden={Boolean(mobileChatOpen && mainView.kind === "conversation" && activeConv)}
+            className={`flex-1 min-w-0 min-h-0 flex flex-col bg-panel pt-safe ${
+              mobileChatOpen && mainView.kind === "conversation" && activeConv ? "pointer-events-none" : ""
+            }`}
+            style={{ transform: "translate3d(0, 0, 0)", contain: "layout style paint" }}
+          >
+            <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-panel">
                 {mobileTab === "home" && (
                   <MobileHomeView
                     boot={boot}
@@ -1311,11 +1301,41 @@ export function Workbench({
                   );
                 })}
               </nav>
-            </>
+          </div>
+
+          {mobileChatOpen && mainView.kind === "conversation" && activeConv && (
+            <main
+              ref={mobileChatRef}
+              className="fixed inset-0 z-30 flex flex-col bg-panel pt-safe shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+              style={{ transform: "translate3d(0, 0, 0)", contain: "layout style paint" }}
+            >
+              <ErrorBoundary resetKey={`c:${mainView.convID}`} label="main view">
+                <ConversationView
+                  key={activeConv.id}
+                  spaceSlug={spaceSlug}
+                  boot={boot}
+                  conv={activeConv}
+                  focusMessageID={mainView.focusMessageID}
+                  activeDetail={detail}
+                  onOpenDetail={setDetail}
+                  onOpenConversation={handleOpenConversation}
+                  onOpenDM={handleOpenDM}
+                  onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+                  onArchived={handleArchived}
+                  onUnarchived={handleUnarchived}
+                  onDeleted={handleDeleted}
+                  onMobileBack={() => setMobileChatOpen(false)}
+                />
+              </ErrorBoundary>
+            </main>
           )}
 
           {detail && (
-            <div ref={mobileDetailRef} className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in">
+            <div
+              ref={mobileDetailRef}
+              className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+              style={{ transform: "translate3d(0, 0, 0)", contain: "layout style paint" }}
+            >
               <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
                 <DetailPane
                   key={detailKey(detail)}

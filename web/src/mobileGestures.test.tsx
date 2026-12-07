@@ -13,10 +13,14 @@ function touchEvent(type: string, x: number, y: number): Event {
 
 function EdgeSwipeHarness({ enabled, onBack }: { enabled: boolean; onBack: () => void }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  useEdgeSwipeBack(ref, { enabled, onBack });
+  const underlayRef = useRef<HTMLDivElement | null>(null);
+  useEdgeSwipeBack(ref, { enabled, onBack, underlayRef });
   return (
-    <div ref={ref} data-testid="pane">
-      <div data-testid="inner">content</div>
+    <div>
+      <div ref={underlayRef} data-testid="underlay">home</div>
+      <div ref={ref} data-testid="pane">
+        <div data-testid="inner">content</div>
+      </div>
     </div>
   );
 }
@@ -57,11 +61,20 @@ describe("mobileGestures", () => {
     const onBack = vi.fn();
     const { getByTestId } = render(<EdgeSwipeHarness enabled onBack={onBack} />);
     const pane = getByTestId("pane");
+    const underlay = getByTestId("underlay");
+
+    expect(pane.style.transform).toBe("translate3d(0, 0, 0)");
 
     act(() => {
       pane.dispatchEvent(touchEvent("touchstart", 12, 200));
       pane.dispatchEvent(touchEvent("touchmove", 45, 205));
       pane.dispatchEvent(touchEvent("touchmove", 150, 210));
+    });
+
+    expect(pane.style.transform).toBe("translate3d(138px, 0, 0)");
+    expect(underlay.style.transform).toContain("translate3d(-");
+
+    act(() => {
       pane.dispatchEvent(touchEvent("touchend", 150, 210));
     });
 

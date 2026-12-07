@@ -2,9 +2,11 @@ import { useEffect, useRef, type RefObject } from "react";
 
 const HORIZONTAL_SLOP = 6;
 const VERTICAL_SLOP = 8;
-const DEFAULT_EDGE_WIDTH = 28;
-const DISMISS_DURATION_MS = 170;
+const DEFAULT_EDGE_WIDTH = 36;
+const DISMISS_MIN_MS = 95;
+const DISMISS_MAX_MS = 175;
 const SNAP_BACK_DURATION_MS = 200;
+const UNDERLAY_PARALLAX_RATIO = 0.22;
 
 /**
  * Returns true if any ancestor between `target` and `boundary` can currently
@@ -44,6 +46,7 @@ export interface EdgeSwipeBackOptions {
   enabled: boolean;
   onBack: () => void;
   edgeWidth?: number;
+  underlayRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -52,7 +55,7 @@ export interface EdgeSwipeBackOptions {
  */
 export function useEdgeSwipeBack<T extends HTMLElement>(
   ref: RefObject<T | null>,
-  { enabled, onBack, edgeWidth = DEFAULT_EDGE_WIDTH }: EdgeSwipeBackOptions,
+  { enabled, onBack, edgeWidth = DEFAULT_EDGE_WIDTH, underlayRef }: EdgeSwipeBackOptions,
 ): void {
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
@@ -60,6 +63,11 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
   useEffect(() => {
     const el = ref.current;
     if (!enabled || !el) return;
+
+    // Keep the swipeable pane promoted on its own GPU compositing layer so the first
+    // touchmove frame never stalls waiting for WebKit to rasterize a new backing store.
+    el.style.transform = "translate3d(0, 0, 0)";
+    el.style.transition = "";
 
     let tracking: {
       startX: number;
@@ -74,6 +82,8 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
     let cleanupFrame: number | null = null;
     let activeListeners = false;
 
+    const getUnderlay = () => underlayRef?.current ?? null;
+
     const cancelCleanupFrame = () => {
       if (cleanupFrame !== null) {
         window.cancelAnimationFrame(cleanupFrame);
@@ -81,10 +91,18 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       }
     };
 
+    const resetUnderlay = () => {
+      const underlay = getUnderlay();
+      if (!underlay) return;
+      underlay.style.transform = "translate3d(0, 0, 0)";
+      underlay.style.transition = "";
+    };
+
     const clearStyles = () => {
       cancelCleanupFrame();
-      el.style.transform = "";
+      el.style.transform = "translate3d(0, 0, 0)";
       el.style.transition = "";
+      resetUnderlay();
     };
 
     const cancelPendingTimer = () => {
@@ -105,8 +123,14 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
     const snapBack = () => {
       cancelCleanupFrame();
       cancelPendingTimer();
-      el.style.transition = `transform ${SNAP_BACK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      const timing = `transform ${SNAP_BACK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      el.style.transition = timing;
       el.style.transform = "translate3d(0, 0, 0)";
+      const underlay = getUnderlay();
+      if (underlay) {
+        underlay.style.transition = timing;
+        underlay.style.transform = `translate3d(-${(UNDERLAY_PARALLAX_RATIO * 100).toFixed(0)}%, 0, 0)`;
+      }
       settleTimer = window.setTimeout(() => {
         settleTimer = null;
         clearStyles();
@@ -164,16 +188,26 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
           tracking.locked = "vertical";
           tracking = null;
           detachActiveListeners();
-          clearStyles();
           return;
         }
         tracking.locked = "horizontal";
         el.style.transition = "none";
+        const underlay = getUnderlay();
+        if (underlay) {
+          underlay.style.transition = "none";
+        }
       }
 
       if (tracking.locked === "horizontal") {
         e.preventDefault();
-        el.style.transform = `translate3d(${Math.max(0, dx)}px, 0, 0)`;
+        const clampedX = Math.max(0, dx);
+        el.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        const underlay = getUnderlay();
+        if (underlay) {
+          const progress = Math.min(1, clampedX / tracking.width);
+          const offset = -UNDERLAY_PARALLAX_RATIO * tracking.width * (1 - progress);
+          underlay.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+        }
       }
     };
 
@@ -183,7 +217,6 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       const state = tracking;
       tracking = null;
       if (state.locked !== "horizontal") {
-        clearStyles();
         return;
       }
 
@@ -198,8 +231,18 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
       }
 
       cancelPendingTimer();
-      el.style.transition = `transform ${DISMISS_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      const remaining = Math.max(0, 1 - dx / state.width);
+      const duration = Math.round(
+        Math.min(DISMISS_MAX_MS, Math.max(DISMISS_MIN_MS, remaining * DISMISS_MAX_MS)),
+      );
+      const timing = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      el.style.transition = timing;
       el.style.transform = "translate3d(100%, 0, 0)";
+      const underlay = getUnderlay();
+      if (underlay) {
+        underlay.style.transition = timing;
+        underlay.style.transform = "translate3d(0, 0, 0)";
+      }
       settleTimer = window.setTimeout(() => {
         settleTimer = null;
         if (document.activeElement instanceof HTMLElement) {
@@ -208,9 +251,9 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
         onBackRef.current();
         cleanupFrame = window.requestAnimationFrame(() => {
           cleanupFrame = null;
-          clearStyles();
+          resetUnderlay();
         });
-      }, DISMISS_DURATION_MS);
+      }, duration);
     };
 
     const onTouchEnd = () => finish(false);
@@ -220,10 +263,13 @@ export function useEdgeSwipeBack<T extends HTMLElement>(
     return () => {
       detachActiveListeners();
       cancelPendingTimer();
-      clearStyles();
+      cancelCleanupFrame();
+      el.style.transform = "";
+      el.style.transition = "";
+      resetUnderlay();
       el.removeEventListener("touchstart", onTouchStart);
     };
-  }, [ref, enabled, edgeWidth]);
+  }, [ref, enabled, edgeWidth, underlayRef]);
 }
 
 export interface SwipeDownDismissOptions {
