@@ -15,7 +15,7 @@
     "@shikijs/langs": "4.6.0",
     "@shikijs/themes": "4.6.0",
     "@tanstack/react-query": "^5.90.0",
-    "lucide-react": "^0.544.0",
+    "kubai-icons-react": "^0.21.1",
     "mermaid": "^12.3.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

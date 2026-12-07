@@ -23,9 +23,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.90.0
         version: 5.108.0(@types/react@19.3.0)(react@19.3.1)
-      lucide-react:
-        specifier: ^0.544.0
-        version: 0.544.0(react@19.3.1)
+      kubai-icons-react:
+        specifier: ^0.21.1
+        version: 0.21.1(react@19.3.1)
       mermaid:
         specifier: ^12.3.0
         version: 12.3.0
@@ -1403,6 +1403,14 @@ packages:
   khroma@2.1.0:
     resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
 
+  kubai-icons-react@0.21.1:
+    resolution: {integrity: sha512-GPTY2zAAczlDe+Y0eA9evnyHTTWgoU7if/il0lxH48Kp5jbpUT/dKuG44vVBPPPBE0vyi7lmJnrqHCrWOvARjg==}
+    peerDependencies:
+      react: '>=18'
+
+  kubai-icons@0.21.1:
+    resolution: {integrity: sha512-9fMhA888RTsp64e0gZPADjKGCOnlK9yQRfUFi1zkMJrc9Puf7b+aCwtxdSPfhAWDPRxySo4HHRyBq8zC3s7BJg==}
+
   layout-base@1.0.2:
     resolution: {integrity: sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==}
 
@@ -1498,11 +1506,6 @@ packages:
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
-
-  lucide-react@0.544.0:
-    resolution: {integrity: sha512-t5tS44bqd825zAW45UQxpG2CvcC4urOwn2TrwSH8u+MjeE+1NnWl6QqeQ/6NdjMqdOygyiT9p3Ev0p1NJykxjw==}
-    peerDependencies:
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -3368,6 +3371,13 @@ snapshots:
 
   khroma@2.1.0: {}
 
+  kubai-icons-react@0.21.1(react@19.3.1):
+    dependencies:
+      kubai-icons: 0.21.1
+      react: 19.3.1
+
+  kubai-icons@0.21.1: {}
+
   layout-base@1.0.2: {}
 
   layout-base@2.0.1: {}
@@ -3432,10 +3442,6 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
-
-  lucide-react@0.544.0(react@19.3.1):
-    dependencies:
-      react: 19.3.1
 
   lz-string@1.5.0: {}
 
