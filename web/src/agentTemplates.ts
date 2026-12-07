@@ -42,6 +42,12 @@ function sanitizeDriverConfig(kind: DriverKind, raw?: DriverConfigView): Omit<Dr
       if (raw.codex_model?.trim()) out.codex_model = raw.codex_model.trim();
       if (raw.codex_effort) out.codex_effort = raw.codex_effort;
     }
+    if (Array.isArray(raw.mcp_servers) && raw.mcp_servers.length > 0) {
+      out.mcp_servers = raw.mcp_servers.filter((s) => s && typeof s.name === "string" && s.name.trim().length > 0);
+    }
+    if (Array.isArray(raw.skill_dirs) && raw.skill_dirs.length > 0) {
+      out.skill_dirs = raw.skill_dirs.map((d) => d.trim()).filter(Boolean);
+    }
     return out;
   }
   const out: Omit<DriverConfigView, "api_key_set"> = {};

@@ -34,24 +34,34 @@ func PrepareIsolation(agentHome string, cfg domain.DriverConfig) error {
 	baseDir := filepath.Join(agentHome, "runtime")
 	isoCfg := ryn.Isolated(baseDir)
 
+	mcpServers := ToRynMCPServers(cfg.MCPServers)
 	switch cfg.Provider {
 	case domain.ACPProviderCodex:
 		_, err := isolation.Prepare(ryn.ProviderCodex, isoCfg, isolation.Options{
 			ContextWindow: cfg.ContextWindow,
+			MCPServers:    mcpServers,
+			SkillDirs:     cfg.SkillDirs,
 		})
 		return err
 	case domain.ACPProviderClaude:
-		_, err := isolation.Prepare(ryn.ProviderClaude, isoCfg)
+		_, err := isolation.Prepare(ryn.ProviderClaude, isoCfg, isolation.Options{
+			MCPServers: mcpServers,
+			SkillDirs:  cfg.SkillDirs,
+		})
 		return err
 	case domain.ACPProviderAgy:
 		_, err := isolation.Prepare(ryn.ProviderAgy, isoCfg, isolation.Options{
 			AgyAgentName: "sumi",
+			MCPServers:   mcpServers,
+			SkillDirs:    cfg.SkillDirs,
 		})
 		return err
 	case domain.ACPProviderPi:
 		if _, err := isolation.Prepare(ryn.ProviderPi, isoCfg, isolation.Options{
 			PiPackages:    cfg.PiPackages,
 			ContextWindow: cfg.ContextWindow,
+			MCPServers:    mcpServers,
+			SkillDirs:     cfg.SkillDirs,
 		}); err != nil {
 			return err
 		}
@@ -59,6 +69,28 @@ func PrepareIsolation(agentHome string, cfg domain.DriverConfig) error {
 	default:
 		return nil
 	}
+}
+
+// ToRynMCPServers converts Sumi domain MCPServerConfig entries to ryn.MCPServer values.
+func ToRynMCPServers(in []domain.MCPServerConfig) []ryn.MCPServer {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ryn.MCPServer, 0, len(in))
+	for _, s := range in {
+		out = append(out, ryn.MCPServer{
+			Name:      s.Name,
+			Transport: ryn.MCPTransport(s.Transport),
+			Command:   s.Command,
+			Args:      append([]string(nil), s.Args...),
+			Env:       s.Env,
+			Cwd:       s.Cwd,
+			URL:       s.URL,
+			Headers:   s.Headers,
+			Enabled:   s.Enabled,
+		})
+	}
+	return out
 }
 
 // applyPiOverrides layers sumi's per-agent pi_provider, pi_model, pi_packages, and

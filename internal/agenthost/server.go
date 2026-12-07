@@ -638,6 +638,14 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 				"codex_effort="+cfg.CodexEffort,
 			)
 		}
+		if len(cfg.MCPServers) > 0 {
+			if raw, err := json.Marshal(cfg.MCPServers); err == nil {
+				fpParts = append(fpParts, "mcp_servers="+string(raw))
+			}
+		}
+		if len(cfg.SkillDirs) > 0 {
+			fpParts = append(fpParts, "skill_dirs="+strings.Join(cfg.SkillDirs, ","))
+		}
 		fingerprint := strings.Join(fpParts, ";")
 		var bins []string
 		if len(cfg.Command) > 0 {
@@ -677,6 +685,8 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			Model:         model,
 			Effort:        effort,
 			ContextWindow: cfg.ContextWindow,
+			MCPServers:    ryndriver.ToRynMCPServers(cfg.MCPServers),
+			SkillDirs:     cfg.SkillDirs,
 			AfterOpen:     afterOpen,
 		}), nil
 	default:

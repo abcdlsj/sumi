@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Sparkles, Terminal, X } from "lucide-react";
+import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Plus, Sparkles, Terminal, X } from "lucide-react";
 import {
   suggestCopyName,
   templateDriverSummary,
@@ -18,6 +18,8 @@ import {
   type Computer,
   type DriverConfigInput,
   type DriverKind,
+  type MCPServerConfig,
+  type MCPTransport,
   type Member,
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
@@ -69,6 +71,19 @@ export const ROLE_PRESETS = [
   { label: "Coordinator", text: "Project coordinator. Breaks requests into Tasks, assigns owners, and keeps status up to date." },
 ];
 
+export interface MCPServerDraft {
+  name: string;
+  transport: MCPTransport;
+  /** Command + args joined for stdio transport. */
+  commandLine: string;
+  url: string;
+  /** KEY=VALUE lines for stdio env. */
+  envText: string;
+  /** Header: Value lines for http headers. */
+  headersText: string;
+  enabled: boolean;
+}
+
 export interface DriverDraft {
   kind: DriverKind;
   provider: ACPProvider;
@@ -82,9 +97,58 @@ export interface DriverDraft {
   codexEffort: "" | CodexEffort;
   /** Context window in tokens as typed; empty keeps the runtime default. */
   contextWindow: string;
+  mcpServers: MCPServerDraft[];
+  /** Newline-separated skill directories or SKILL.md paths. */
+  skillDirs: string;
   baseURL: string;
   model: string;
   apiKey: string;
+}
+
+function mcpServersToDraft(list?: MCPServerConfig[]): MCPServerDraft[] {
+  if (!list || list.length === 0) return [];
+  return list.map((s) => {
+    const transport: MCPTransport = s.transport ?? (s.url && !s.command ? "http" : "stdio");
+    const cmdParts = [s.command ?? "", ...(s.args ?? [])].filter(Boolean);
+    const commandLine = cmdParts.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ");
+    const envText = s.env
+      ? Object.entries(s.env)
+          .map(([k, v]) => `${k}=${v}`)
+          .join("\n")
+      : "";
+    const headersText = s.headers
+      ? Object.entries(s.headers)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("\n")
+      : "";
+    return {
+      name: s.name ?? "",
+      transport,
+      commandLine,
+      url: s.url ?? "",
+      envText,
+      headersText,
+      enabled: s.enabled !== false,
+    };
+  });
+}
+
+function parseKeyValueLines(raw: string, sep: "=" | ":"): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.indexOf(sep);
+    if (idx <= 0) continue;
+    const k = trimmed.slice(0, idx).trim();
+    const v = trimmed.slice(idx + 1).trim();
+    if (k) {
+      out[k] = v;
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
 }
 
 export function splitCommandArgs(raw: string): { args: string[]; error?: string } {
@@ -139,6 +203,8 @@ export function draftFromAgent(m?: Member, computer?: Computer): DriverDraft {
     codexModel: cfg?.codex_model ?? "",
     codexEffort: cfg?.codex_effort ?? "",
     contextWindow: cfg?.context_window ? String(cfg.context_window) : "",
+    mcpServers: mcpServersToDraft(cfg?.mcp_servers),
+    skillDirs: cfg?.skill_dirs?.join("\n") ?? "",
     baseURL: cfg?.base_url ?? "",
     model: cfg?.model ?? "",
     apiKey: "",
@@ -161,6 +227,8 @@ export function draftFromTemplate(tpl: AgentTemplate, computer?: Computer): Driv
     codexModel: cfg.codex_model ?? "",
     codexEffort: cfg.codex_effort ?? "",
     contextWindow: cfg.context_window ? String(cfg.context_window) : "",
+    mcpServers: mcpServersToDraft(cfg.mcp_servers),
+    skillDirs: cfg.skill_dirs?.join("\n") ?? "",
     baseURL: cfg.base_url ?? "",
     model: cfg.model ?? "",
     apiKey: "",
@@ -182,6 +250,8 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
     codexModel: keep(fromTemplate.codexModel, current.codexModel),
     codexEffort: fromTemplate.codexEffort || current.codexEffort,
     contextWindow: keep(fromTemplate.contextWindow, current.contextWindow),
+    mcpServers: fromTemplate.mcpServers.length > 0 ? fromTemplate.mcpServers : current.mcpServers,
+    skillDirs: keep(fromTemplate.skillDirs, current.skillDirs),
     baseURL: keep(fromTemplate.baseURL, current.baseURL),
     model: keep(fromTemplate.model, current.model),
     // Templates never carry a key; a key already typed into the form stays.
@@ -189,7 +259,7 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
   };
 }
 
-type DriverField = "baseURL" | "model" | "provider" | "command" | "contextWindow";
+type DriverField = "baseURL" | "model" | "provider" | "command" | "contextWindow" | "mcpServers";
 
 /** Mirrors domain.NormalizeDriverConfig bounds; Claude Code only accepts 100k–1M. */
 export function contextWindowError(provider: ACPProvider, raw: string): string | undefined {
@@ -208,6 +278,31 @@ export function validateDriver(d: DriverDraft): Partial<Record<DriverField, stri
     if (parsed.error) errs.command = parsed.error;
     const cw = contextWindowError(d.provider, d.contextWindow);
     if (cw) errs.contextWindow = cw;
+    const seenMCP = new Set<string>();
+    for (const s of d.mcpServers) {
+      const name = s.name.trim();
+      if (!name) {
+        errs.mcpServers = "Every MCP server needs a name";
+        break;
+      }
+      if (seenMCP.has(name)) {
+        errs.mcpServers = `Duplicate MCP server "${name}"`;
+        break;
+      }
+      seenMCP.add(name);
+      if (s.transport === "http") {
+        if (!/^https?:\/\/[^\s]+$/i.test(s.url.trim())) {
+          errs.mcpServers = `MCP server "${name}" needs an http(s) URL`;
+          break;
+        }
+      } else {
+        const parsedCmd = splitCommandArgs(s.commandLine);
+        if (parsedCmd.error || parsedCmd.args.length === 0) {
+          errs.mcpServers = parsedCmd.error ?? `MCP server "${name}" needs a command`;
+          break;
+        }
+      }
+    }
     return errs;
   }
   const errs: Partial<Record<"baseURL" | "model", string>> = {};
@@ -236,6 +331,34 @@ export function driverInput(d: DriverDraft): DriverConfigInput {
       if (d.codexModel.trim()) cfg.codex_model = d.codexModel.trim();
       if (d.codexEffort) cfg.codex_effort = d.codexEffort;
     }
+    if (d.mcpServers.length > 0) {
+      cfg.mcp_servers = d.mcpServers.map((s) => {
+        const entry: MCPServerConfig = {
+          name: s.name.trim(),
+          transport: s.transport,
+        };
+        if (!s.enabled) entry.enabled = false;
+        if (s.transport === "http") {
+          entry.url = s.url.trim();
+          const headers = parseKeyValueLines(s.headersText, ":");
+          if (headers) entry.headers = headers;
+        } else {
+          const parsedCmd = splitCommandArgs(s.commandLine);
+          if (parsedCmd.args.length > 0) {
+            entry.command = parsedCmd.args[0];
+            if (parsedCmd.args.length > 1) entry.args = parsedCmd.args.slice(1);
+          }
+          const env = parseKeyValueLines(s.envText, "=");
+          if (env) entry.env = env;
+        }
+        return entry;
+      });
+    }
+    const skillDirs = d.skillDirs
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (skillDirs.length > 0) cfg.skill_dirs = skillDirs;
     return cfg;
   }
   const cfg: { base_url: string; model: string; api_key?: string } = { base_url: d.baseURL.trim(), model: d.model.trim() };
@@ -302,7 +425,9 @@ export function DriverFields({
       draft.agyEffort ||
       draft.codexModel.trim() ||
       draft.codexEffort ||
-      draft.contextWindow.trim(),
+      draft.contextWindow.trim() ||
+      draft.mcpServers.length > 0 ||
+      draft.skillDirs.trim(),
   );
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
   useEffect(() => {
@@ -517,6 +642,154 @@ export function DriverFields({
                   />
                 </div>
               )}
+              <div className="space-y-3 pt-2 border-t border-line">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-caption font-medium text-fg-1">MCP servers</div>
+                    <p className="text-footnote text-fg-3 leading-snug">
+                      Per-agent allowlist. Enabled servers inject tool schemas into every turn&apos;s context window.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      set({
+                        mcpServers: [
+                          ...draft.mcpServers,
+                          { name: "", transport: "stdio", commandLine: "", url: "", envText: "", headersText: "", enabled: true },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus className="size-3.5" />
+                    Add server
+                  </Button>
+                </div>
+                {draft.mcpServers.length > 0 && (
+                  <div className="space-y-2.5">
+                    {draft.mcpServers.map((srv, idx) => {
+                      const updateSrv = (patch: Partial<MCPServerDraft>) =>
+                        set({
+                          mcpServers: draft.mcpServers.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
+                        });
+                      const removeSrv = () =>
+                        set({
+                          mcpServers: draft.mcpServers.filter((_, i) => i !== idx),
+                        });
+                      return (
+                        <div key={idx} className="rounded-lg border border-line bg-surface-1 p-2.5 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={srv.name}
+                              onChange={(e) => updateSrv({ name: e.target.value })}
+                              placeholder="server-name"
+                              aria-label="MCP server name"
+                              autoComplete="off"
+                              spellCheck={false}
+                              className="flex-1 min-w-0 h-7 px-2 rounded-md border border-line bg-surface-0 text-footnote font-mono text-fg-1 placeholder:text-fg-4 focus:outline-none focus:border-accent"
+                            />
+                            <div className="inline-flex rounded-md border border-line bg-surface-0 p-0.5 text-micro">
+                              {(["stdio", "http"] as const).map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => updateSrv({ transport: t })}
+                                  className={`px-2 py-0.5 rounded font-mono transition-colors ${
+                                    srv.transport === t ? "bg-surface-2 text-fg-1 font-medium" : "text-fg-3 hover:text-fg-1"
+                                  }`}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateSrv({ enabled: !srv.enabled })}
+                              className={`h-7 px-2 rounded-md border text-micro font-mono transition-colors ${
+                                srv.enabled
+                                  ? "border-line bg-surface-0 text-fg-1 hover:bg-surface-2"
+                                  : "border-line bg-surface-0 text-fg-4 hover:text-fg-2"
+                              }`}
+                              title={srv.enabled ? "Disable server without removing it" : "Enable server"}
+                            >
+                              {srv.enabled ? "on" : "off"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={removeSrv}
+                              aria-label={`Remove MCP server ${srv.name || idx + 1}`}
+                              className="size-7 inline-flex items-center justify-center rounded-md text-fg-3 hover:text-fg-1 hover:bg-surface-2 transition-colors"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          </div>
+                          {srv.transport === "http" ? (
+                            <div className="space-y-1.5">
+                              <input
+                                type="text"
+                                value={srv.url}
+                                onChange={(e) => updateSrv({ url: e.target.value })}
+                                placeholder="https://mcp.example.com/sse"
+                                aria-label="MCP server URL"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="w-full h-7 px-2 rounded-md border border-line bg-surface-0 text-footnote font-mono text-fg-1 placeholder:text-fg-4 focus:outline-none focus:border-accent"
+                              />
+                              <textarea
+                                rows={2}
+                                value={srv.headersText}
+                                onChange={(e) => updateSrv({ headersText: e.target.value })}
+                                placeholder="Optional headers (Header: Value, one per line)"
+                                aria-label="MCP server headers"
+                                spellCheck={false}
+                                className="w-full px-2 py-1.5 rounded-md border border-line bg-surface-0 text-footnote font-mono text-fg-1 placeholder:text-fg-4 focus:outline-none focus:border-accent resize-y"
+                              />
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <input
+                                type="text"
+                                value={srv.commandLine}
+                                onChange={(e) => updateSrv({ commandLine: e.target.value })}
+                                placeholder="npx -y @modelcontextprotocol/server-filesystem /path"
+                                aria-label="MCP server command"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="w-full h-7 px-2 rounded-md border border-line bg-surface-0 text-footnote font-mono text-fg-1 placeholder:text-fg-4 focus:outline-none focus:border-accent"
+                              />
+                              <textarea
+                                rows={2}
+                                value={srv.envText}
+                                onChange={(e) => updateSrv({ envText: e.target.value })}
+                                placeholder="Optional env (KEY=VALUE, one per line)"
+                                aria-label="MCP server env"
+                                spellCheck={false}
+                                className="w-full px-2 py-1.5 rounded-md border border-line bg-surface-0 text-footnote font-mono text-fg-1 placeholder:text-fg-4 focus:outline-none focus:border-accent resize-y"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {errors.mcpServers && <p className="text-footnote text-danger">{errors.mcpServers}</p>}
+
+                <TextArea
+                  label="Skill directories"
+                  optional
+                  rows={2}
+                  value={draft.skillDirs}
+                  onChange={(e) => set({ skillDirs: e.target.value })}
+                  placeholder={"/path/to/repo/.agents/skills\n/Users/you/.codex/skills/my-skill"}
+                  hint="One path per line (a skill folder with SKILL.md, or a parent directory of skills). Loaded on demand (~30–80 tokens/skill)."
+                  spellCheck={false}
+                  className="font-mono text-footnote"
+                />
+              </div>
             </div>
           )}
         </div>

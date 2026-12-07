@@ -96,6 +96,8 @@ type Config struct {
 	Model         string
 	Effort        string
 	ContextWindow int
+	MCPServers    []ryn.MCPServer
+	SkillDirs     []string
 
 	// Optional recycle policy overrides; zero uses defaults, negative disables.
 	HardRecycleTokens    int
@@ -464,13 +466,15 @@ func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Se
 
 	effort := normalizeEffort(d.cfg.Effort)
 	openCfg := ryn.Config{
-		Provider:  d.provider,
-		Command:   append([]string(nil), d.cfg.Command...),
-		WorkDir:   in.WorkDir,
-		Model:     d.cfg.Model,
-		Effort:    effort,
-		Env:       envMap,
-		Isolation: isoCfg,
+		Provider:   d.provider,
+		Command:    append([]string(nil), d.cfg.Command...),
+		WorkDir:    in.WorkDir,
+		Model:      d.cfg.Model,
+		Effort:     effort,
+		Env:        envMap,
+		Isolation:  isoCfg,
+		MCPServers: d.cfg.MCPServers,
+		SkillDirs:  append([]string(nil), d.cfg.SkillDirs...),
 	}
 	if fileStore != nil {
 		openCfg.SessionStore = fileStore

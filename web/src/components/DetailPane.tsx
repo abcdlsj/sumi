@@ -2292,6 +2292,37 @@ function AgentDetail({
                       <span className="font-mono text-footnote">{cfg.codex_effort}</span>
                     </KV>
                   )}
+                  {cfg?.mcp_servers && cfg.mcp_servers.length > 0 && (
+                    <KV label="MCP servers">
+                      <div className="space-y-1">
+                        {cfg.mcp_servers.map((srv) => {
+                          const enabled = srv.enabled !== false;
+                          const transport = srv.transport || (srv.url && !srv.command ? "http" : "stdio");
+                          return (
+                            <div
+                              key={srv.name}
+                              className={`flex items-center gap-1.5 font-mono text-footnote ${enabled ? "text-fg-1" : "text-fg-4 line-through"}`}
+                            >
+                              <span className="truncate">{srv.name}</span>
+                              <span className="text-micro text-fg-3 shrink-0">{transport}</span>
+                              {!enabled && <span className="text-micro text-fg-4 shrink-0">(off)</span>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </KV>
+                  )}
+                  {cfg?.skill_dirs && cfg.skill_dirs.length > 0 && (
+                    <KV label="Skill dirs">
+                      <div className="space-y-0.5">
+                        {cfg.skill_dirs.map((dir) => (
+                          <div key={dir} className="font-mono text-footnote break-all text-fg-1">
+                            {dir}
+                          </div>
+                        ))}
+                      </div>
+                    </KV>
+                  )}
                 </>
               ) : (
                 <>

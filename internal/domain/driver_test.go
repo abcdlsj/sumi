@@ -138,3 +138,40 @@ func TestBoundErrorDetail(t *testing.T) {
 		t.Fatalf("bounded to %d runes valid=%v", n, utf8.ValidString(long))
 	}
 }
+
+func TestNormalizeDriverConfigMCPAndSkills(t *testing.T) {
+	disabled := false
+	got, err := NormalizeDriverConfig(DriverACP, DriverConfig{
+		Provider: ACPProviderClaude,
+		MCPServers: []MCPServerConfig{
+			{Name: " fs ", Command: " npx ", Args: []string{"-y", "@mcp/fs"}, Env: map[string]string{" A ": "1"}},
+			{Name: "remote", URL: "https://mcp.example.com/sse", Headers: map[string]string{"Authorization": "Bearer x"}, Enabled: &disabled},
+		},
+		SkillDirs: []string{" /a/skills ", "", "/a/skills", "/b/skill"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got.MCPServers) != 2 || got.MCPServers[0].Name != "fs" || got.MCPServers[0].Transport != "stdio" || got.MCPServers[1].Transport != "http" {
+		t.Fatalf("unexpected mcp servers: %+v", got.MCPServers)
+	}
+	if len(got.SkillDirs) != 2 || got.SkillDirs[0] != "/a/skills" || got.SkillDirs[1] != "/b/skill" {
+		t.Fatalf("unexpected skill dirs: %+v", got.SkillDirs)
+	}
+
+	// Rejects missing provider.
+	if _, err := NormalizeDriverConfig(DriverACP, DriverConfig{
+		Command:   []string{"custom-acp"},
+		SkillDirs: []string{"/a/skills"},
+	}); err == nil {
+		t.Fatal("expected error when skill_dirs set without known provider")
+	}
+
+	// Rejects invalid HTTP URL.
+	if _, err := NormalizeDriverConfig(DriverACP, DriverConfig{
+		Provider:   ACPProviderCodex,
+		MCPServers: []MCPServerConfig{{Name: "bad", Transport: "http", URL: "ftp://bad"}},
+	}); err == nil {
+		t.Fatal("expected error for non-http MCP URL")
+	}
+}

@@ -33,6 +33,20 @@ export type ACPProvider = "pi" | "codex" | "claude" | "agy";
 export type AgyEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export type CodexEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
+export type MCPTransport = "stdio" | "http";
+
+export interface MCPServerConfig {
+  name: string;
+  transport?: MCPTransport;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  enabled?: boolean;
+}
+
 /** Browser-facing driver config; the API key is never returned, only whether one is set. */
 export interface DriverConfigView {
   base_url?: string;
@@ -52,6 +66,10 @@ export interface DriverConfigView {
   codex_effort?: CodexEffort;
   /** pi, codex, claude and agy: per-agent context window override in tokens. */
   context_window?: number;
+  /** pi, codex, claude and agy: explicit per-agent MCP server allowlist. */
+  mcp_servers?: MCPServerConfig[];
+  /** pi, codex, claude and agy: explicit per-agent skill directory allowlist. */
+  skill_dirs?: string[];
 }
 
 export type DriverConfigInput =
@@ -67,6 +85,8 @@ export type DriverConfigInput =
       codex_model?: string;
       codex_effort?: CodexEffort;
       context_window?: number;
+      mcp_servers?: MCPServerConfig[];
+      skill_dirs?: string[];
     };
 
 export interface AgentInfo {

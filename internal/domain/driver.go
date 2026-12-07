@@ -76,6 +76,19 @@ func BoundErrorDetail(detail string) string {
 	return string(r[:MaxAgentErrorDetail-1]) + "…"
 }
 
+// MCPServerConfig declares an explicit MCP server attached to an ACP agent.
+type MCPServerConfig struct {
+	Name      string            `json:"name"`
+	Transport string            `json:"transport,omitempty"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Cwd       string            `json:"cwd,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Enabled   *bool             `json:"enabled,omitempty"`
+}
+
 // DriverConfig is the full stored driver configuration. It may contain APIKey and must
 // only travel to the hosting Computer; Browser-facing responses use DriverConfigView.
 type DriverConfig struct {
@@ -98,6 +111,9 @@ type DriverConfig struct {
 	CodexEffort string `json:"codex_effort,omitempty"`
 	// ContextWindow overrides the runtime's context window in tokens for pi, codex, claude and agy.
 	ContextWindow int `json:"context_window,omitempty"`
+	// MCPServers and SkillDirs declare explicit per-agent MCP servers and skill directories for ACP providers.
+	MCPServers []MCPServerConfig `json:"mcp_servers,omitempty"`
+	SkillDirs  []string          `json:"skill_dirs,omitempty"`
 }
 
 // Context window bounds; Claude Code only accepts auto-compact windows of 100k to 1M tokens.
@@ -198,6 +214,86 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_effort must be one of none, minimal, low, medium, high, xhigh")
 			}
 		}
+		if len(cfg.MCPServers) > 0 {
+			if out.Provider == "" {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.mcp_servers requires provider pi, codex, claude or agy")
+			}
+			seenMCP := make(map[string]struct{}, len(cfg.MCPServers))
+			for _, raw := range cfg.MCPServers {
+				srv := MCPServerConfig{
+					Name:      strings.TrimSpace(raw.Name),
+					Transport: strings.ToLower(strings.TrimSpace(raw.Transport)),
+					Command:   strings.TrimSpace(raw.Command),
+					Cwd:       strings.TrimSpace(raw.Cwd),
+					URL:       strings.TrimSpace(raw.URL),
+					Enabled:   raw.Enabled,
+				}
+				if srv.Name == "" {
+					return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.mcp_servers[].name is required")
+				}
+				if _, dup := seenMCP[srv.Name]; dup {
+					return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("duplicate driver_config.mcp_servers entry %q", srv.Name))
+				}
+				seenMCP[srv.Name] = struct{}{}
+				for _, a := range raw.Args {
+					srv.Args = append(srv.Args, a)
+				}
+				if len(raw.Env) > 0 {
+					srv.Env = make(map[string]string, len(raw.Env))
+					for k, v := range raw.Env {
+						if tk := strings.TrimSpace(k); tk != "" {
+							srv.Env[tk] = v
+						}
+					}
+				}
+				if len(raw.Headers) > 0 {
+					srv.Headers = make(map[string]string, len(raw.Headers))
+					for k, v := range raw.Headers {
+						if tk := strings.TrimSpace(k); tk != "" {
+							srv.Headers[tk] = v
+						}
+					}
+				}
+				if srv.Transport == "" {
+					if srv.URL != "" && srv.Command == "" {
+						srv.Transport = "http"
+					} else {
+						srv.Transport = "stdio"
+					}
+				}
+				switch srv.Transport {
+				case "stdio":
+					if srv.Command == "" {
+						return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (stdio) requires command", srv.Name))
+					}
+				case "http":
+					u, err := url.Parse(srv.URL)
+					if srv.URL == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+						return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q (http) requires an http(s) url", srv.Name))
+					}
+				default:
+					return DriverConfig{}, NewError(CodeInvalidArgument, fmt.Sprintf("driver_config.mcp_servers %q transport must be stdio or http", srv.Name))
+				}
+				out.MCPServers = append(out.MCPServers, srv)
+			}
+		}
+		if len(cfg.SkillDirs) > 0 {
+			if out.Provider == "" {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.skill_dirs requires provider pi, codex, claude or agy")
+			}
+			seenDir := make(map[string]struct{}, len(cfg.SkillDirs))
+			for _, rawDir := range cfg.SkillDirs {
+				trimmed := strings.TrimSpace(rawDir)
+				if trimmed == "" {
+					continue
+				}
+				if _, dup := seenDir[trimmed]; dup {
+					continue
+				}
+				seenDir[trimmed] = struct{}{}
+				out.SkillDirs = append(out.SkillDirs, trimmed)
+			}
+		}
 		return out, nil
 	default:
 		return DriverConfig{}, NewError(CodeInvalidArgument, "driver_kind must be acp or builtin")
@@ -235,6 +331,8 @@ func (c DriverConfig) Redact(kind DriverKind) DriverConfigView {
 		v.AgyModel, v.AgyEffort = c.AgyModel, c.AgyEffort
 		v.CodexModel, v.CodexEffort = c.CodexModel, c.CodexEffort
 		v.ContextWindow = c.ContextWindow
+		v.MCPServers = c.MCPServers
+		v.SkillDirs = c.SkillDirs
 	}
 	return v
 }
@@ -258,7 +356,9 @@ type DriverConfigView struct {
 	CodexModel  string `json:"codex_model,omitempty"`
 	CodexEffort string `json:"codex_effort,omitempty"`
 
-	ContextWindow int `json:"context_window,omitempty"`
+	ContextWindow int               `json:"context_window,omitempty"`
+	MCPServers    []MCPServerConfig `json:"mcp_servers,omitempty"`
+	SkillDirs     []string          `json:"skill_dirs,omitempty"`
 }
 
 // MarshalJSON emits the exact per-kind shape: builtin {base_url, model, api_key_set}, acp {provider, command?}.
@@ -272,17 +372,19 @@ func (v DriverConfigView) MarshalJSON() ([]byte, error) {
 		}{v.BaseURL, v.Model, v.APIKeySet != nil && *v.APIKeySet})
 	case DriverACP:
 		return json.Marshal(struct {
-			Provider      string   `json:"provider"`
-			Command       []string `json:"command,omitempty"`
-			PiProvider    string   `json:"pi_provider,omitempty"`
-			PiModel       string   `json:"pi_model,omitempty"`
-			PiPackages    []string `json:"pi_packages,omitempty"`
-			AgyModel      string   `json:"agy_model,omitempty"`
-			AgyEffort     string   `json:"agy_effort,omitempty"`
-			CodexModel    string   `json:"codex_model,omitempty"`
-			CodexEffort   string   `json:"codex_effort,omitempty"`
-			ContextWindow int      `json:"context_window,omitempty"`
-		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.CodexModel, v.CodexEffort, v.ContextWindow})
+			Provider      string            `json:"provider"`
+			Command       []string          `json:"command,omitempty"`
+			PiProvider    string            `json:"pi_provider,omitempty"`
+			PiModel       string            `json:"pi_model,omitempty"`
+			PiPackages    []string          `json:"pi_packages,omitempty"`
+			AgyModel      string            `json:"agy_model,omitempty"`
+			AgyEffort     string            `json:"agy_effort,omitempty"`
+			CodexModel    string            `json:"codex_model,omitempty"`
+			CodexEffort   string            `json:"codex_effort,omitempty"`
+			ContextWindow int               `json:"context_window,omitempty"`
+			MCPServers    []MCPServerConfig `json:"mcp_servers,omitempty"`
+			SkillDirs     []string          `json:"skill_dirs,omitempty"`
+		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.CodexModel, v.CodexEffort, v.ContextWindow, v.MCPServers, v.SkillDirs})
 	default:
 		type plain DriverConfigView
 		return json.Marshal(plain(v))
