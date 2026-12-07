@@ -441,7 +441,7 @@ export function AgentExtensionsEditor({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-2 min-w-0">
                             <span className="font-mono text-footnote text-fg truncate">{p}</span>
-                            <span className="font-mono text-micro text-fg-4 shrink-0">custom</span>
+                            <span className="font-mono text-caption text-fg-4 shrink-0">custom</span>
                           </span>
                         </span>
                       </button>
@@ -479,7 +479,7 @@ export function AgentExtensionsEditor({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline justify-between gap-2">
                             <span className="text-footnote font-medium text-fg truncate">{sk.name}</span>
-                            <span className="font-mono text-micro text-fg-4 shrink-0">{sk.source}</span>
+                            <span className="font-mono text-caption text-fg-4 shrink-0">{sk.source}</span>
                           </span>
                           {sk.description && (
                             <span className="block text-caption text-fg-3 truncate mt-0.5">{sk.description}</span>
@@ -557,7 +557,7 @@ export function AgentExtensionsEditor({
                     spellCheck={false}
                     className="flex-1 min-w-0 h-8 px-2.5 rounded-control border border-line-strong bg-card font-mono text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent"
                   />
-                  <div className="inline-flex rounded-control border border-line bg-card p-0.5 text-micro">
+                  <div className="inline-flex rounded-control border border-line bg-card p-0.5 text-caption">
                     {(["stdio", "http"] as const).map((t) => (
                       <button
                         key={t}
@@ -648,7 +648,7 @@ export function AgentExtensionsEditor({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline justify-between gap-2">
                             <span className="text-footnote font-medium text-fg truncate">{item.name}</span>
-                            <span className="font-mono text-micro text-fg-4 shrink-0">
+                            <span className="font-mono text-caption text-fg-4 shrink-0">
                               {item.source} · {item.transport}
                             </span>
                           </span>
@@ -656,7 +656,7 @@ export function AgentExtensionsEditor({
                             {mcpSummary(item)}
                           </span>
                           {secretHint && (
-                            <span className="block font-mono text-micro text-fg-4 truncate mt-0.5">
+                            <span className="block font-mono text-caption text-fg-4 truncate mt-0.5">
                               {secretHint} (resolved locally)
                             </span>
                           )}
@@ -683,7 +683,7 @@ export function AgentExtensionsEditor({
                               <span className={`text-footnote font-medium truncate ${checked ? "text-fg" : "text-fg-4 line-through"}`}>
                                 {srv.name}
                               </span>
-                              <span className="font-mono text-micro text-fg-4 shrink-0">
+                              <span className="font-mono text-caption text-fg-4 shrink-0">
                                 {srv.host_source ?? "custom"} · {transport}
                               </span>
                             </span>

@@ -1953,11 +1953,11 @@ function AgentDetail({
         <span className="text-fg-4 shrink-0">·</span>
         <span className="text-fg-2 truncate">{member.display_name}</span>
       </PaneHeader>
-      <div className="h-10 px-4 border-b border-line flex items-stretch gap-1 shrink-0 bg-panel">
+      <div className="h-10 px-4 border-b border-line flex items-stretch gap-1 shrink-0 bg-panel overflow-x-auto scroll-thin">
         <button
           type="button"
           onClick={() => setTab("overview")}
-          className={`relative px-2.5 text-footnote inline-flex items-center transition-colors ${
+          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
             tab === "overview" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -1967,22 +1967,22 @@ function AgentDetail({
         <button
           type="button"
           onClick={() => setTab("workspace")}
-          className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
             tab === "workspace" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
-          <FolderOpen className="size-3.5" />
+          <FolderOpen className="size-3.5 shrink-0" />
           Workspace
           {tab === "workspace" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
         <button
           type="button"
           onClick={() => setTab("memory")}
-          className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
             tab === "memory" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
-          <Brain className="size-3.5" />
+          <Brain className="size-3.5 shrink-0" />
           Memory
           {tab === "memory" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
@@ -1990,14 +1990,14 @@ function AgentDetail({
           <button
             type="button"
             onClick={() => setTab("extensions")}
-            className={`relative px-2.5 text-footnote inline-flex items-center gap-1.5 transition-colors ${
+            className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
               tab === "extensions" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
             }`}
           >
-            <Puzzle className="size-3.5" />
+            <Puzzle className="size-3.5 shrink-0" />
             Skills &amp; MCP
             {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0) > 0 && (
-              <span className="font-mono text-micro text-fg-3 tabular">
+              <span className="font-mono text-caption text-fg-3 tabular">
                 {(cfg.skill_dirs?.length ?? 0) + (cfg.mcp_servers?.filter((s) => s.enabled !== false).length ?? 0)}
               </span>
             )}
