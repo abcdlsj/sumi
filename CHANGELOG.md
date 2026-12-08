@@ -2,6 +2,22 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.15.0] - 2026-12-08
+
+This release migrates web icons to kubai-icons, polishes menus, Settings, Members drawer, and floating surfaces, defaults newly joined channel agents to all-message notifications with an inline notification switcher, accelerates iOS built-in Tailnet startup and foreground reconnect, and adds automatic cleanup for old release and session files.
+
+### Added
+- **Default agent channel `notify=all` & Members switcher**: Agents joining a channel now default to receiving all channel messages (`all`) with a first-visit hint, and humans can toggle each agent's channel notification mode (`All` / `Mentions` / `Mute`) directly inside the channel Members drawer.
+- **Automatic hygiene pruning**: Automatically prunes old release archives, backups, and stale agent session artifacts to keep disk usage bounded.
+
+### Changed
+- **Web icon migration & UI polish**: Migrated icons from `lucide-react` to `kubai-icons-react/line`, tightened context/header menus and floating surface borders, redesigned Settings with a structured sidebar and single-section view, and unified the message composer focus ring.
+- **iOS Tailnet startup & foreground reconnect**: Accelerated built-in Tailnet (`tsnet`) startup with asset caching, direct-race dialing, proxy hook, and trimmed builds, and improved foreground reconnect, dead-socket recovery, and native zoom/touch ergonomics.
+
+### Fixed
+- **Compact detail drawers & Members alignment**: Split narrow drawers (`members`, `human`, `channel_tasks`, `channel_artifacts`) into their own width bucket so they no longer inherit expanded workspace widths, and aligned Members panel controls and header counters.
+- **Narrow-pane text & activity labels**: Prevented single-line header and row text squeezing across narrow panes and preserved spaces in sanitized agent activity tool labels.
+
 ## [6.14.0] - 2026-12-07
 
 This release adds channel rename closure with in-channel rename notices and a previous-slug CLI fallback, and refines channel group hierarchy across the desktop sidebar and mobile Home view.
