@@ -15,9 +15,11 @@ DESKTOP_BIN     ?= bin/Sumi.app
 INSTALL_APP_DIR ?= /Applications
 GO              ?= go
 NODE_PKG    ?= pnpm
-# Single source of truth for the release version. Release automation overrides this,
-# and `make build VERSION=6.0.8` produces an identically stamped binary locally.
-VERSION         ?= 6.14.0
+# Derive default VERSION from the latest git v* tag so local builds never lag behind
+# the published release (which would cause the in-app updater to overwrite a newer
+# local build with an older release). Release automation and `VERSION=x.y.z` override it.
+GIT_LATEST_TAG  := $(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)
+VERSION         ?= $(if $(GIT_LATEST_TAG),$(patsubst v%,%,$(GIT_LATEST_TAG)),6.15.0)
 LDFLAGS         := -X github.com/abcdlsj/sumi/internal/version.Version=$(VERSION)
 
 # Pairing inputs for `make pair`: EMAIL=... PASSWORD=... [SPACE=studio] [DESKTOP_CONFIG=...]
