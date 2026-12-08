@@ -84,6 +84,41 @@ describe("UpdatePill", () => {
     const readyBtn = screen.getByRole("button", { name: /v6\.0\.9 ready/ });
     expect(readyBtn.textContent).toBe("↻ 6.0.9");
     expect((readyBtn as HTMLButtonElement).disabled).toBe(false);
+
+    rerender(
+      <UpdatePill
+        status={{
+          current: "0.0.0-dev",
+          available: false,
+          local_replaced: true,
+          state: "ready_to_restart",
+          progress: 100,
+          can_apply: true,
+        }}
+        onActivate={onActivate}
+      />,
+    );
+    const localBtn = screen.getByRole("button", { name: /Sumi updated on disk/ });
+    expect(localBtn.textContent).toBe("↻ Reload");
+    expect((localBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(localBtn);
+    expect(onActivate).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <UpdatePill
+        compact
+        status={{
+          current: "0.0.0-dev",
+          available: false,
+          local_replaced: true,
+          state: "ready_to_restart",
+          progress: 100,
+          can_apply: true,
+        }}
+        onActivate={onActivate}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Sumi updated on disk/ }).textContent).toBe("↻");
   });
 });
 

@@ -52,15 +52,25 @@ const (
 
 // updateStatus is the JSON snapshot returned by GET /desktop/update.
 type updateStatus struct {
-	Current    string `json:"current"`
-	Latest     string `json:"latest,omitempty"`
-	Available  bool   `json:"available"`
-	State      string `json:"state"`
-	Progress   int    `json:"progress"`
-	CanApply   bool   `json:"can_apply"`
-	ReleaseURL string `json:"release_url,omitempty"`
-	Notes      string `json:"notes,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Current       string `json:"current"`
+	Latest        string `json:"latest,omitempty"`
+	Available     bool   `json:"available"`
+	LocalReplaced bool   `json:"local_replaced,omitempty"`
+	State         string `json:"state"`
+	Progress      int    `json:"progress"`
+	CanApply      bool   `json:"can_apply"`
+	ReleaseURL    string `json:"release_url,omitempty"`
+	Notes         string `json:"notes,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+type bundleFingerprint struct {
+	exePath string
+	dev     uint64
+	ino     uint64
+	size    int64
+	modNano int64
+	valid   bool
 }
 
 // updateHandoffPayload is persisted atomically as update-handoff.json right
@@ -90,10 +100,12 @@ type updaterConfig struct {
 	EnableApply    bool
 
 	// test hooks; left nil in production.
-	detectAppFn func() (string, bool)
-	stageFn     func(ctx context.Context, archivePath, stageDir, format, bundleName, expectedBundleID string) (string, error)
-	launchFn    func(oldPID int, targetApp, stagedApp, stageDir, expectedBundleID string) error
-	quitDelay   time.Duration
+	detectAppFn  func() (string, bool)
+	statBundleFn func(targetApp string) bundleFingerprint
+	stageFn      func(ctx context.Context, archivePath, stageDir, format, bundleName, expectedBundleID string) (string, error)
+	launchFn     func(oldPID int, targetApp, stagedApp, stageDir, expectedBundleID string) error
+	relaunchFn   func(oldPID int, targetApp string) error
+	quitDelay    time.Duration
 }
 
 type releaseManifest struct {
@@ -153,8 +165,11 @@ type updaterManager struct {
 	enableApply    bool
 	targetApp      string
 	selfUpdatable  bool
+	initialFP      bundleFingerprint
+	statBundleFn   func(targetApp string) bundleFingerprint
 	stageFn        func(ctx context.Context, archivePath, stageDir, format, bundleName, expectedBundleID string) (string, error)
 	launchFn       func(oldPID int, targetApp, stagedApp, stageDir, expectedBundleID string) error
+	relaunchFn     func(oldPID int, targetApp string) error
 
 	mu             sync.Mutex
 	started        bool
@@ -163,6 +178,7 @@ type updaterManager struct {
 	lastCheck      time.Time
 	selected       *selectedRelease
 	staged         *stagedUpdate
+	localReplaced  bool
 	startupHandoff *updateHandoffPayload
 }
 
@@ -246,6 +262,10 @@ func newUpdaterManager(cfg updaterConfig) *updaterManager {
 	if detect == nil {
 		detect = detectSelfAppBundle
 	}
+	statBundleFn := cfg.statBundleFn
+	if statBundleFn == nil {
+		statBundleFn = statBundleFingerprint
+	}
 	stageFn := cfg.stageFn
 	if stageFn == nil {
 		stageFn = extractAndVerifyBundle
@@ -254,16 +274,24 @@ func newUpdaterManager(cfg updaterConfig) *updaterManager {
 	if launchFn == nil {
 		launchFn = spawnDetachedApplyHelper
 	}
+	relaunchFn := cfg.relaunchFn
+	if relaunchFn == nil {
+		relaunchFn = spawnDetachedRelaunchHelper
+	}
 	quitDelay := cfg.quitDelay
-	if quitDelay == 0 && cfg.launchFn == nil {
+	if quitDelay == 0 && cfg.launchFn == nil && cfg.relaunchFn == nil {
 		// Let the HTTP commit response flush cleanly before tearing down the shell.
 		quitDelay = 80 * time.Millisecond
 	}
 
 	var targetApp string
 	var selfUpdatable bool
+	var initialFP bundleFingerprint
 	if cfg.EnableApply {
 		targetApp, selfUpdatable = detect()
+		if targetApp != "" {
+			initialFP = statBundleFn(targetApp)
+		}
 	}
 
 	// Consume any pending handoff file once on startup so a broken restore can
@@ -290,8 +318,11 @@ func newUpdaterManager(cfg updaterConfig) *updaterManager {
 		enableApply:    cfg.EnableApply,
 		targetApp:      targetApp,
 		selfUpdatable:  selfUpdatable,
+		initialFP:      initialFP,
+		statBundleFn:   statBundleFn,
 		stageFn:        stageFn,
 		launchFn:       launchFn,
+		relaunchFn:     relaunchFn,
 		startupHandoff: startupHandoff,
 		status: updateStatus{
 			Current: displayVer,
@@ -366,8 +397,33 @@ func (m *updaterManager) start(ctx context.Context) {
 	}()
 }
 
+// detectLocalReplacement checks whether the enclosing .app bundle on disk was
+// replaced externally (e.g. via `make install-app`) while this shell is running.
+func (m *updaterManager) detectLocalReplacement() {
+	if m.targetApp == "" || !m.initialFP.valid || m.statBundleFn == nil {
+		return
+	}
+	cur := m.statBundleFn(m.targetApp)
+	if !cur.valid || cur == m.initialFP {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch m.status.State {
+	case updateStateDownloading, updateStateVerifying, updateStateReadyToRestart, updateStateInstalling:
+		return
+	}
+	m.localReplaced = true
+	m.status.State = updateStateReadyToRestart
+	m.status.LocalReplaced = true
+	m.status.Progress = 100
+	m.status.Error = ""
+	m.logger.Info("Detected locally replaced app bundle; ready to restart", "target_app", m.targetApp)
+}
+
 // currentStatus returns a copy of the current update state.
 func (m *updaterManager) currentStatus() updateStatus {
+	m.detectLocalReplacement()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.status
@@ -381,11 +437,12 @@ func (m *updaterManager) checkNow(ctx context.Context) updateStatus {
 // checkManual runs a check unless a recent check already succeeded within the
 // cooldown window.
 func (m *updaterManager) checkManual(ctx context.Context) updateStatus {
+	m.detectLocalReplacement()
 	m.mu.Lock()
 	recent := !m.lastCheck.IsZero() && time.Since(m.lastCheck) < updaterManualCheckCooldown
 	st := m.status
 	m.mu.Unlock()
-	if recent {
+	if recent || st.State == updateStateReadyToRestart {
 		return st
 	}
 	return m.check(ctx, true)
@@ -616,14 +673,15 @@ func (m *updaterManager) runDownloadAndStage(sel selectedRelease) {
 }
 
 // commitRestart writes update-handoff.json atomically (never logging appState),
-// spawns the detached atomic-swap helper, and triggers graceful shell quit.
+// spawns the detached atomic-swap (or relaunch) helper, and triggers graceful shell quit.
 func (m *updaterManager) commitRestart(appState map[string]any) error {
+	m.detectLocalReplacement()
 	m.mu.Lock()
 	if m.status.State == updateStateInstalling {
 		m.mu.Unlock()
 		return nil
 	}
-	if m.staged == nil {
+	if m.staged == nil && !m.localReplaced {
 		m.mu.Unlock()
 		return errors.New("no verified staged update ready to install")
 	}
@@ -631,9 +689,17 @@ func (m *updaterManager) commitRestart(appState map[string]any) error {
 		m.mu.Unlock()
 		return errors.New("target app bundle path unavailable")
 	}
-	staged := *m.staged
+	var staged *stagedUpdate
+	if m.staged != nil {
+		cp := *m.staged
+		staged = &cp
+	}
 	targetApp := m.targetApp
 	fromVersion := m.status.Current
+	toVersion := fromVersion
+	if staged != nil {
+		toVersion = staged.version
+	}
 	m.status.State = updateStateInstalling
 	m.status.Progress = 100
 	m.status.Error = ""
@@ -645,7 +711,7 @@ func (m *updaterManager) commitRestart(appState map[string]any) error {
 	handoff := updateHandoffPayload{
 		SchemaVersion: 1,
 		FromVersion:   fromVersion,
-		ToVersion:     staged.version,
+		ToVersion:     toVersion,
 		CreatedAtMS:   time.Now().UnixMilli(),
 		TTLMS:         updaterHandoffTTLMS,
 		AppState:      appState,
@@ -657,16 +723,26 @@ func (m *updaterManager) commitRestart(appState map[string]any) error {
 		return err
 	}
 
-	if err := m.launchFn(os.Getpid(), targetApp, staged.stagedApp, staged.stageDir, updaterExpectedBundleID); err != nil {
+	var launchErr error
+	if staged != nil {
+		launchErr = m.launchFn(os.Getpid(), targetApp, staged.stagedApp, staged.stageDir, updaterExpectedBundleID)
+	} else {
+		launchErr = m.relaunchFn(os.Getpid(), targetApp)
+	}
+	if launchErr != nil {
 		_ = os.Remove(m.handoffPath)
 		m.mu.Lock()
 		m.status.State = updateStateError
-		m.status.Error = err.Error()
+		m.status.Error = launchErr.Error()
 		m.mu.Unlock()
-		return err
+		return launchErr
 	}
 
-	m.logger.Info("Update helper launched; quitting shell for restart", "to_version", staged.version)
+	if staged != nil {
+		m.logger.Info("Update helper launched; quitting shell for restart", "to_version", staged.version)
+	} else {
+		m.logger.Info("Relaunch helper started; quitting shell for local reload", "target_app", targetApp)
+	}
 	if m.onQuit != nil {
 		if m.quitDelay > 0 {
 			time.AfterFunc(m.quitDelay, m.onQuit)

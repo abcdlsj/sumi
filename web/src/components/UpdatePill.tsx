@@ -12,8 +12,9 @@ import { updateFlushRegistry, type FlushRegistry } from "../updateHandoff";
 
 const SMART_AUTO_RESTART_WINDOW_MS = 8_000;
 const RECENT_INPUT_GUARD_MS = 2_000;
-const IDLE_POLL_MS = 60_000;
+const IDLE_POLL_MS = 15_000;
 const ACTIVE_POLL_MS = 250;
+const FOCUS_POLL_THROTTLE_MS = 2_000;
 
 const INITIAL_STATUS: DesktopUpdateStatus = {
   current: "",
@@ -107,13 +108,17 @@ export function useAutoUpdate({
     if (!bridge) return;
     let active = true;
     let timer: number | null = null;
+    let lastPollAt = 0;
 
     const schedule = (delay: number) => {
       if (!active) return;
+      if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => void poll(), delay);
     };
 
     const poll = async () => {
+      if (!active) return;
+      lastPollAt = Date.now();
       let nextDelay = IDLE_POLL_MS;
       try {
         const next = await fetchDesktopUpdateStatus(bridge);
@@ -128,9 +133,21 @@ export function useAutoUpdate({
       schedule(nextDelay);
     };
 
+    const onReveal = () => {
+      if (!active) return;
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastPollAt < FOCUS_POLL_THROTTLE_MS) return;
+      void poll();
+    };
+
+    window.addEventListener("focus", onReveal);
+    document.addEventListener("visibilitychange", onReveal);
+
     void poll();
     return () => {
       active = false;
+      window.removeEventListener("focus", onReveal);
+      document.removeEventListener("visibilitychange", onReveal);
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [bridge?.controlUrl, bridge?.token, handleStatus]);
@@ -255,13 +272,21 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
       title = `Verifying signature for v${versionLabel}…`;
       break;
     case "ready_to_restart":
-      label = compact ? "↻" : `↻ ${versionLabel}`;
-      title = `v${versionLabel} ready — click to save & restart cleanly`;
+      if (status.local_replaced || !versionLabel) {
+        label = compact ? "↻" : "↻ Reload";
+        title = "Sumi updated on disk — click to save & restart cleanly";
+      } else {
+        label = compact ? "↻" : `↻ ${versionLabel}`;
+        title = `v${versionLabel} ready — click to save & restart cleanly`;
+      }
       break;
     case "flushing":
     case "installing":
       label = "↻ …";
-      title = `Saving state & restarting into v${versionLabel}…`;
+      title =
+        status.local_replaced || !versionLabel
+          ? "Saving state & restarting Sumi…"
+          : `Saving state & restarting into v${versionLabel}…`;
       break;
     case "error":
       label = compact ? "↑!" : `↑ ${versionLabel} !`;

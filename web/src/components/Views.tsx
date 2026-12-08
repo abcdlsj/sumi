@@ -1277,7 +1277,9 @@ function AboutSettingsSection({
     } else if (state === "verifying" || state === "installing" || state === "flushing") {
       statusLine = state === "flushing" ? "Saving workspace state…" : "Verifying update…";
     } else if (state === "ready_to_restart") {
-      statusLine = `${latestVersion || "Update"} is verified and ready to install.`;
+      statusLine = updateStatus?.local_replaced
+        ? "A newer Sumi.app is installed on disk — restart to load it."
+        : `${latestVersion || "Update"} is verified and ready to install.`;
     } else if (updateStatus?.available && latestVersion) {
       statusLine = `${latestVersion} is available.`;
     } else if (state === "error" && updateStatus?.error) {
@@ -1307,7 +1309,7 @@ function AboutSettingsSection({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {bridge && updateStatus?.available ? (
+            {bridge && (updateStatus?.available || state === "ready_to_restart") ? (
               <Button
                 size="sm"
                 variant="primary"
@@ -1316,7 +1318,9 @@ function AboutSettingsSection({
                 onClick={() => onTriggerUpdate?.()}
               >
                 {state === "ready_to_restart"
-                  ? "Restart to update"
+                  ? updateStatus?.local_replaced
+                    ? "Restart to reload"
+                    : "Restart to update"
                   : latestVersion
                     ? `Update to ${latestVersion}`
                     : "Update now"}

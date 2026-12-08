@@ -604,3 +604,71 @@ func TestUpdaterHandoffOneShotAndTTL(t *testing.T) {
 		t.Fatal("expected expired handoff file to be removed")
 	}
 }
+
+func TestUpdaterDetectsLocalBundleReplacementAndRelaunches(t *testing.T) {
+	dataDir := t.TempDir()
+	fp := bundleFingerprint{exePath: "/Applications/Sumi.app/Contents/MacOS/Sumi", ino: 100, size: 1000, modNano: 1000, valid: true}
+
+	var relaunchedTarget string
+	var quitCalled bool
+
+	m := newUpdaterManager(updaterConfig{
+		CurrentVersion: "0.0.0-dev",
+		DataDir:        dataDir,
+		CacheDir:       t.TempDir(),
+		EnableApply:    true,
+		detectAppFn:    func() (string, bool) { return "/Applications/Sumi.app", true },
+		statBundleFn:   func(string) bundleFingerprint { return fp },
+		relaunchFn: func(_ int, targetApp string) error {
+			relaunchedTarget = targetApp
+			return nil
+		},
+		OnQuit: func() {
+			quitCalled = true
+		},
+	})
+
+	// Unchanged on disk -> stays idle.
+	if st := m.currentStatus(); st.State != updateStateIdle || st.LocalReplaced {
+		t.Fatalf("expected idle before replacement, got %+v", st)
+	}
+
+	// Transient missing binary mid-swap -> ignored, stays idle.
+	fp = bundleFingerprint{}
+	if st := m.currentStatus(); st.State != updateStateIdle || st.LocalReplaced {
+		t.Fatalf("expected idle during mid-swap gap, got %+v", st)
+	}
+
+	// New binary on disk -> transitions to ready_to_restart with LocalReplaced=true.
+	fp = bundleFingerprint{exePath: "/Applications/Sumi.app/Contents/MacOS/Sumi", ino: 200, size: 1024, modNano: 2000, valid: true}
+	st := m.currentStatus()
+	if st.State != updateStateReadyToRestart || !st.LocalReplaced {
+		t.Fatalf("expected ready_to_restart with local_replaced=true, got %+v", st)
+	}
+
+	// Committing restart writes handoff, spawns relaunch helper (not swap helper), and quits.
+	if err := m.commitRestart(map[string]any{"space_slug": "studio"}); err != nil {
+		t.Fatalf("commitRestart: %v", err)
+	}
+	if relaunchedTarget != "/Applications/Sumi.app" {
+		t.Fatalf("expected relaunch target /Applications/Sumi.app, got %q", relaunchedTarget)
+	}
+	deadline := time.Now().Add(time.Second)
+	for !quitCalled && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !quitCalled {
+		t.Fatal("expected OnQuit to be invoked")
+	}
+
+	// Next startup consumes the persisted handoff once.
+	mNext := newUpdaterManager(updaterConfig{
+		CurrentVersion: "0.0.0-dev",
+		DataDir:        dataDir,
+		CacheDir:       t.TempDir(),
+	})
+	h := mNext.takeStartupHandoff()
+	if h == nil || h.AppState["space_slug"] != "studio" {
+		t.Fatalf("expected restored handoff state, got %+v", h)
+	}
+}

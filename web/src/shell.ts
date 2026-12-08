@@ -76,6 +76,7 @@ export interface DesktopUpdateStatus {
   current: string;
   latest?: string;
   available: boolean;
+  local_replaced?: boolean;
   state: DesktopUpdateState;
   progress: number;
   can_apply: boolean;

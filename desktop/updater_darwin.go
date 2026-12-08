@@ -203,3 +203,60 @@ func spawnDetachedApplyHelper(oldPID int, targetApp, stagedApp, stageDir, expect
 	_ = cmd.Process.Release()
 	return nil
 }
+
+// statBundleFingerprint returns a lightweight on-disk identity of targetApp's
+// main executable so external local replacements (e.g. `make install-app`) can
+// be detected without hashing the entire binary.
+func statBundleFingerprint(targetApp string) bundleFingerprint {
+	if targetApp == "" {
+		return bundleFingerprint{}
+	}
+	exePath := filepath.Join(targetApp, "Contents", "MacOS", updaterExpectedExeName)
+	info, err := os.Stat(exePath)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return bundleFingerprint{}
+	}
+	fp := bundleFingerprint{
+		exePath: exePath,
+		size:    info.Size(),
+		modNano: info.ModTime().UnixNano(),
+		valid:   true,
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		fp.dev = uint64(st.Dev)
+		fp.ino = uint64(st.Ino)
+	}
+	return fp
+}
+
+const updaterRelaunchScript = `set -eu
+OLD_PID="$1"
+TARGET_APP="$2"
+i=0
+while /bin/kill -0 "$OLD_PID" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -ge 150 ]; then
+    exit 1
+  fi
+  /bin/sleep 0.1
+done
+/usr/bin/open "$TARGET_APP"
+`
+
+// spawnDetachedRelaunchHelper launches a detached shell that waits for oldPID
+// to exit cleanly and then opens the already-replaced targetApp bundle.
+func spawnDetachedRelaunchHelper(oldPID int, targetApp string) error {
+	if targetApp == "" {
+		return errors.New("target app bundle path is empty")
+	}
+	cmd := exec.Command("/bin/sh", "-c", updaterRelaunchScript, "sumi-relaunch", strconv.Itoa(oldPID), targetApp)
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start relaunch helper: %w", err)
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
