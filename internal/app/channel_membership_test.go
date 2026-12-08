@@ -111,12 +111,29 @@ func TestChannelMembershipIsExplicitForAgents(t *testing.T) {
 	if joinNotices != 1 {
 		t.Fatalf("expected 1 channel_member_joined action message, got %d", joinNotices)
 	}
+	spy.mu.Lock()
+	spy.wakes = nil
+	spy.mu.Unlock()
 	res2, err := svc.SendMessage(ctx, owner, SendMessageInput{
 		ConversationID: ch.ID,
 		BodyMarkdown:   "Welcome @Kira",
 	})
-	if err != nil || res2.WokenCount != 1 {
-		t.Fatalf("expected Kira woken after invite: res=%+v err=%v", res2, err)
+	if err != nil || res2.WokenCount != 2 {
+		t.Fatalf("expected Kira (mention) and Lin (default channel_all) woken after invite: res=%+v err=%v", res2, err)
+	}
+	spy.mu.Lock()
+	var kiraWoken, linWoken bool
+	for _, w := range spy.wakes {
+		if w.AgentMemberID == kira.ID && w.Reason == "mention" {
+			kiraWoken = true
+		}
+		if w.AgentMemberID == lin.ID && w.Reason == "channel_all" {
+			linWoken = true
+		}
+	}
+	spy.mu.Unlock()
+	if !kiraWoken || !linWoken {
+		t.Fatalf("expected Kira (mention) and Lin (channel_all) woken, got kira=%v lin=%v", kiraWoken, linWoken)
 	}
 
 	// Removing Kira revokes access again.
@@ -194,5 +211,115 @@ func TestCreateAgentGrantsDefaultChannelPermissions(t *testing.T) {
 	}
 	if err := svc.InviteToChannel(ctx, lin, ch.ID, kira.ID); err == nil {
 		t.Fatalf("revoked channel.manage_members should deny inviting members")
+	}
+}
+
+func TestAgentChannelNotifyDefaultsFirstVisitAndMemberManagement(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil {
+		t.Fatalf("list conversations: %v", err)
+	}
+	var generalID string
+	for _, c := range convs {
+		if c.Slug == "general" {
+			generalID = c.ID
+			break
+		}
+	}
+	if generalID == "" {
+		t.Fatalf("expected #general conversation")
+	}
+
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Lin",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Lin: %v", err)
+	}
+	ch, err := svc.CreateChannel(ctx, owner, CreateChannelInput{
+		Slug:      "workspace",
+		Kind:      domain.ConversationPrivate,
+		MemberIDs: []string{lin.ID},
+	})
+	if err != nil {
+		t.Fatalf("create #workspace: %v", err)
+	}
+
+	// #general defaults to mentions for agents; non-#general channels default to all.
+	genMembers, err := svc.ListConversationMembers(ctx, owner, generalID)
+	if err != nil {
+		t.Fatalf("list #general members: %v", err)
+	}
+	for _, m := range genMembers {
+		if m.ID == lin.ID && m.NotifyLevel != domain.NotifyMentions {
+			t.Fatalf("expected Lin in #general to default to mentions, got %q", m.NotifyLevel)
+		}
+	}
+	wsMembers, err := svc.ListConversationMembers(ctx, owner, ch.ID)
+	if err != nil {
+		t.Fatalf("list #workspace members: %v", err)
+	}
+	for _, m := range wsMembers {
+		if m.ID == lin.ID && m.NotifyLevel != domain.NotifyAll {
+			t.Fatalf("expected Lin in #workspace to default to all, got %q", m.NotifyLevel)
+		}
+	}
+
+	// Sending a message in #workspace wakes Lin via default notify=all and marks FirstVisit=true until read.
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: ch.ID,
+		BodyMarkdown:   "hello workspace",
+	}); err != nil {
+		t.Fatalf("send to #workspace: %v", err)
+	}
+	inbox, err := svc.ListInbox(ctx, lin, "needs_me")
+	if err != nil {
+		t.Fatalf("list inbox: %v", err)
+	}
+	if len(inbox) != 1 || inbox[0].ConversationID != ch.ID || inbox[0].NotifyLevel != domain.NotifyAll || !inbox[0].FirstVisit {
+		t.Fatalf("expected first-visit notify=all inbox item for #workspace, got %+v", inbox)
+	}
+
+	// After Lin reads #workspace, FirstVisit is false on subsequent messages.
+	if err := svc.MarkRead(ctx, lin, ch.ID, 0); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: ch.ID,
+		BodyMarkdown:   "follow-up message",
+	}); err != nil {
+		t.Fatalf("send follow-up: %v", err)
+	}
+	inbox2, err := svc.ListInbox(ctx, lin, "needs_me")
+	if err != nil {
+		t.Fatalf("list inbox 2: %v", err)
+	}
+	if len(inbox2) != 1 || inbox2[0].FirstVisit {
+		t.Fatalf("expected FirstVisit=false after first read, got %+v", inbox2)
+	}
+
+	// Owner can switch an agent's channel notify level directly from the Members panel.
+	if err := svc.SetMemberNotifyLevel(ctx, owner, ch.ID, lin.ID, domain.NotifyMentions); err != nil {
+		t.Fatalf("set member notify level: %v", err)
+	}
+	wsMembers2, err := svc.ListConversationMembers(ctx, owner, ch.ID)
+	if err != nil {
+		t.Fatalf("list #workspace members after update: %v", err)
+	}
+	for _, m := range wsMembers2 {
+		if m.ID == lin.ID && m.NotifyLevel != domain.NotifyMentions {
+			t.Fatalf("expected Lin notify level updated to mentions, got %q", m.NotifyLevel)
+		}
+	}
+	// Changing another human's notify level is rejected.
+	if err := svc.SetMemberNotifyLevel(ctx, lin, ch.ID, owner.ID, domain.NotifyMute); err == nil {
+		t.Fatalf("expected changing human member notify level by another member to fail")
 	}
 }

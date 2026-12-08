@@ -887,4 +887,25 @@ describe("HumanDetail and thread @mentions", () => {
       fromChannelID: "conv-eng",
     });
   });
+
+  it("lets channel managers switch an agent's notification level in the Members panel", async () => {
+    vi.spyOn(api, "listConversationMembers").mockResolvedValue({
+      members: [
+        { ...lisi, notify_level: "all" },
+        { ...lin, notify_level: "all" },
+      ],
+    });
+    const setMemberNotify = vi.spyOn(api, "setMemberNotifyLevel").mockResolvedValue({ ok: true });
+    const data = {
+      ...roster,
+      conversations: [{ id: "conv-eng", space_id: "s", kind: "private", slug: "eng", unread_count: 0, notify_level: "all" }],
+    } as unknown as BootstrapData;
+
+    renderPane({ kind: "members", convID: "conv-eng" }, data);
+
+    const notifyBtn = await screen.findByRole("button", { name: "Notification level for Lin: All" });
+    fireEvent.click(notifyBtn);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Mentions only" }));
+    await waitFor(() => expect(setMemberNotify).toHaveBeenCalledWith("s", "conv-eng", lin.id, "mentions"));
+  });
 });

@@ -173,6 +173,7 @@ type Member struct {
 	AccessLevel AccessLevel  `json:"access_level"`
 	Permissions []Permission `json:"permissions,omitempty"`
 	Agent       *AgentInfo   `json:"agent,omitempty"`
+	NotifyLevel NotifyLevel  `json:"notify_level,omitempty"`
 	CreatedAt   time.Time    `json:"created_at"`
 	RetiredAt   *time.Time   `json:"retired_at,omitempty"`
 }
@@ -463,6 +464,7 @@ type InboxItem struct {
 	LatestAt         time.Time        `json:"latest_at"`
 	Following        bool             `json:"following"`
 	NotifyLevel      NotifyLevel      `json:"notify_level"`
+	FirstVisit       bool             `json:"first_visit,omitempty"`
 }
 
 // TaskSummary is a compact snapshot of the Task owning a task conversation,

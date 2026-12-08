@@ -171,6 +171,7 @@ export interface Member {
   access_level: AccessLevel;
   permissions?: Permission[];
   agent?: AgentInfo;
+  notify_level?: NotifyLevel;
   created_at: string;
 }
 
@@ -620,6 +621,11 @@ export const api = {
     request<{ marked: number }>(`/api/v1/spaces/${spaceSlug}/tasks/mark_read`, { method: "POST" }),
   setNotifyLevel: (spaceSlug: string, convID: string, level: NotifyLevel) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/notify`, {
+      method: "PUT",
+      body: JSON.stringify({ level }),
+    }),
+  setMemberNotifyLevel: (spaceSlug: string, convID: string, memberID: string, level: NotifyLevel) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/members/${memberID}/notify`, {
       method: "PUT",
       body: JSON.stringify({ level }),
     }),

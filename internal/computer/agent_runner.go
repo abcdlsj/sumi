@@ -1117,10 +1117,13 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 
 		// Catch turns where the agent read the focus conversation (or hit Freshness Guard `held`)
 		// and stopped without posting via `sumi send` or reacting via `sumi react`.
+		// Passive `channel` wakes (notify=all) are allowed to stay silent even after running
+		// multiple tools (e.g. `sumi read` + `sumi notify`).
 		readFocus := tel.didRead(focus.ConversationID)
 		repliedFocus := tel.didReply(focus.ConversationID)
 		heldUnresolved := tel.hasUnresolvedHeld(focus.ConversationID) && !draftDiscarded(ag.homeDir, focus.ConversationID)
-		if !isNudge && (readFocus || isRecovery) && !repliedFocus && (heldUnresolved || focus.Reason == "dm" || focus.Reason == "mention" || turnRes.ToolCalls >= 2) {
+		needsReplyNudge := heldUnresolved || focus.Reason == "dm" || focus.Reason == "mention" || (focus.Reason != "channel" && turnRes.ToolCalls >= 2)
+		if !isNudge && (readFocus || isRecovery) && !repliedFocus && needsReplyNudge {
 			pendingNudge = &silentNudge{focus: focus, held: heldUnresolved}
 			continue
 		}

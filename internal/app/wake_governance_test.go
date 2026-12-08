@@ -413,7 +413,7 @@ func TestChannelAllChainPauseAndQuietChannelNoNoise(t *testing.T) {
 		t.Fatalf("create Iris: %v", err)
 	}
 
-	// 1. Quiet channel (default notify_level=mentions): unmentioned agent messages emit 0 notices.
+	// 1. Quiet channel (notify_level=mentions): unmentioned agent messages emit 0 notices.
 	quietCh, err := svc.CreateChannel(ctx, owner, CreateChannelInput{
 		Slug:      "quiet",
 		Kind:      domain.ConversationPrivate,
@@ -421,6 +421,12 @@ func TestChannelAllChainPauseAndQuietChannelNoNoise(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("create quiet channel: %v", err)
+	}
+	if err := svc.SetNotifyLevel(ctx, cato, quietCh.ID, domain.NotifyMentions); err != nil {
+		t.Fatalf("set quiet cato mentions: %v", err)
+	}
+	if err := svc.SetNotifyLevel(ctx, iris, quietCh.ID, domain.NotifyMentions); err != nil {
+		t.Fatalf("set quiet iris mentions: %v", err)
 	}
 	for i := 1; i <= DefaultAgentChainLimit+5; i++ {
 		sender := cato
@@ -562,6 +568,13 @@ func TestAgentHardChainLimitStopsMentionPingPongAndPreservesHumanMention(t *test
 	})
 	if err != nil {
 		t.Fatalf("create channel: %v", err)
+	}
+
+	// Set notify_level=mentions so this test isolates explicit @mention ping-pong (without passive channel_all wakes).
+	for _, ag := range []domain.Member{cato, iris, piper} {
+		if err := svc.SetNotifyLevel(ctx, ag, ch.ID, domain.NotifyMentions); err != nil {
+			t.Fatalf("set mentions for %s: %v", ag.DisplayName, err)
+		}
 	}
 
 	// Human mentions Piper early; Piper does NOT read it yet.

@@ -1762,7 +1762,7 @@ export function ConversationView({
           )}
           {isChannel && (compactMobileChannelHeader || (!isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0))) && (
             <Menu
-              width={248}
+              width={216}
               trigger={(open, toggle) => (
                 <IconButton label="Channel actions" active={open} onClick={toggle}>
                   <MoreHorizontal />
@@ -1860,7 +1860,8 @@ export function ConversationView({
                             >
                               {conv.pinned ? "Unpin channel" : "Pin channel"}
                             </MenuItem>
-                            <div className="px-2.5 pt-1.5 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
+                            <div className="my-1 border-t border-line" />
+                            <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-[0.04em] text-fg-4">Notifications</div>
                             {NOTIFY.map((n) => (
                               <MenuItem
                                 key={n.value}
@@ -1881,7 +1882,7 @@ export function ConversationView({
                     )}
                     {!isArchived && groups.length > 0 && (
                       <div className="pb-1">
-                        <div className="px-2.5 pt-1 pb-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
+                        <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-[0.04em] text-fg-4">Move to group</div>
                         {groups.map((g) => (
                           <MenuItem key={g.id} active={currentGroupID === g.id} icon={<FolderInput />} onSelect={() => moveGroup(g.id)}>
                             {g.name}
@@ -1910,7 +1911,6 @@ export function ConversationView({
                         </MenuItem>
                         <MenuItem
                           icon={conv.kind === "public" ? <Lock /> : <Hash />}
-                          hint={conv.kind === "public" ? "Only invited members can see this channel" : "Anyone in the space can browse and join"}
                           onSelect={() => {
                             close();
                             const nextKind = conv.kind === "public" ? "private" : "public";
@@ -1929,7 +1929,6 @@ export function ConversationView({
                     {!isArchived && canGovern && (
                       <MenuItem
                         icon={<Webhook />}
-                        hint={`Post CI, PR, or alert messages into #${conv.slug}`}
                         onSelect={() => {
                           close();
                           setWebhooksOpen(true);
@@ -1938,10 +1937,11 @@ export function ConversationView({
                         Incoming webhooks
                       </MenuItem>
                     )}
+                    {!isArchived && canGovern && <div className="my-1 border-t border-line" />}
                     {!isArchived && canGovern && (
                       <MenuItem
-                        icon={<Archive className="text-danger" />}
-                        hint="Make read-only and stop all notifications"
+                        icon={<Archive />}
+                        tone="danger"
                         onSelect={() => {
                           close();
                           setConfirmArchive(true);
@@ -1952,8 +1952,8 @@ export function ConversationView({
                     )}
                     {!isArchived && canGovern && conv.slug !== "general" && (
                       <MenuItem
-                        icon={<Trash2 className="text-danger" />}
-                        hint="Permanently delete channel and history"
+                        icon={<Trash2 />}
+                        tone="danger"
                         onSelect={() => {
                           close();
                           setConfirmDelete(true);

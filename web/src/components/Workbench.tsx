@@ -2435,9 +2435,9 @@ export function Workbench({
           <div
             role="menu"
             aria-label={`#${ctxMenu.conv.slug} menu`}
-            style={{ position: "fixed", left: ctxMenu.x, top: ctxMenu.y, width: 216 }}
+            style={{ position: "fixed", left: ctxMenu.x, top: ctxMenu.y, width: 204 }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line rounded-container shadow-lg p-1 animate-pop-in"
           >
             {ctxMenu.conv.unread_count > 0 && (
               <MenuItem
@@ -2465,7 +2465,8 @@ export function Workbench({
             >
               {ctxMenu.conv.pinned ? "Unpin channel" : "Pin channel"}
             </MenuItem>
-            <div className="px-2.5 pt-1.5 pb-0.5 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Notifications</div>
+            <div className="my-1 border-t border-line" />
+            <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-[0.04em] text-fg-4">Notifications</div>
             {(
               [
                 ["mentions", "Mentions only", <AtSign key="m" />],
@@ -2488,7 +2489,7 @@ export function Workbench({
             {channelGroups.length > 0 && (
               <>
                 <div className="my-1 border-t border-line" />
-                <div className="px-2.5 pt-1 pb-0.5 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">Move to group</div>
+                <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-[0.04em] text-fg-4">Move to group</div>
                 {channelGroups.map((g) => {
                   const inGroup = g.conversation_ids.includes(ctxMenu.conv.id);
                   return (
@@ -2546,9 +2547,9 @@ export function Workbench({
           <div
             role="menu"
             aria-label={`${agentCtxMenu.member.display_name} menu`}
-            style={{ position: "fixed", left: agentCtxMenu.x, top: agentCtxMenu.y, width: 216 }}
+            style={{ position: "fixed", left: agentCtxMenu.x, top: agentCtxMenu.y, width: 204 }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line rounded-container shadow-lg p-1 animate-pop-in"
           >
             <MenuItem
               icon={<MessageSquare />}

@@ -230,12 +230,16 @@ describe("AdminPanel", () => {
     expect(readSpellCheck()).toBe("on");
     expect(document.documentElement.dataset.spellcheck).toBeUndefined();
 
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    fireEvent.click(within(settingsNav).getByRole("button", { name: "Space" }));
     const accentGroup = screen.getByRole("radiogroup", { name: "Space accent" });
     fireEvent.click(within(accentGroup).getByRole("radio", { name: "Sky" }));
     await waitFor(() => expect(updateSpace).toHaveBeenCalledWith("studio", { accent: "sky" }));
 
+    fireEvent.click(within(settingsNav).getByRole("button", { name: "Archived channels" }));
     expect(await screen.findByText("No archived channels in this space.")).toBeTruthy();
 
+    fireEvent.click(within(settingsNav).getByRole("button", { name: "Account" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(props.onLogout).toHaveBeenCalledTimes(1);
   });
@@ -248,6 +252,8 @@ describe("AdminPanel", () => {
     const deleteSpace = vi.spyOn(api, "deleteSpace").mockResolvedValue({ ok: true });
     const onSpaceDeleted = vi.fn();
     renderAdmin("settings", { onSpaceDeleted });
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    fireEvent.click(within(settingsNav).getByRole("button", { name: "Space" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Space name" }), { target: { value: "Factory" } });

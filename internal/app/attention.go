@@ -12,8 +12,11 @@ import (
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
-func defaultNotifyLevel(kind domain.MemberKind) domain.NotifyLevel {
-	if kind == domain.MemberKindHuman {
+func defaultNotifyLevel(memberKind domain.MemberKind, convKind domain.ConversationKind, slug string) domain.NotifyLevel {
+	if memberKind == domain.MemberKindHuman {
+		return domain.NotifyAll
+	}
+	if (convKind == domain.ConversationPublic || convKind == domain.ConversationPrivate) && slug != "general" {
 		return domain.NotifyAll
 	}
 	return domain.NotifyMentions
@@ -23,11 +26,11 @@ func advanceReadSeqTx(ctx context.Context, tx *sql.Tx, convID, memberID string, 
 	now := store.FormatTime(time.Now().UTC())
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
-		 VALUES (?, ?, ?, COALESCE((SELECT CASE WHEN kind = 'human' THEN 'all' ELSE 'mentions' END FROM members WHERE id = ?), 'mentions'), 0, 0, ?)
+		 VALUES (?, ?, ?, COALESCE((SELECT CASE WHEN m.kind = 'human' THEN 'all' WHEN c.kind IN ('public', 'private') AND COALESCE(c.slug, '') <> 'general' THEN 'all' ELSE 'mentions' END FROM members m JOIN conversations c ON c.id = ? WHERE m.id = ?), 'mentions'), 0, 0, ?)
 		 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 		   read_seq = CASE WHEN excluded.read_seq > conversation_states.read_seq THEN excluded.read_seq ELSE conversation_states.read_seq END,
 		   updated_at = excluded.updated_at`,
-		convID, memberID, seq, memberID, now,
+		convID, memberID, seq, convID, memberID, now,
 	)
 	if err != nil {
 		return domain.WrapError(domain.CodeInternal, "advance read_seq", err)
@@ -43,11 +46,11 @@ func setFollowingTx(ctx context.Context, tx *sql.Tx, convID, memberID string, fo
 	}
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
-		 VALUES (?, ?, 0, COALESCE((SELECT CASE WHEN kind = 'human' THEN 'all' ELSE 'mentions' END FROM members WHERE id = ?), 'mentions'), ?, 0, ?)
+		 VALUES (?, ?, 0, COALESCE((SELECT CASE WHEN m.kind = 'human' THEN 'all' WHEN c.kind IN ('public', 'private') AND COALESCE(c.slug, '') <> 'general' THEN 'all' ELSE 'mentions' END FROM members m JOIN conversations c ON c.id = ? WHERE m.id = ?), 'mentions'), ?, 0, ?)
 		 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 		   following = excluded.following,
 		   updated_at = excluded.updated_at`,
-		convID, memberID, memberID, f, now,
+		convID, memberID, convID, memberID, f, now,
 	)
 	if err != nil {
 		return domain.WrapError(domain.CodeInternal, "set following", err)
@@ -111,7 +114,7 @@ func (s *Service) MarkDone(ctx context.Context, actor domain.Member, convID stri
 			   read_seq = CASE WHEN excluded.read_seq > conversation_states.read_seq THEN excluded.read_seq ELSE conversation_states.read_seq END,
 			   done_seq = CASE WHEN excluded.done_seq > conversation_states.done_seq THEN excluded.done_seq ELSE conversation_states.done_seq END,
 			   updated_at = excluded.updated_at`,
-			c.ID, actor.ID, latestSeq, string(defaultNotifyLevel(actor.Kind)), latestSeq, now,
+			c.ID, actor.ID, latestSeq, string(defaultNotifyLevel(actor.Kind, c.Kind, c.Slug)), latestSeq, now,
 		)
 		return err
 	})
@@ -121,22 +124,121 @@ func (s *Service) SetNotifyLevel(ctx context.Context, actor domain.Member, convI
 	if err := domain.ValidateNotifyLevel(level); err != nil {
 		return err
 	}
-	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		c, err := canAccessConversation(ctx, tx, actor, convID)
 		if err != nil {
 			return err
 		}
 		now := store.FormatTime(time.Now().UTC())
-		_, err = tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
 			 VALUES (?, ?, 0, ?, 0, 0, ?)
 			 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
 			   notify_level = excluded.notify_level,
 			   updated_at = excluded.updated_at`,
 			c.ID, actor.ID, string(level), now,
-		)
-		return err
+		); err != nil {
+			return err
+		}
+		if actor.Kind == domain.MemberKindAgent && (c.Kind == domain.ConversationPublic || c.Kind == domain.ConversationPrivate) {
+			ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.members_changed", map[string]any{
+				"conversation_id": c.ID,
+				"member_id":       actor.ID,
+				"action":          "notify_updated",
+				"notify_level":    level,
+			})
+			if err != nil {
+				return err
+			}
+			events = append(events, ev)
+		}
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if len(events) > 0 {
+		s.dispatchPostCommit(events, nil)
+	}
+	return nil
+}
+
+// SetMemberNotifyLevel lets channel managers (owner/admin or channel.manage_members) adjust an
+// agent's notification level for a channel directly from the channel Members panel.
+func (s *Service) SetMemberNotifyLevel(ctx context.Context, actor domain.Member, convID, targetMemberID string, level domain.NotifyLevel) error {
+	if err := domain.ValidateNotifyLevel(level); err != nil {
+		return err
+	}
+	if actor.ID == targetMemberID {
+		return s.SetNotifyLevel(ctx, actor, convID, level)
+	}
+	ok, err := hasPermission(ctx, s.store.ReadDB(), actor, domain.PermChannelManageMembers)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return domain.NewError(domain.CodePermissionDenied, "missing channel.manage_members permission")
+	}
+	var events []domain.SpaceEvent
+	err = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		c, err := canAccessConversation(ctx, tx, actor, convID)
+		if err != nil {
+			return err
+		}
+		if c.Kind != domain.ConversationPublic && c.Kind != domain.ConversationPrivate {
+			return domain.NewError(domain.CodeInvalidArgument, "can only manage member notifications on channels")
+		}
+		if err := checkNotArchived(ctx, tx, c); err != nil {
+			return err
+		}
+		target, err := loadMember(ctx, tx, targetMemberID)
+		if err != nil || target.SpaceID != actor.SpaceID || target.RetiredAt != nil {
+			return domain.NewError(domain.CodeNotFound, "target member not found")
+		}
+		if target.Kind != domain.MemberKindAgent {
+			return domain.NewError(domain.CodeInvalidArgument, "only agent notification levels can be changed by another member")
+		}
+		var isMember int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT 1 FROM conversation_members WHERE conversation_id = ? AND member_id = ?`,
+			c.ID, target.ID,
+		).Scan(&isMember); err != nil {
+			if err == sql.ErrNoRows {
+				return domain.NewError(domain.CodeNotFound, "agent is not a member of this channel")
+			}
+			return domain.WrapError(domain.CodeInternal, "check channel membership", err)
+		}
+		now := store.FormatTime(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
+			 VALUES (?, ?, 0, ?, 0, 0, ?)
+			 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
+			   notify_level = excluded.notify_level,
+			   updated_at = excluded.updated_at`,
+			c.ID, target.ID, string(level), now,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "set member notify level", err)
+		}
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.members_changed", map[string]any{
+			"conversation_id": c.ID,
+			"member_id":       target.ID,
+			"action":          "notify_updated",
+			"notify_level":    level,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(events) > 0 {
+		s.dispatchPostCommit(events, nil)
+	}
+	return nil
 }
 
 func (s *Service) SetFollowing(ctx context.Context, actor domain.Member, convID string, following bool) error {
@@ -175,7 +277,7 @@ func (s *Service) SetConversationPinned(ctx context.Context, actor domain.Member
 			   pinned = excluded.pinned,
 			   pinned_at = excluded.pinned_at,
 			   updated_at = excluded.updated_at`,
-			c.ID, actor.ID, string(defaultNotifyLevel(actor.Kind)), pinInt, pinnedAt, now,
+			c.ID, actor.ID, string(defaultNotifyLevel(actor.Kind, c.Kind, c.Slug)), pinInt, pinnedAt, now,
 		)
 		return err
 	})
@@ -207,7 +309,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		        COALESCE(t.assignee_member_id, ''), COALESCE(tam.display_name, ''),
 		        COALESCE(art.id, ''), COALESCE(art.slug, ''), COALESCE(art.title, ''),
 		        c.next_seq - 1 AS latest_seq,
-		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0),
+		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ''), COALESCE(cs.following, 0),
 		        COALESCE(peer.display_name, ''),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0) AS unread_cnt,
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0) AS mention_cnt,
@@ -234,7 +336,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
 		   )`,
-		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list inbox", err)
@@ -270,6 +372,9 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 
 		kind := domain.ConversationKind(kindStr)
 		notify := domain.NotifyLevel(notifyStr)
+		if notify == "" {
+			notify = defaultNotifyLevel(viewer.Kind, kind, slug)
+		}
 		following := followingInt == 1
 		taskTerminal := kind == domain.ConversationTask && domain.TaskStatus(taskStatusStr).IsTerminal()
 		totalMentions := mentionCnt + mentionAllCnt
@@ -346,6 +451,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 				LatestAt:         store.ParseTime(latestAtStr),
 				Following:        following,
 				NotifyLevel:      notify,
+				FirstVisit:       (kind == domain.ConversationPublic || kind == domain.ConversationPrivate) && readSeq == 0,
 			},
 		})
 	}

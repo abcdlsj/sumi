@@ -45,7 +45,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Member, in Cre
 		Topic:       strings.TrimSpace(in.Topic),
 		NextSeq:     1,
 		CreatedAt:   now,
-		NotifyLevel: defaultNotifyLevel(actor.Kind),
+		NotifyLevel: defaultNotifyLevel(actor.Kind, in.Kind, in.Slug),
 	}
 	var events []domain.SpaceEvent
 
@@ -239,12 +239,13 @@ func (s *Service) ListConversationMembers(ctx context.Context, viewer domain.Mem
 		return nil, err
 	}
 	rows, err := s.store.ReadDB().QueryContext(ctx,
-		`SELECT m.id, m.space_id, m.kind, m.display_name, m.access_level
+		`SELECT m.id, m.space_id, m.kind, m.display_name, m.access_level, COALESCE(cs.notify_level, '')
 		 FROM members m
 		 JOIN conversation_members cm ON cm.conversation_id = ? AND cm.member_id = m.id
+		 LEFT JOIN conversation_states cs ON cs.conversation_id = ? AND cs.member_id = m.id
 		 WHERE m.space_id = ? AND m.retired_at IS NULL
 		 ORDER BY m.kind ASC, lower(m.display_name) ASC`,
-		boundary.ID, boundary.SpaceID,
+		boundary.ID, boundary.ID, boundary.SpaceID,
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list conversation members", err)
@@ -254,12 +255,19 @@ func (s *Service) ListConversationMembers(ctx context.Context, viewer domain.Mem
 	members := make([]domain.Member, 0)
 	for rows.Next() {
 		var m domain.Member
-		var kind, access string
-		if err := rows.Scan(&m.ID, &m.SpaceID, &kind, &m.DisplayName, &access); err != nil {
+		var kind, access, notify string
+		if err := rows.Scan(&m.ID, &m.SpaceID, &kind, &m.DisplayName, &access, &notify); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan conversation member", err)
 		}
 		m.Kind = domain.MemberKind(kind)
 		m.AccessLevel = domain.AccessLevel(access)
+		if boundary.Kind == domain.ConversationPublic || boundary.Kind == domain.ConversationPrivate {
+			if notify != "" {
+				m.NotifyLevel = domain.NotifyLevel(notify)
+			} else {
+				m.NotifyLevel = defaultNotifyLevel(m.Kind, boundary.Kind, boundary.Slug)
+			}
+		}
 		members = append(members, m)
 	}
 	return members, rows.Err()
@@ -356,7 +364,7 @@ func (s *Service) GetOrCreateDM(ctx context.Context, actor domain.Member, peerMe
 func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) ([]domain.Conversation, error) {
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), COALESCE(c.previous_slug, ''), c.topic, c.next_seq, c.created_at,
-		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0), COALESCE(cs.pinned, 0),
+		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ''), COALESCE(cs.following, 0), COALESCE(cs.pinned, 0),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0),
 		        COALESCE(peer.id, ''), COALESCE(peer.display_name, ''), COALESCE(peer.kind, ''), COALESCE(pa.runtime_state, '')
@@ -377,7 +385,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		          COALESCE(cs.pinned_at, '') ASC,
 		          CASE c.kind WHEN 'public' THEN 0 WHEN 'private' THEN 1 ELSE 2 END,
 		          lower(COALESCE(c.slug, peer.display_name, '')) ASC`,
-		string(defaultNotifyLevel(viewer.Kind)), viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list conversations", err)
@@ -398,7 +406,11 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		}
 		c.Kind = domain.ConversationKind(kind)
 		c.CreatedAt = store.ParseTime(createdAt)
-		c.NotifyLevel = domain.NotifyLevel(notify)
+		if notify != "" {
+			c.NotifyLevel = domain.NotifyLevel(notify)
+		} else {
+			c.NotifyLevel = defaultNotifyLevel(viewer.Kind, c.Kind, c.Slug)
+		}
 		c.Following = following == 1
 		c.Pinned = pinned == 1
 		c.PeerKind = domain.MemberKind(peerKind)
@@ -450,7 +462,11 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 		}
 		c.Kind = domain.ConversationKind(kind)
 		c.CreatedAt = store.ParseTime(createdAt)
-		c.NotifyLevel = domain.NotifyLevel(notify)
+		if notify != "" {
+			c.NotifyLevel = domain.NotifyLevel(notify)
+		} else {
+			c.NotifyLevel = defaultNotifyLevel(viewer.Kind, c.Kind, c.Slug)
+		}
 		c.Following = true
 		c.Target = inboxTarget(c.Kind, c.ID, "", "", taskNumber, artSlug)
 		followed = append(followed, c)

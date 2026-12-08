@@ -224,8 +224,18 @@ func buildWakePrompt(items []domain.InboxItem) string {
 			taskRef = fmt.Sprintf("#%d", focus.TaskNumber)
 		}
 		fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this task with `sumi read %s --unread` before acting. Claim or move it to `in_progress` before starting work; when handing off, blocked, or done, update status and post in one step with `sumi task status %s <status> --comment-file - <<'EOF'` (or reply on `%s`). Only `sumi` commands reach anyone.", target, taskRef, target)
+	} else if focus.Reason == "channel" {
+		fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this channel with `sumi read %s --unread` first; reply on `%s` if it needs you, or stay silent if it is unrelated chatter. Only `sumi send` reaches anyone.", target, target)
 	} else {
 		fmt.Fprintf(&b, "\nPreviews only help you orient; they do not count as reading. Read this conversation with `sumi read %s --unread` before acting, and answer on that same target (`%s`). Only `sumi send` reaches anyone.", target, target)
+	}
+	if focus.FirstVisit && (focus.Kind == domain.ConversationPublic || focus.Kind == domain.ConversationPrivate) {
+		switch focus.NotifyLevel {
+		case domain.NotifyAll:
+			fmt.Fprintf(&b, "\nFirst time in %s (notify=all): you will wake on every message here. If this channel is outside your focus or gets noisy, adjust it once with `sumi notify %s mentions` (or `mute`).", target, target)
+		case domain.NotifyMentions:
+			fmt.Fprintf(&b, "\nFirst time in %s (notify=mentions): you only wake on @mentions here. If you own or coordinate this channel and should see every message, run `sumi notify %s all` once.", target, target)
+		}
 	}
 	return b.String()
 }

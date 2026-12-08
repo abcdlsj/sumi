@@ -237,15 +237,16 @@ func computeAgentWakesTx(ctx context.Context, tx *sql.Tx, target convMeta, autho
 			target.ID, target.SpaceID, authorID,
 		)
 	} else {
+		defaultAgentNotify := string(defaultNotifyLevel(domain.MemberKindAgent, target.Kind, target.Slug))
 		rows, err = tx.QueryContext(ctx,
-			`SELECT a.member_id, COALESCE(a.computer_id, ''), COALESCE(cs.notify_level, 'mentions'), COALESCE(cs.following, 0)
+			`SELECT a.member_id, COALESCE(a.computer_id, ''), COALESCE(cs.notify_level, ?), COALESCE(cs.following, 0)
 			 FROM agents a
 			 JOIN members m ON m.id = a.member_id
 			 JOIN conversation_members cm ON cm.conversation_id = ? AND cm.member_id = a.member_id
 			 JOIN computers c ON c.id = a.computer_id AND c.connection_status = 'online'
 			 LEFT JOIN conversation_states cs ON cs.conversation_id = ? AND cs.member_id = a.member_id
 			 WHERE a.space_id = ? AND m.retired_at IS NULL AND a.member_id <> ?`,
-			boundary.ID, target.ID, target.SpaceID, authorID,
+			defaultAgentNotify, boundary.ID, target.ID, target.SpaceID, authorID,
 		)
 	}
 	if err != nil {

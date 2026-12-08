@@ -948,7 +948,7 @@ export function Menu({
   trigger,
   children,
   align = "right",
-  width = 240,
+  width = 220,
   className = "",
   onOpenChange,
 }: {
@@ -1005,7 +1005,7 @@ export function Menu({
             ref={menuRef}
             role="menu"
             style={floatingStyle}
-            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in max-h-[360px] overflow-y-auto scroll-thin"
+            className="z-50 bg-card border border-line rounded-container shadow-lg p-1 animate-pop-in max-h-[360px] overflow-y-auto scroll-thin"
           >
             {children(() => setOpen(false))}
           </div>,
@@ -1022,6 +1022,7 @@ export function MenuItem({
   children,
   hint,
   title,
+  tone = "default",
 }: {
   onSelect: () => void;
   active?: boolean;
@@ -1029,8 +1030,10 @@ export function MenuItem({
   children: ReactNode;
   hint?: ReactNode;
   title?: string;
+  tone?: "default" | "danger";
 }) {
   const selectable = active !== undefined;
+  const danger = tone === "danger";
   return (
     <button
       type="button"
@@ -1038,14 +1041,24 @@ export function MenuItem({
       aria-checked={selectable ? active : undefined}
       title={title}
       onClick={onSelect}
-      className="w-full px-2.5 py-1.5 rounded-chip text-left hover:bg-hover flex items-start gap-2.5 transition-colors"
+      className={`w-full px-2 py-1.5 rounded-chip text-left flex items-start gap-2 transition-colors ${
+        danger ? "text-danger hover:bg-danger-soft" : "text-fg hover:bg-hover"
+      }`}
     >
-      {icon != null && <span className="size-5 shrink-0 flex items-center justify-center text-fg-3 [&>svg]:size-4">{icon}</span>}
+      {icon != null && (
+        <span
+          className={`size-[18px] shrink-0 flex items-center justify-center [&>svg]:size-3.5 ${
+            danger ? "text-danger" : "text-fg-3"
+          }`}
+        >
+          {icon}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-callout text-fg leading-5">{children}</span>
+        <span className={`block truncate text-footnote leading-[18px] ${danger ? "text-danger" : "text-fg"}`}>{children}</span>
         {hint && <span className="block text-caption text-fg-3 leading-snug mt-0.5">{hint}</span>}
       </span>
-      {selectable && <span className="size-5 shrink-0 flex items-center justify-center text-accent">{active && <Check className="size-4" />}</span>}
+      {selectable && <span className="size-[18px] shrink-0 flex items-center justify-center text-accent">{active && <Check className="size-3.5" />}</span>}
     </button>
   );
 }

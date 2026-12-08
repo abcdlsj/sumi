@@ -1036,7 +1036,7 @@ function ThemeCard({
       onClick={onSelect}
       className={`text-left rounded-container border p-2 transition-colors ${
         active
-          ? "border-ink shadow-[inset_0_0_0_0.5px_var(--ink)] bg-card"
+          ? "border-accent shadow-[inset_0_0_0_0.5px_var(--accent)] bg-card"
           : "border-line bg-card hover:border-line-strong"
       }`}
     >
@@ -1446,7 +1446,6 @@ export function AdminPanel({
   const [editingTemplate, setEditingTemplate] = useState<AgentTemplate | null>(null);
   const [peopleQuery, setPeopleQuery] = useState("");
   const [activeSettingsSection, setActiveSettingsSection] = useState<SettingsSectionID>("general");
-  const settingsRefs = useRef<Partial<Record<SettingsSectionID, HTMLElement | null>>>({});
   const [sendKey, setSendKey] = useSendKey();
   const [spellCheck, setSpellCheck] = useSpellCheck();
   const [longMessages, setLongMessages] = useLongMessagesPref();
@@ -1458,11 +1457,6 @@ export function AdminPanel({
     if (!q) return true;
     return m.display_name.toLowerCase().includes(q) || m.access_level.toLowerCase().includes(q);
   });
-
-  function jumpToSettings(id: SettingsSectionID) {
-    setActiveSettingsSection(id);
-    settingsRefs.current[id]?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  }
 
   const headerActions =
     tab === "agents" ? (
@@ -1832,10 +1826,10 @@ export function AdminPanel({
       )}
 
       {tab === "settings" && (
-        <div className="@container flex-1 min-h-0 flex">
+        <div className="flex-1 min-h-0 flex flex-col">
           <nav
             aria-label="Settings sections"
-            className="hidden @[760px]:flex flex-col w-[200px] shrink-0 pt-6 pl-4 pr-2 gap-0.5 select-none"
+            className="h-10 border-b border-line px-4 sm:px-6 flex items-center gap-1 overflow-x-auto scroll-thin shrink-0 select-none"
           >
             {SETTINGS_NAV.map((item) => {
               const active = activeSettingsSection === item.id;
@@ -1843,70 +1837,45 @@ export function AdminPanel({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => jumpToSettings(item.id)}
-                  className={`relative h-8 px-2.5 rounded-control flex items-center gap-2.5 text-callout text-left transition-colors ${
-                    active ? "bg-hover text-fg font-medium" : "text-fg-2 hover:bg-subtle hover:text-fg active:bg-hover"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setActiveSettingsSection(item.id)}
+                  className={`h-7 px-2.5 rounded-chip flex items-center gap-1.5 text-footnote shrink-0 transition-colors ${
+                    active ? "bg-hover text-fg font-medium" : "text-fg-3 hover:bg-subtle hover:text-fg"
                   }`}
                 >
-                  <span className={`size-4 flex items-center justify-center [&>svg]:size-4 [&>svg]:stroke-[1.75] ${active ? "text-accent-text" : "text-fg-3"}`}>{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
+                  <span className={`size-3.5 flex items-center justify-center [&>svg]:size-3.5 ${active ? "text-accent-text" : "text-fg-4"}`}>
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex-1 min-w-0 flex flex-col min-h-0">
-            <nav
-              aria-label="Settings sections"
-              className="@[760px]:hidden flex items-center gap-1 overflow-x-auto scroll-thin px-4 py-2 border-b border-line bg-panel shrink-0 select-none"
-            >
-              {SETTINGS_NAV.map((item) => {
-                const active = activeSettingsSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => jumpToSettings(item.id)}
-                    className={`h-7 px-2.5 rounded-chip flex items-center gap-1.5 text-footnote shrink-0 transition-colors ${
-                      active ? "bg-hover text-fg font-medium" : "text-fg-3 hover:bg-subtle hover:text-fg"
-                    }`}
-                  >
-                    <span className={`size-3.5 flex items-center justify-center [&>svg]:size-3.5 ${active ? "text-accent-text" : "text-fg-4"}`}>
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-            <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
-            <div className="max-w-[720px] px-4 sm:px-8 pt-4 sm:pt-6 pb-12 space-y-8 sm:space-y-10">
-              <section
-                ref={(el) => {
-                  settingsRefs.current.general = el;
-                }}
-                className="scroll-mt-6"
-              >
+          <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
+            <div className="max-w-[640px] mx-auto px-4 sm:px-6 pt-6 pb-12">
+              {activeSettingsSection === "general" && (
+              <section>
                 <SettingsSectionHeading
                   title="General"
                   body="Appearance, typography, and message preferences on this device."
                 />
 
-                <div className="pb-5">
-                  <div className="mb-3">
-                    <div className="text-callout font-medium text-fg">Theme</div>
-                    <div className="text-footnote text-fg-3 mt-0.5">
-                      Choose Light or Dark mode, or follow your system appearance automatically.
+                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
+                  <div className="py-4">
+                    <div className="mb-3">
+                      <div className="text-callout font-medium text-fg">Theme</div>
+                      <div className="text-footnote text-fg-3 mt-0.5">
+                        Choose Light or Dark mode, or follow your system appearance automatically.
+                      </div>
+                    </div>
+                    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2.5 max-w-[440px]">
+                      <ThemeCard value="system" active={theme === "system"} label="System" caption="Follow OS" onSelect={() => onTheme("system")} />
+                      <ThemeCard value="light" active={theme === "light"} label="Light" caption="Always light" onSelect={() => onTheme("light")} />
+                      <ThemeCard value="dark" active={theme === "dark"} label="Dark" caption="Always dark" onSelect={() => onTheme("dark")} />
                     </div>
                   </div>
-                  <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-3 max-w-[460px]">
-                    <ThemeCard value="system" active={theme === "system"} label="System" caption="Follow OS" onSelect={() => onTheme("system")} />
-                    <ThemeCard value="light" active={theme === "light"} label="Light" caption="Always light" onSelect={() => onTheme("light")} />
-                    <ThemeCard value="dark" active={theme === "dark"} label="Dark" caption="Always dark" onSelect={() => onTheme("dark")} />
-                  </div>
-                </div>
 
-                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
                   <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Font family</div>
@@ -2000,7 +1969,7 @@ export function AdminPanel({
                     />
                   </div>
 
-                  <div className="pt-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Spell check</div>
                       <div className="text-footnote text-fg-3 mt-0.5">
@@ -2021,13 +1990,10 @@ export function AdminPanel({
                   </div>
                 </div>
               </section>
+              )}
 
-              <section
-                ref={(el) => {
-                  settingsRefs.current.space = el;
-                }}
-                className="scroll-mt-6"
-              >
+              {activeSettingsSection === "space" && (
+              <section>
                 <SettingsSectionHeading
                   title="Space"
                   body="Workspace identity and accent color shared by everyone in this space."
@@ -2186,26 +2152,20 @@ export function AdminPanel({
                   </div>
                 )}
               </section>
+              )}
 
-              <section
-                ref={(el) => {
-                  settingsRefs.current.archived = el;
-                }}
-                className="scroll-mt-6"
-              >
+              {activeSettingsSection === "archived" && (
+              <section>
                 <ArchivedChannelsSection
                   spaceSlug={boot.space.slug}
                   canGovern={boot.current_member.access_level !== "member"}
                   onOpenChannel={onOpenArchivedChannel}
                 />
               </section>
+              )}
 
-              <section
-                ref={(el) => {
-                  settingsRefs.current.account = el;
-                }}
-                className="scroll-mt-6"
-              >
+              {activeSettingsSection === "account" && (
+              <section>
                 <SettingsSectionHeading title="Account" body="Your current session in this space." />
                 <div className="rounded-container border border-line bg-card px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3 min-w-0">
@@ -2226,20 +2186,17 @@ export function AdminPanel({
                   </div>
                 </div>
               </section>
+              )}
 
-              <section
-                ref={(el) => {
-                  settingsRefs.current.about = el;
-                }}
-                className="scroll-mt-6"
-              >
+              {activeSettingsSection === "about" && (
+              <section>
                 <AboutSettingsSection
                   updateStatus={updateStatus}
                   onCheckForUpdates={onCheckForUpdates}
                   onTriggerUpdate={onTriggerUpdate}
                 />
               </section>
-            </div>
+              )}
             </div>
           </div>
         </div>

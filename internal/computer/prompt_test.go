@@ -235,3 +235,58 @@ func TestSystemPromptGuidesParallelBatchAndSingleSpeaker(t *testing.T) {
 		}
 	}
 }
+
+func TestWakePromptFirstVisitChannelNotifyHint(t *testing.T) {
+	allFirst := buildWakePrompt([]domain.InboxItem{{
+		Title:          "#workspace",
+		Target:         "#workspace",
+		Kind:           domain.ConversationPrivate,
+		ConversationID: "c-ws",
+		Reason:         "channel",
+		NotifyLevel:    domain.NotifyAll,
+		FirstVisit:     true,
+		UnreadCount:    1,
+	}})
+	for _, want := range []string{
+		"stay silent if it is unrelated chatter",
+		"First time in #workspace (notify=all)",
+		"sumi notify #workspace mentions",
+	} {
+		if !strings.Contains(allFirst, want) {
+			t.Fatalf("first-visit notify=all prompt missing %q:\n%s", want, allFirst)
+		}
+	}
+
+	mentionsFirst := buildWakePrompt([]domain.InboxItem{{
+		Title:          "#general",
+		Target:         "#general",
+		Kind:           domain.ConversationPublic,
+		ConversationID: "c-gen",
+		Reason:         "mention",
+		NotifyLevel:    domain.NotifyMentions,
+		FirstVisit:     true,
+		UnreadCount:    1,
+	}})
+	for _, want := range []string{
+		"First time in #general (notify=mentions)",
+		"sumi notify #general all",
+	} {
+		if !strings.Contains(mentionsFirst, want) {
+			t.Fatalf("first-visit notify=mentions prompt missing %q:\n%s", want, mentionsFirst)
+		}
+	}
+
+	subsequent := buildWakePrompt([]domain.InboxItem{{
+		Title:          "#workspace",
+		Target:         "#workspace",
+		Kind:           domain.ConversationPrivate,
+		ConversationID: "c-ws",
+		Reason:         "channel",
+		NotifyLevel:    domain.NotifyAll,
+		FirstVisit:     false,
+		UnreadCount:    1,
+	}})
+	if strings.Contains(subsequent, "First time in") {
+		t.Fatalf("subsequent turn must not repeat first-visit notify hint:\n%s", subsequent)
+	}
+}

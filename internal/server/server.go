@@ -183,6 +183,7 @@ func (s *Server) registerRoutes() {
 		r.Get("/conversations/{convID}/members", s.asHuman(s.handleListConversationMembers))
 		r.Post("/conversations/{convID}/members", s.asHuman(s.handleInviteToChannel))
 		r.Delete("/conversations/{convID}/members/{memberID}", s.asHuman(s.handleRemoveFromChannel))
+		r.Put("/conversations/{convID}/members/{memberID}/notify", s.asHuman(s.handleSetMemberNotifyLevel))
 		r.Get("/conversations/{convID}/webhooks", s.asHuman(s.handleListChannelWebhooks))
 		r.Post("/conversations/{convID}/webhooks", s.asHuman(s.handleCreateChannelWebhook))
 		r.Delete("/conversations/{convID}/webhooks/{webhookID}", s.asHuman(s.handleDeleteChannelWebhook))

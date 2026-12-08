@@ -318,6 +318,21 @@ func (s *Server) handleSetNotifyLevel(w http.ResponseWriter, r *http.Request, ac
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleSetMemberNotifyLevel(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Level domain.NotifyLevel `json:"level"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.svc.SetMemberNotifyLevel(r.Context(), actor, chi.URLParam(r, "convID"), chi.URLParam(r, "memberID"), body.Level); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleSetFollowing(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
 		Following bool `json:"following"`
