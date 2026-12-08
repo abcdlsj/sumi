@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAgentTemplatesForTests, listAgentTemplates, saveAgentTemplate } from "../agentTemplates";
 import { api, type BootstrapData, type Member, type Message, type Task } from "../api";
-import { DetailPane } from "./DetailPane";
+import { DetailPane, isCompactDetailTarget } from "./DetailPane";
 
 const boot = { members: [], tasks: [], computers: [], conversations: [], inbox: [], current_member: { access_level: "owner" } } as unknown as BootstrapData;
 
@@ -907,5 +907,40 @@ describe("HumanDetail and thread @mentions", () => {
     fireEvent.click(notifyBtn);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Mentions only" }));
     await waitFor(() => expect(setMemberNotify).toHaveBeenCalledWith("s", "conv-eng", lin.id, "mentions"));
+  });
+
+  it("groups Agents and People and lets managers remove an agent from the notify menu", async () => {
+    vi.spyOn(api, "listConversationMembers").mockResolvedValue({
+      members: [
+        { ...lisi, notify_level: "all" },
+        { ...lin, notify_level: "all" },
+      ],
+    });
+    const removeMember = vi.spyOn(api, "removeFromChannel").mockResolvedValue({ ok: true });
+    const data = {
+      ...roster,
+      conversations: [{ id: "conv-eng", space_id: "s", kind: "private", slug: "eng", unread_count: 0, notify_level: "all" }],
+    } as unknown as BootstrapData;
+
+    renderPane({ kind: "members", convID: "conv-eng" }, data);
+
+    expect(await screen.findByText("Agents")).toBeTruthy();
+    expect(screen.getByText("People")).toBeTruthy();
+    expect(screen.getByText("Owner")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Notification level for Lin: All" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from channel" }));
+    await waitFor(() => expect(removeMember).toHaveBeenCalledWith("s", "conv-eng", lin.id));
+  });
+
+  it("classifies lightweight drawers as compact detail targets", () => {
+    expect(isCompactDetailTarget({ kind: "members", convID: "c1" })).toBe(true);
+    expect(isCompactDetailTarget({ kind: "human", memberID: "m1" })).toBe(true);
+    expect(isCompactDetailTarget({ kind: "channel_tasks", convID: "c1" })).toBe(true);
+    expect(isCompactDetailTarget({ kind: "channel_artifacts", convID: "c1" })).toBe(true);
+    expect(isCompactDetailTarget({ kind: "agent", memberID: "a1" })).toBe(false);
+    expect(isCompactDetailTarget({ kind: "artifact", artifactID: "art1" })).toBe(false);
+    expect(isCompactDetailTarget({ kind: "task", taskID: "t1" })).toBe(false);
+    expect(isCompactDetailTarget({ kind: "thread", threadConvID: "th1", rootMessageID: "msg1", parentSlug: "eng" })).toBe(false);
   });
 });

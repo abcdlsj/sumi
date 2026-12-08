@@ -60,7 +60,7 @@ import { ArtifactDetail, ArtifactsView, type ArtifactFilter } from "./Artifacts"
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
-import { DetailPane, type DetailTarget } from "./DetailPane";
+import { DetailPane, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
 import { MobileHomeView } from "./MobileHome";
 import { ComputerStep } from "./Setup";
 import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
@@ -356,15 +356,17 @@ export function Workbench({
     });
   }
 
+  const detailIsCompact = detail ? isCompactDetailTarget(detail) : false;
+
   useEffect(() => {
-    if (!detail && detailExpanded) {
+    if ((!detail || detailIsCompact) && detailExpanded) {
       setDetailExpanded(false);
       if (sidebarCollapsedBeforeExpandRef.current !== null) {
         setSidebarCollapsed(sidebarCollapsedBeforeExpandRef.current);
         sidebarCollapsedBeforeExpandRef.current = null;
       }
     }
-  }, [detail, detailExpanded, setSidebarCollapsed]);
+  }, [detail, detailIsCompact, detailExpanded, setSidebarCollapsed]);
 
   const toggleDetailExpanded = useCallback(() => {
     setDetailExpanded((prev) => {
@@ -1264,7 +1266,13 @@ export function Workbench({
   };
 
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
-  const detailWidth = detail ? (detailExpanded ? panes.detailExpanded : panes.detail) : 0;
+  const detailWidth = detail
+    ? detailIsCompact
+      ? panes.compactDetail
+      : detailExpanded
+        ? panes.detailExpanded
+        : panes.detail
+    : 0;
 
   return (
     <AvatarSeedProvider members={boot.members}>
@@ -2089,8 +2097,12 @@ export function Workbench({
             edge="left"
             value={detailWidth}
             min={DETAIL_MIN}
-            max={panes.detailMax}
+            max={detailIsCompact ? panes.compactDetailMax : panes.detailMax}
             onResize={(w) => {
+              if (detailIsCompact) {
+                panes.setCompactDetail(w);
+                return;
+              }
               if (detailExpanded) {
                 setDetailExpanded(false);
                 sidebarCollapsedBeforeExpandRef.current = null;
@@ -2098,6 +2110,10 @@ export function Workbench({
               panes.setDetail(w);
             }}
             onReset={() => {
+              if (detailIsCompact) {
+                panes.resetCompactDetail();
+                return;
+              }
               if (detailExpanded) {
                 setDetailExpanded(false);
                 if (sidebarCollapsedBeforeExpandRef.current !== null) {
@@ -2117,8 +2133,8 @@ export function Workbench({
                 spaceSlug={spaceSlug}
                 boot={boot}
                 target={detail}
-                expanded={detailExpanded}
-                onToggleExpand={toggleDetailExpanded}
+                expanded={detailIsCompact ? false : detailExpanded}
+                onToggleExpand={detailIsCompact ? undefined : toggleDetailExpanded}
                 onClose={() => setDetail(null)}
                 onSelectTarget={setDetail}
                 onOpenConversation={handleOpenConversation}

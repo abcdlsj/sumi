@@ -1725,7 +1725,7 @@ export function ConversationView({
               }`}
             >
               <FileText className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular min-w-[1ch] text-center">{channelArtifactsCount}</span>
+              <span className="tabular leading-none min-w-[1ch] text-center">{channelArtifactsCount}</span>
             </button>
           )}
           {!compactMobileChannelHeader && isChannel && (
@@ -1741,7 +1741,7 @@ export function ConversationView({
               }`}
             >
               <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular min-w-[1ch] text-center">{activeChannelTasks}</span>
+              <span className="tabular leading-none min-w-[1ch] text-center">{activeChannelTasks}</span>
             </button>
           )}
           {!compactMobileChannelHeader && isChannel && (
@@ -1757,7 +1757,7 @@ export function ConversationView({
               }`}
             >
               <Users className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular min-w-[1ch] text-center">{memberCount ?? "·"}</span>
+              <span className="tabular leading-none min-w-[1ch] text-center">{memberCount ?? "·"}</span>
             </button>
           )}
           {isChannel && (compactMobileChannelHeader || (!isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0))) && (

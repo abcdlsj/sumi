@@ -9,10 +9,12 @@ export const DETAIL_MIN = 340;
 const DETAIL_DEFAULT = 440;
 const DETAIL_CAP = 960;
 const DETAIL_EXPANDED_CAP = 1120;
+const DETAIL_COMPACT_DEFAULT = 360;
+export const DETAIL_COMPACT_MAX = 480;
 const MAIN_MIN = 440;
 const MAIN_MIN_EXPANDED = 320;
 
-type Saved = { sidebar?: number; detail?: number };
+type Saved = { sidebar?: number; detail?: number; compactDetail?: number };
 
 function load(): Saved {
   try {
@@ -58,6 +60,8 @@ export function usePaneWidths(sidebarCollapsed = false) {
   const effectiveSidebar = sidebarCollapsed ? 0 : sidebar;
   const detailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_CAP, vw - RAIL - effectiveSidebar - MAIN_MIN));
   const detail = clamp(saved.detail ?? DETAIL_DEFAULT, DETAIL_MIN, detailMax);
+  const compactDetailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_COMPACT_MAX, detailMax));
+  const compactDetail = clamp(saved.compactDetail ?? DETAIL_COMPACT_DEFAULT, DETAIL_MIN, compactDetailMax);
   const expandedAvail = Math.max(DETAIL_MIN, vw - RAIL - effectiveSidebar - MAIN_MIN_EXPANDED);
   const detailExpanded = clamp(
     Math.round((vw - RAIL - effectiveSidebar) * 0.62),
@@ -76,11 +80,15 @@ export function usePaneWidths(sidebarCollapsed = false) {
     sidebar,
     detail,
     detailMax,
+    compactDetail,
+    compactDetailMax,
     detailExpanded,
     setSidebar: (w: number) => update({ sidebar: clamp(Math.round(w), SIDEBAR_MIN, SIDEBAR_MAX) }),
     setDetail: (w: number) => update({ detail: clamp(Math.round(w), DETAIL_MIN, detailMax) }),
+    setCompactDetail: (w: number) => update({ compactDetail: clamp(Math.round(w), DETAIL_MIN, compactDetailMax) }),
     resetSidebar: () => update({ sidebar: undefined }),
     resetDetail: () => update({ detail: undefined }),
+    resetCompactDetail: () => update({ compactDetail: undefined }),
   };
 }
 

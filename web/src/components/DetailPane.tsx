@@ -47,6 +47,16 @@ export function memberDetailTarget(member: Pick<Member, "id" | "kind">): DetailT
   return member.kind === "agent" ? { kind: "agent", memberID: member.id } : { kind: "human", memberID: member.id };
 }
 
+/** Compact utility drawers stay at a calm narrow width instead of inheriting wide reader/workspace widths. */
+export function isCompactDetailTarget(target: DetailTarget): boolean {
+  return (
+    target.kind === "members" ||
+    target.kind === "human" ||
+    target.kind === "channel_tasks" ||
+    target.kind === "channel_artifacts"
+  );
+}
+
 const PERMISSIONS: { code: Permission; label: string; hint: string }[] = [
   { code: "agent.create", label: "Create agents", hint: "Spin up new agents on its computer" },
   { code: "channel.create", label: "Create channels", hint: "Open new public or private channels" },
@@ -940,6 +950,10 @@ function MembersDetail({
   const memberIDs = new Set(members.map((m) => m.id));
   const candidates = boot.members.filter((m) => !memberIDs.has(m.id) && m.display_name.toLowerCase().includes(q.trim().toLowerCase()));
   const byID = new Map(boot.members.map((m) => [m.id, m]));
+  const accessLabel = (level: Member["access_level"]) =>
+    level === "owner" ? "Owner" : level === "admin" ? "Admin" : "Member";
+  const agentMembers = members.filter((m) => (byID.get(m.id) ?? m).kind === "agent");
+  const humanMembers = members.filter((m) => (byID.get(m.id) ?? m).kind !== "agent");
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["conv-members", spaceSlug, convID] });
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
@@ -958,11 +972,15 @@ function MembersDetail({
         }
       >
         {isPrivate ? <Lock className="size-4 text-fg-3 shrink-0" /> : <Hash className="size-4 text-fg-3 shrink-0" />}
-        <span className="font-semibold text-fg min-w-0 truncate" title={conv?.slug}>
+        <span className="font-semibold text-fg min-w-0 truncate leading-snug" title={conv?.slug}>
           {conv?.slug}
         </span>
-        <span className="text-fg-3 shrink-0 whitespace-nowrap">· Members</span>
-        {membersQ.data && <span className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">{members.length}</span>}
+        <span className="text-fg-3 shrink-0 whitespace-nowrap leading-none">· Members</span>
+        {membersQ.data && (
+          <span className="font-mono tabular text-caption text-fg-4 shrink-0 whitespace-nowrap leading-none">
+            {members.length}
+          </span>
+        )}
       </PaneHeader>
       {adding && (
         <div className="p-3 border-b border-line animate-fade-in">
@@ -990,11 +1008,13 @@ function MembersDetail({
                       refresh();
                     })
                   }
-                  className="w-full h-10 px-2 rounded-container flex items-center gap-2.5 hover:bg-hover text-left disabled:opacity-60"
+                  className="w-full h-10 px-2.5 rounded-container flex items-center gap-2.5 hover:bg-hover text-left disabled:opacity-60"
                 >
                   <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="sm" state={m.agent?.runtime_state} />
-                  <span className="min-w-0 flex-1 truncate text-callout text-fg">{m.display_name}</span>
-                  <span className="text-caption text-fg-4 shrink-0 whitespace-nowrap">{m.kind === "agent" ? "Agent" : m.access_level}</span>
+                  <span className="min-w-0 flex-1 truncate text-callout text-fg leading-snug">{m.display_name}</span>
+                  <span className="text-caption text-fg-4 shrink-0 whitespace-nowrap leading-none">
+                    {m.kind === "agent" ? "Agent" : accessLabel(m.access_level)}
+                  </span>
                   <Plus className="size-4 text-fg-3 shrink-0" />
                 </button>
               ))
@@ -1002,17 +1022,17 @@ function MembersDetail({
           </div>
         </div>
       )}
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-3">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-3 space-y-4">
         {!isPrivate && (
-          <p className="px-2 pb-3 text-footnote text-fg-3 leading-snug">
+          <p className="px-1 text-footnote text-fg-3 leading-snug">
             Public channel: people in the space can browse and join. Add agents explicitly to include them here.
           </p>
         )}
         {membersQ.isLoading ? (
-          <div className="space-y-1">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-10 px-2 flex items-center gap-2.5">
-                <span className="skeleton size-6 rounded-control" />
+          <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-12 px-3 flex items-center gap-2.5">
+                <span className="skeleton size-7 rounded-control" />
                 <span className="skeleton h-3.5 w-28" />
               </div>
             ))}
@@ -1025,134 +1045,176 @@ function MembersDetail({
             onRetry={() => void membersQ.refetch()}
           />
         ) : (
-          <div className="space-y-0.5">
-            {members.map((m) => {
-              const full = byID.get(m.id) ?? m;
-              const self = m.id === me.id;
-              const canRemove = canManage || self;
-              const isAgent = full.kind === "agent";
-              const agentNotify: NotifyLevel = m.notify_level ?? (conv?.slug === "general" ? "mentions" : "all");
-              const notifyLabel = agentNotify === "all" ? "All" : agentNotify === "mute" ? "Muted" : "Mentions";
-              const notifyIcon =
-                agentNotify === "all" ? (
-                  <Bell className="size-3 shrink-0" />
-                ) : agentNotify === "mute" ? (
-                  <BellOff className="size-3 shrink-0" />
-                ) : (
-                  <AtSign className="size-3 shrink-0" />
-                );
-              return (
-                <div key={m.id} className="group h-10 px-2 rounded-container flex items-center gap-2 hover:bg-subtle">
-                  <button
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                    onClick={() => onSelectTarget(memberDetailTarget(full))}
-                  >
-                    <MemberAvatar id={full.id} name={full.display_name} kind={full.kind} size="sm" state={full.agent?.runtime_state} />
-                    <span className="truncate text-callout text-fg">{full.display_name}</span>
-                    {self && <Badge>You</Badge>}
-                  </button>
-                  {isAgent ? (
-                    <div className="shrink-0 flex items-center gap-1">
-                      {canManage ? (
-                        <Menu
-                          width={184}
-                          trigger={(open, toggle) => (
-                            <button
-                              type="button"
-                              aria-label={`Notification level for ${full.display_name}: ${notifyLabel}`}
-                              onClick={toggle}
-                              className={`h-6 px-2 rounded-control border text-caption inline-flex items-center gap-1 transition-colors ${
-                                open
-                                  ? "border-accent bg-accent-soft text-accent-text"
-                                  : agentNotify === "all"
-                                    ? "border-line bg-card text-fg-2 hover:border-line-strong hover:text-fg"
-                                    : "border-line bg-subtle/60 text-fg-3 hover:border-line-strong hover:text-fg"
-                              }`}
-                            >
-                              {notifyIcon}
-                              <span>{notifyLabel}</span>
-                              <ChevronDown className="size-3 text-fg-4 shrink-0" />
-                            </button>
-                          )}
-                        >
-                          {(close) => (
-                            <>
-                              {(
-                                [
-                                  ["all", "All messages", <Bell key="a" />],
-                                  ["mentions", "Mentions only", <AtSign key="m" />],
-                                  ["mute", "Muted", <BellOff key="u" />],
-                                ] as const
-                              ).map(([lvl, label, icon]) => (
-                                <MenuItem
-                                  key={lvl}
-                                  active={agentNotify === lvl}
-                                  icon={icon}
-                                  onSelect={() => {
-                                    close();
-                                    if (lvl === agentNotify) return;
-                                    void act.run(async () => {
-                                      await api.setMemberNotifyLevel(spaceSlug, convID, m.id, lvl);
-                                      toast(`${full.display_name} set to ${label.toLowerCase()} in #${conv?.slug}`, "success");
-                                      refresh();
-                                    });
-                                  }}
-                                >
-                                  {label}
-                                </MenuItem>
-                              ))}
-                            </>
-                          )}
-                        </Menu>
+          <>
+            {agentMembers.length > 0 && (
+              <section>
+                <div className="px-1 pb-1.5 flex items-center gap-1.5">
+                  <span className="text-caption font-medium text-fg-3 leading-none">Agents</span>
+                  <span className="font-mono tabular text-caption text-fg-4 leading-none">{agentMembers.length}</span>
+                </div>
+                <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
+                  {agentMembers.map((m) => {
+                    const full = byID.get(m.id) ?? m;
+                    const agentNotify: NotifyLevel = m.notify_level ?? (conv?.slug === "general" ? "mentions" : "all");
+                    const notifyLabel = agentNotify === "all" ? "All" : agentNotify === "mute" ? "Muted" : "Mentions";
+                    const notifyIcon =
+                      agentNotify === "all" ? (
+                        <Bell className="size-3.5 shrink-0" />
+                      ) : agentNotify === "mute" ? (
+                        <BellOff className="size-3.5 shrink-0" />
                       ) : (
-                        <span className="h-6 px-2 rounded-control border border-line bg-subtle/60 text-caption text-fg-3 inline-flex items-center gap-1">
-                          {notifyIcon}
-                          <span>{notifyLabel}</span>
-                        </span>
-                      )}
-                      {canRemove && (
+                        <AtSign className="size-3.5 shrink-0" />
+                      );
+                    return (
+                      <div key={m.id} className="group min-h-[50px] px-3 py-2 flex items-center gap-2.5 hover:bg-subtle transition-colors">
                         <button
                           type="button"
-                          aria-label={`Remove ${full.display_name}`}
-                          onClick={() =>
-                            void act.run(async () => {
-                              await api.removeFromChannel(spaceSlug, convID, m.id);
-                              toast(`Removed ${full.display_name}`, "success");
-                              refresh();
-                            })
-                          }
-                          className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto size-6 rounded-control text-fg-4 hover:text-danger hover:bg-danger-soft inline-flex items-center justify-center transition-opacity"
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          onClick={() => onSelectTarget(memberDetailTarget(full))}
                         >
-                          <X className="size-3.5" />
+                          <MemberAvatar id={full.id} name={full.display_name} kind={full.kind} size="sm" state={full.agent?.runtime_state} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-callout font-medium text-fg leading-snug">{full.display_name}</span>
+                            <span className="block truncate text-caption text-fg-3 leading-tight">
+                              {stateLabel(full.agent?.runtime_state)}
+                            </span>
+                          </span>
                         </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="relative shrink-0 h-7 flex items-center justify-end min-w-[60px]">
-                      <span className={`text-caption text-fg-4 ${canRemove ? "group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity" : ""}`}>
-                        {full.access_level}
-                      </span>
-                      {canRemove && (
-                        <button
-                          onClick={() =>
-                            void act.run(async () => {
-                              await api.removeFromChannel(spaceSlug, convID, m.id);
-                              toast(self ? `You left #${conv?.slug}` : `Removed ${full.display_name}`, "success");
-                              refresh();
-                              if (self && isPrivate) onClose();
-                            })
-                          }
-                          className="absolute right-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto h-7 px-2 rounded-control text-footnote text-fg-3 hover:text-danger hover:bg-danger-soft inline-flex items-center transition-opacity"
-                        >
-                          {self ? "Leave" : "Remove"}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                        <div className="shrink-0 flex items-center">
+                          {canManage ? (
+                            <Menu
+                              width={196}
+                              trigger={(open, toggle) => (
+                                <button
+                                  type="button"
+                                  aria-label={`Notification level for ${full.display_name}: ${notifyLabel}`}
+                                  onClick={toggle}
+                                  className={`h-7 px-2 rounded-control border text-caption font-medium inline-flex items-center gap-1.5 leading-none transition-colors ${
+                                    open
+                                      ? "border-accent bg-accent-soft text-accent-text"
+                                      : agentNotify === "all"
+                                        ? "border-line bg-panel text-fg-2 hover:border-line-strong hover:text-fg"
+                                        : "border-line bg-subtle/70 text-fg-3 hover:border-line-strong hover:text-fg"
+                                  }`}
+                                >
+                                  {notifyIcon}
+                                  <span className="leading-none">{notifyLabel}</span>
+                                  <ChevronDown className="size-3 text-fg-4 shrink-0" />
+                                </button>
+                              )}
+                            >
+                              {(close) => (
+                                <>
+                                  {(
+                                    [
+                                      ["all", "All messages", <Bell key="a" />],
+                                      ["mentions", "Mentions only", <AtSign key="m" />],
+                                      ["mute", "Muted", <BellOff key="u" />],
+                                    ] as const
+                                  ).map(([lvl, label, icon]) => (
+                                    <MenuItem
+                                      key={lvl}
+                                      active={agentNotify === lvl}
+                                      icon={icon}
+                                      onSelect={() => {
+                                        close();
+                                        if (lvl === agentNotify) return;
+                                        void act.run(async () => {
+                                          await api.setMemberNotifyLevel(spaceSlug, convID, m.id, lvl);
+                                          toast(`${full.display_name} set to ${label.toLowerCase()} in #${conv?.slug}`, "success");
+                                          refresh();
+                                        });
+                                      }}
+                                    >
+                                      {label}
+                                    </MenuItem>
+                                  ))}
+                                  <div className="my-1 border-t border-line" />
+                                  <MenuItem
+                                    tone="danger"
+                                    icon={<X />}
+                                    onSelect={() => {
+                                      close();
+                                      void act.run(async () => {
+                                        await api.removeFromChannel(spaceSlug, convID, m.id);
+                                        toast(`Removed ${full.display_name}`, "success");
+                                        refresh();
+                                      });
+                                    }}
+                                  >
+                                    Remove from channel
+                                  </MenuItem>
+                                </>
+                              )}
+                            </Menu>
+                          ) : (
+                            <span className="h-7 px-2 rounded-control border border-line bg-subtle/70 text-caption font-medium text-fg-3 inline-flex items-center gap-1.5 leading-none">
+                              {notifyIcon}
+                              <span className="leading-none">{notifyLabel}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
+              </section>
+            )}
+
+            {humanMembers.length > 0 && (
+              <section>
+                <div className="px-1 pb-1.5 flex items-center gap-1.5">
+                  <span className="text-caption font-medium text-fg-3 leading-none">People</span>
+                  <span className="font-mono tabular text-caption text-fg-4 leading-none">{humanMembers.length}</span>
+                </div>
+                <div className="rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
+                  {humanMembers.map((m) => {
+                    const full = byID.get(m.id) ?? m;
+                    const self = m.id === me.id;
+                    const canRemove = canManage || self;
+                    return (
+                      <div key={m.id} className="group min-h-[46px] px-3 py-2 flex items-center gap-2.5 hover:bg-subtle transition-colors">
+                        <button
+                          type="button"
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          onClick={() => onSelectTarget(memberDetailTarget(full))}
+                        >
+                          <MemberAvatar id={full.id} name={full.display_name} kind={full.kind} size="sm" />
+                          <span className="truncate text-callout font-medium text-fg leading-snug">{full.display_name}</span>
+                          {self && <Badge className="leading-none">You</Badge>}
+                        </button>
+                        <div className="relative shrink-0 h-7 flex items-center justify-end min-w-[60px]">
+                          <span
+                            className={`text-caption text-fg-4 leading-none ${
+                              canRemove ? "group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity" : ""
+                            }`}
+                          >
+                            {accessLabel(full.access_level)}
+                          </span>
+                          {canRemove && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void act.run(async () => {
+                                  await api.removeFromChannel(spaceSlug, convID, m.id);
+                                  toast(self ? `You left #${conv?.slug}` : `Removed ${full.display_name}`, "success");
+                                  refresh();
+                                  if (self && isPrivate) onClose();
+                                })
+                              }
+                              className="absolute right-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto h-7 px-2 rounded-control text-footnote text-fg-3 hover:text-danger hover:bg-danger-soft inline-flex items-center leading-none transition-opacity"
+                            >
+                              {self ? "Leave" : "Remove"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </div>
     </>
