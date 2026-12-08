@@ -1938,19 +1938,6 @@ export function Workbench({
             </div>
           )}
         </div>
-
-        {reconnecting && (
-          <div
-            role="status"
-            className="pointer-events-auto absolute bottom-2 inset-x-3 px-2.5 h-8 rounded-control bg-nav-rail border border-nav-busy/40 text-nav-busy flex items-center justify-between gap-2 text-footnote font-medium animate-fade-in"
-          >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <span className="size-2 rounded-full bg-nav-busy animate-breathe shrink-0" />
-              <span className="min-w-0 truncate">Reconnecting…</span>
-            </span>
-            {desktop && <DesktopServerTrigger variant="pill" />}
-          </div>
-        )}
         </div>
 
         {needsSetup && (
@@ -1967,6 +1954,19 @@ export function Workbench({
                 <SetupLine done={agents.length > 0}>Create an agent</SetupLine>
               </div>
             </button>
+          </div>
+        )}
+
+        {reconnecting && (
+          <div
+            role="status"
+            className="h-9 px-3 border-t border-nav-line bg-nav-rail/70 flex items-center justify-between gap-2 text-footnote shrink-0 animate-fade-in"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0 text-nav-fg-2 font-medium">
+              <span className="size-1.5 rounded-full bg-nav-busy animate-breathe shrink-0" />
+              <span className="min-w-0 truncate">Reconnecting…</span>
+            </span>
+            {desktop && <DesktopServerTrigger variant="inline" surface="nav" />}
           </div>
         )}
 
