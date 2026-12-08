@@ -54,7 +54,7 @@ export function Button({
       {...rest}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity,filter] duration-100 disabled:opacity-50 disabled:pointer-events-none ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity,filter,transform,scale] duration-100 ease-out-quint active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
     >
       {loading ? <Loader2 className="size-4 animate-spin shrink-0" /> : icon ? <span className="shrink-0 inline-flex [&>svg]:size-4">{icon}</span> : null}
       {children}
@@ -74,7 +74,7 @@ export function IconButton({
       {...rest}
       aria-label={label}
       title={label}
-      className={`size-8 rounded-chip shrink-0 inline-flex items-center justify-center transition-colors duration-100 [&>svg]:size-4 ${
+      className={`size-8 rounded-chip shrink-0 inline-flex items-center justify-center transition-[background-color,color,transform,scale] duration-100 ease-out-quint active:scale-[0.97] disabled:pointer-events-none [&>svg]:size-4 ${
         active ? "bg-hover text-fg" : "text-fg-3 hover:bg-hover hover:text-fg active:bg-press"
       } ${className}`}
     >
