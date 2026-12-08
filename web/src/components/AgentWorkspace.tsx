@@ -623,7 +623,7 @@ export function AgentWorkspace({
               if (e.target === e.currentTarget) setFullscreen(false);
             }}
           >
-            <div className="w-full max-w-[1040px] h-[80vh] rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in">
+            <div className="w-full max-w-[1040px] h-[80vh] rounded-dialog bg-panel border border-line shadow-lg flex flex-col overflow-hidden animate-pop-in">
               <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   {isMemory ? <Brain className="size-4 text-accent-text shrink-0" /> : <FolderOpen className="size-4 text-accent-text shrink-0" />}

@@ -448,6 +448,7 @@ export function MobileHomeView({
                   </span>
                 </MenuItem>
               ))}
+              <div className="my-1 border-t border-line" />
               <MenuItem
                 icon={<Plus />}
                 onSelect={() => {

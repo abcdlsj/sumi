@@ -1984,7 +1984,7 @@ function AgentDetail({
             )}
             {canGovern && (
               <Menu
-                width={224}
+                width={196}
                 trigger={(open, toggle) => (
                   <IconButton label="Agent actions" active={open} onClick={toggle}>
                     <MoreHorizontal />
@@ -1996,7 +1996,6 @@ function AgentDetail({
                     {onCopyAgent && (
                       <MenuItem
                         icon={<Copy />}
-                        hint="Create a new agent from this config"
                         onSelect={() => {
                           close();
                           onCopyAgent(member);
@@ -2007,7 +2006,6 @@ function AgentDetail({
                     )}
                     <MenuItem
                       icon={<Bookmark />}
-                      hint="Reuse this role and driver later"
                       onSelect={() => {
                         close();
                         setTplName(member.display_name);
@@ -2019,18 +2017,17 @@ function AgentDetail({
                     <div className="my-1 border-t border-line" />
                     <MenuItem
                       icon={<Eraser className="text-warm" />}
-                      hint="Reset session & wipe MEMORY.md + notes/"
                       onSelect={() => {
                         close();
                         setTab("overview");
                         setConfirmAction("reset_memory");
                       }}
                     >
-                      Fresh start (clear memory)
+                      Fresh start
                     </MenuItem>
                     <MenuItem
-                      icon={<Trash2 className="text-danger" />}
-                      hint="Stop sidecar and free @name for reuse"
+                      icon={<Trash2 />}
+                      tone="danger"
                       onSelect={() => {
                         close();
                         setTab("overview");

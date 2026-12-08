@@ -71,10 +71,10 @@ import { MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
-const NOTIFY: { value: NotifyLevel; label: string; hint: string; icon: React.ReactNode }[] = [
-  { value: "mentions", label: "Mentions only", hint: "Notify on @mentions and followed threads", icon: <AtSign /> },
-  { value: "all", label: "All messages", hint: "Every new message counts as unread", icon: <Bell /> },
-  { value: "mute", label: "Muted", hint: "Dim in sidebar; @mentions still reach you", icon: <BellOff /> },
+const NOTIFY: { value: NotifyLevel; label: string; icon: React.ReactNode }[] = [
+  { value: "mentions", label: "Mentions only", icon: <AtSign /> },
+  { value: "all", label: "All messages", icon: <Bell /> },
+  { value: "mute", label: "Muted", icon: <BellOff /> },
 ];
 
 function sameDay(a: string, b: string) {
@@ -654,7 +654,7 @@ function MessageComposer({
     >
       <div
         {...draft.dropProps}
-        className={`relative bg-card border-[1.5px] rounded-[10px] focus-within:border-ink transition-[border-color,background-color] ${
+        className={`relative bg-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >
@@ -1679,6 +1679,7 @@ export function ConversationView({
           )}
           {!compactMobileChannelHeader && conv.kind !== "dm" && !isArchived && (
             <Menu
+              width={176}
               trigger={(open, toggle) => {
                 const cur = NOTIFY.find((n) => n.value === level);
                 return (
@@ -1700,7 +1701,6 @@ export function ConversationView({
                     key={n.value}
                     active={n.value === level}
                     icon={n.icon}
-                    hint={n.hint}
                     onSelect={() => {
                       close();
                       setConvNotifyLevel(n.value);

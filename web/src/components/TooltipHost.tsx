@@ -191,7 +191,7 @@ export function TooltipHost() {
         top: `${Math.round(pos.top)}px`,
         opacity: pos.ready ? 1 : 0,
       }}
-      className={`fixed z-[120] pointer-events-none select-none bg-card border border-line-strong rounded-chip shadow-md transition-opacity duration-100 ${
+      className={`fixed z-[120] pointer-events-none select-none bg-card border border-line rounded-chip shadow-md transition-opacity duration-100 ${
         isLong
           ? "px-3 py-2 max-w-[300px] text-caption text-fg-2 leading-relaxed whitespace-pre-wrap break-words"
           : "px-2.5 py-1 max-w-[300px] text-caption text-fg leading-snug whitespace-nowrap"

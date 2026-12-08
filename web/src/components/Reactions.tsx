@@ -162,7 +162,7 @@ function ReactionPopover({
       role="dialog"
       aria-label="Pick a reaction"
       style={style}
-      className="z-50 p-1 rounded-container bg-card border border-line-strong shadow-lg flex items-center justify-between gap-0.5 animate-pop-in"
+      className="z-50 p-1 rounded-container bg-card border border-line shadow-lg flex items-center justify-between gap-0.5 animate-pop-in"
     >
       {REACTION_EMOJIS.map((item) => {
         const active = reactedSet.has(item.code);

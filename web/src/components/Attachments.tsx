@@ -865,7 +865,7 @@ function DocumentPreviewModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full rounded-dialog bg-panel border border-line-strong shadow-lg flex flex-col overflow-hidden animate-pop-in ${
+        className={`w-full rounded-dialog bg-panel border border-line shadow-lg flex flex-col overflow-hidden animate-pop-in ${
           showingHtmlPreview ? "max-w-[960px] h-[82vh]" : "max-w-[840px] max-h-[82vh]"
         }`}
       >

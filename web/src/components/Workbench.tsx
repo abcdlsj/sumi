@@ -2596,7 +2596,8 @@ export function Workbench({
                 <div className="my-1 border-t border-line" />
                 {agentCtxMenu.member.agent?.runtime_state === "working" && (
                   <MenuItem
-                    icon={<Square className="text-danger" />}
+                    icon={<Square />}
+                    tone="danger"
                     onSelect={() => {
                       const target = agentCtxMenu.member;
                       setAgentCtxMenu(null);

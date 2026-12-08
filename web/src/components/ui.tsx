@@ -413,7 +413,7 @@ export function Select<T extends string = string>({
             role="listbox"
             aria-label={ariaLabel ?? label ?? "Options"}
             style={floatingStyle}
-            className="z-50 bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
+            className="z-50 bg-card border border-line rounded-container shadow-lg p-1 animate-pop-in"
           >
             {searchable && (
               <div className="relative px-1 pb-1.5">
@@ -451,13 +451,13 @@ export function Select<T extends string = string>({
                         setOpen(false);
                         triggerRef.current?.focus();
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-chip flex items-center gap-2 text-left transition-colors disabled:opacity-45 disabled:pointer-events-none ${
+                      className={`w-full px-2 py-1.5 rounded-chip flex items-center gap-2 text-left transition-colors disabled:opacity-45 disabled:pointer-events-none ${
                         isActive ? "bg-hover" : "hover:bg-hover"
                       }`}
                     >
-                      {opt.icon && <span className="shrink-0 flex items-center [&>svg]:size-4">{opt.icon}</span>}
+                      {opt.icon && <span className="size-[18px] shrink-0 flex items-center justify-center text-fg-3 [&>svg]:size-3.5">{opt.icon}</span>}
                       <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-callout leading-5 ${isSelected ? "font-semibold text-fg" : "text-fg"}`}>{opt.label}</span>
+                        <span className={`block truncate text-footnote leading-[18px] ${isSelected ? "font-semibold text-fg" : "text-fg"}`}>{opt.label}</span>
                         {opt.description && <span className="block truncate text-caption text-fg-3 leading-tight">{opt.description}</span>}
                       </span>
                       {opt.trailing && <span className="shrink-0 text-caption text-fg-4">{opt.trailing}</span>}
@@ -857,7 +857,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         style={{ maxWidth: width }}
-        className="relative w-full max-h-[calc(100dvh-24px)] sm:max-h-[80vh] flex flex-col bg-panel border border-line-strong rounded-dialog shadow-lg animate-pop-in"
+        className="relative w-full max-h-[calc(100dvh-24px)] sm:max-h-[80vh] flex flex-col bg-panel border border-line rounded-dialog shadow-lg animate-pop-in"
       >
         {title ? (
           <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-1 flex items-start justify-between gap-4">
@@ -900,7 +900,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className="pointer-events-auto max-w-[420px] pl-3 pr-4 py-2.5 rounded-container bg-card border border-line-strong shadow-lg text-callout text-fg flex items-start gap-2.5 animate-rise-in"
+            className="pointer-events-auto max-w-[420px] pl-3 pr-4 py-2.5 rounded-container bg-card border border-line shadow-lg text-footnote text-fg flex items-start gap-2.5 animate-rise-in"
           >
             {t.tone === "error" ? (
               <AlertCircle className="size-4 text-danger shrink-0 mt-0.5" />

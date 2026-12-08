@@ -72,7 +72,7 @@ export function WorkingAgentsPopover({
       role="dialog"
       aria-label="Working now"
       style={style}
-      className="z-50 bg-card border border-line-strong rounded-container shadow-lg overflow-hidden animate-pop-in"
+      className="z-50 bg-card border border-line rounded-container shadow-lg overflow-hidden animate-pop-in"
     >
       <div className="h-9 px-3 border-b border-line flex items-center justify-between text-caption font-semibold text-fg-2">
         <span>Working now</span>
@@ -374,7 +374,7 @@ export function MemberHoverCard({
             onMouseEnter={scheduleOpen}
             onMouseLeave={scheduleClose}
             style={style}
-            className="z-50 p-3 rounded-container bg-card border border-line-strong shadow-lg animate-pop-in"
+            className="z-50 p-3 rounded-container bg-card border border-line shadow-lg animate-pop-in"
           >
             <div className="flex items-start gap-2.5">
               <MemberAvatar id={member.id} name={member.display_name} kind={member.kind} size="md" state={st} ring="var(--card)" />
@@ -499,7 +499,7 @@ export function ThreadOutlineRail({
         <div
           role="navigation"
           aria-label="Thread outline"
-          className="mr-1.5 w-[240px] max-h-[280px] overflow-y-auto scroll-thin rounded-container bg-card border border-line-strong shadow-lg p-1.5 animate-pop-in"
+          className="mr-1.5 w-[240px] max-h-[280px] overflow-y-auto scroll-thin rounded-container bg-card border border-line shadow-lg p-1.5 animate-pop-in"
         >
           <div className="px-2 py-1 text-label font-semibold uppercase tracking-[0.04em] text-fg-4">
             Thread outline ({items.length})

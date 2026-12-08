@@ -175,7 +175,7 @@ export function MentionPopup({ picker }: { picker: MentionPicker }) {
     <div
       role="listbox"
       aria-label="Mention candidates"
-      className="absolute left-2 bottom-full mb-2 z-30 w-[300px] max-h-[248px] overflow-y-auto scroll-thin bg-card border border-line-strong rounded-container shadow-lg p-1 animate-pop-in"
+      className="absolute left-2 bottom-full mb-2 z-30 w-[300px] max-h-[248px] overflow-y-auto scroll-thin bg-card border border-line rounded-container shadow-lg p-1 animate-pop-in"
     >
       {picker.candidates.map((m, i) => {
         const outside = i >= picker.inChannelCount;
@@ -195,12 +195,12 @@ export function MentionPopup({ picker }: { picker: MentionPicker }) {
               onMouseEnter={() => picker.highlight(i)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => picker.accept(m)}
-              className={`h-9 px-2 rounded-container flex items-center gap-2 cursor-pointer select-none ${
+              className={`h-8 px-2 rounded-chip flex items-center gap-2 cursor-pointer select-none ${
                 i === picker.index ? "bg-accent-soft" : "hover:bg-subtle"
               }`}
             >
               <MemberAvatar id={m.id} name={m.display_name} kind={m.kind} size="xs" state={m.kind === "agent" ? m.agent?.runtime_state : undefined} />
-              <span className="min-w-0 flex-1 truncate text-callout text-fg">{m.display_name}</span>
+              <span className="min-w-0 flex-1 truncate text-footnote text-fg">{m.display_name}</span>
               <span className="shrink-0 text-caption text-fg-4">
                 {outside ? "Outside" : m.kind === "agent" ? "Agent" : m.access_level}
               </span>
