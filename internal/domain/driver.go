@@ -42,6 +42,18 @@ func IsValidCodexEffort(effort string) bool {
 	return false
 }
 
+// ClaudeEfforts lists valid thinking effort levels accepted by claude CLI (--effort).
+var ClaudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+func IsValidClaudeEffort(effort string) bool {
+	for _, known := range ClaudeEfforts {
+		if effort == known {
+			return true
+		}
+	}
+	return false
+}
+
 func IsACPProvider(p string) bool {
 	for _, known := range ACPProviders {
 		if p == known {
@@ -112,6 +124,9 @@ type DriverConfig struct {
 	// acp/codex: per-agent model and reasoning effort sent via codex app-server thread/turn params.
 	CodexModel  string `json:"codex_model,omitempty"`
 	CodexEffort string `json:"codex_effort,omitempty"`
+	// acp/claude: per-agent model and thinking effort passed to claude CLI (--model, --effort).
+	ClaudeModel  string `json:"claude_model,omitempty"`
+	ClaudeEffort string `json:"claude_effort,omitempty"`
 	// ContextWindow overrides the runtime's context window in tokens for pi, codex, claude and agy.
 	ContextWindow int `json:"context_window,omitempty"`
 	// MCPServers and SkillDirs declare explicit per-agent MCP servers and skill directories for ACP providers.
@@ -171,6 +186,8 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 		out.AgyEffort = strings.ToLower(strings.TrimSpace(cfg.AgyEffort))
 		out.CodexModel = strings.TrimSpace(cfg.CodexModel)
 		out.CodexEffort = strings.ToLower(strings.TrimSpace(cfg.CodexEffort))
+		out.ClaudeModel = strings.TrimSpace(cfg.ClaudeModel)
+		out.ClaudeEffort = strings.ToLower(strings.TrimSpace(cfg.ClaudeEffort))
 		if cfg.ContextWindow != 0 {
 			lo, hi := MinContextWindow, MaxContextWindow
 			if out.Provider == ACPProviderClaude {
@@ -215,6 +232,17 @@ func NormalizeDriverConfig(kind DriverKind, cfg DriverConfig) (DriverConfig, err
 			}
 			if out.CodexEffort != "" && !IsValidCodexEffort(out.CodexEffort) {
 				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.codex_effort must be one of none, minimal, low, medium, high, xhigh")
+			}
+		}
+		if out.ClaudeModel != "" || out.ClaudeEffort != "" {
+			if out.Provider != ACPProviderClaude {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.claude_model and claude_effort require provider claude")
+			}
+			if strings.ContainsAny(out.ClaudeModel, " \t\n") {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.claude_model must not contain whitespace")
+			}
+			if out.ClaudeEffort != "" && !IsValidClaudeEffort(out.ClaudeEffort) {
+				return DriverConfig{}, NewError(CodeInvalidArgument, "driver_config.claude_effort must be one of low, medium, high, xhigh, max")
 			}
 		}
 		mcpServers, skillDirs, err := NormalizeAgentExtensions(out.Provider, cfg.MCPServers, cfg.SkillDirs)
@@ -352,6 +380,7 @@ func (c DriverConfig) Redact(kind DriverKind) DriverConfigView {
 		v.PiProvider, v.PiModel, v.PiPackages = c.PiProvider, c.PiModel, c.PiPackages
 		v.AgyModel, v.AgyEffort = c.AgyModel, c.AgyEffort
 		v.CodexModel, v.CodexEffort = c.CodexModel, c.CodexEffort
+		v.ClaudeModel, v.ClaudeEffort = c.ClaudeModel, c.ClaudeEffort
 		v.ContextWindow = c.ContextWindow
 		v.MCPServers = c.MCPServers
 		v.SkillDirs = c.SkillDirs
@@ -378,6 +407,9 @@ type DriverConfigView struct {
 	CodexModel  string `json:"codex_model,omitempty"`
 	CodexEffort string `json:"codex_effort,omitempty"`
 
+	ClaudeModel  string `json:"claude_model,omitempty"`
+	ClaudeEffort string `json:"claude_effort,omitempty"`
+
 	ContextWindow int               `json:"context_window,omitempty"`
 	MCPServers    []MCPServerConfig `json:"mcp_servers,omitempty"`
 	SkillDirs     []string          `json:"skill_dirs,omitempty"`
@@ -403,10 +435,12 @@ func (v DriverConfigView) MarshalJSON() ([]byte, error) {
 			AgyEffort     string            `json:"agy_effort,omitempty"`
 			CodexModel    string            `json:"codex_model,omitempty"`
 			CodexEffort   string            `json:"codex_effort,omitempty"`
+			ClaudeModel   string            `json:"claude_model,omitempty"`
+			ClaudeEffort  string            `json:"claude_effort,omitempty"`
 			ContextWindow int               `json:"context_window,omitempty"`
 			MCPServers    []MCPServerConfig `json:"mcp_servers,omitempty"`
 			SkillDirs     []string          `json:"skill_dirs,omitempty"`
-		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.CodexModel, v.CodexEffort, v.ContextWindow, v.MCPServers, v.SkillDirs})
+		}{v.Provider, v.Command, v.PiProvider, v.PiModel, v.PiPackages, v.AgyModel, v.AgyEffort, v.CodexModel, v.CodexEffort, v.ClaudeModel, v.ClaudeEffort, v.ContextWindow, v.MCPServers, v.SkillDirs})
 	default:
 		type plain DriverConfigView
 		return json.Marshal(plain(v))

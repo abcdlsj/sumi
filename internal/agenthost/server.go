@@ -638,6 +638,12 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 				"codex_effort="+cfg.CodexEffort,
 			)
 		}
+		if cfg.ClaudeModel != "" || cfg.ClaudeEffort != "" {
+			fpParts = append(fpParts,
+				"claude_model="+cfg.ClaudeModel,
+				"claude_effort="+cfg.ClaudeEffort,
+			)
+		}
 		if len(cfg.MCPServers) > 0 {
 			if raw, err := json.Marshal(cfg.MCPServers); err == nil {
 				fpParts = append(fpParts, "mcp_servers="+string(raw))
@@ -673,8 +679,11 @@ func DefaultDriverBuilder(spec protocol.AssignedAgentSpec, homeDir string) (driv
 			}
 		}
 		model, effort := cfg.AgyModel, cfg.AgyEffort
-		if cfg.Provider == domain.ACPProviderCodex {
+		switch cfg.Provider {
+		case domain.ACPProviderCodex:
 			model, effort = cfg.CodexModel, cfg.CodexEffort
+		case domain.ACPProviderClaude:
+			model, effort = cfg.ClaudeModel, cfg.ClaudeEffort
 		}
 		return ryndriver.New(ryndriver.Config{
 			Provider:      cfg.Provider,

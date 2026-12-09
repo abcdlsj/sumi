@@ -276,6 +276,13 @@ export function agentModelBadge(member: Member): { label: string; tooltip: strin
       tooltip: ["codex", cfg?.codex_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
     };
   }
+  if (provider === "claude") {
+    const model = runtimeModel || cfg?.claude_model?.trim();
+    return {
+      label: model || "claude",
+      tooltip: ["claude", model, cfg?.claude_effort?.trim(), cmd.length > 0 ? cmd.join(" ") : ""].filter(Boolean).join(" · "),
+    };
+  }
   if (provider === "pi") {
     const rawModel = runtimeModel || cfg?.pi_model?.trim() || "";
     const shortModel = rawModel.includes("/") ? rawModel.slice(rawModel.lastIndexOf("/") + 1) : rawModel;

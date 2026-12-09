@@ -32,6 +32,7 @@ export interface Space {
 export type ACPProvider = "pi" | "codex" | "claude" | "agy";
 export type AgyEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export type CodexEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type MCPTransport = "stdio" | "http";
 
@@ -92,6 +93,9 @@ export interface DriverConfigView {
   /** codex only: per-agent model and reasoning effort passed to codex app-server. */
   codex_model?: string;
   codex_effort?: CodexEffort;
+  /** claude only: per-agent model and thinking effort passed to claude CLI (--model, --effort). */
+  claude_model?: string;
+  claude_effort?: ClaudeEffort;
   /** pi, codex, claude and agy: per-agent context window override in tokens. */
   context_window?: number;
   /** pi, codex, claude and agy: explicit per-agent MCP server allowlist. */
@@ -112,6 +116,8 @@ export type DriverConfigInput =
       agy_effort?: AgyEffort;
       codex_model?: string;
       codex_effort?: CodexEffort;
+      claude_model?: string;
+      claude_effort?: ClaudeEffort;
       context_window?: number;
       mcp_servers?: MCPServerConfig[];
       skill_dirs?: string[];

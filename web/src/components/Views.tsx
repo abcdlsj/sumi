@@ -686,6 +686,9 @@ function agentDriverSecondary(m: Member): string {
   if (cfg.provider === "codex") {
     return [cfg.codex_model, cfg.codex_effort].filter(Boolean).join(" · ");
   }
+  if (cfg.provider === "claude") {
+    return [cfg.claude_model, cfg.claude_effort].filter(Boolean).join(" · ");
+  }
   return "";
 }
 

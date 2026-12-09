@@ -220,7 +220,16 @@ describe("AgentVisibility", () => {
           driver_config: { provider: "claude" },
         },
       }),
-    ).toEqual({ label: "claude-opus-4-6", tooltip: "claude" });
+    ).toEqual({ label: "claude-opus-4-6", tooltip: "claude · claude-opus-4-6" });
+    expect(
+      agentModelBadge({
+        ...lin,
+        agent: {
+          ...lin.agent!,
+          driver_config: { provider: "claude", claude_model: "sonnet", claude_effort: "high" },
+        },
+      }),
+    ).toEqual({ label: "sonnet", tooltip: "claude · sonnet · high" });
     expect(
       agentModelBadge({
         ...lin,

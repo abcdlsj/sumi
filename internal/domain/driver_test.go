@@ -64,6 +64,15 @@ func TestNormalizeDriverConfig(t *testing.T) {
 			DriverConfig{Provider: "codex", CodexModel: "gpt 5"}, "driver_config.codex_model", DriverConfig{}},
 		{"acp codex invalid effort", DriverACP,
 			DriverConfig{Provider: "codex", CodexEffort: "ultra"}, "driver_config.codex_effort", DriverConfig{}},
+		{"acp claude overrides", DriverACP,
+			DriverConfig{Provider: "claude", ClaudeModel: " sonnet ", ClaudeEffort: " HIGH ", ContextWindow: 200_000}, "",
+			DriverConfig{Provider: "claude", ClaudeModel: "sonnet", ClaudeEffort: "high", ContextWindow: 200_000}},
+		{"acp claude override needs claude provider", DriverACP,
+			DriverConfig{Provider: "codex", ClaudeModel: "sonnet"}, "require provider claude", DriverConfig{}},
+		{"acp claude model whitespace", DriverACP,
+			DriverConfig{Provider: "claude", ClaudeModel: "claude opus"}, "driver_config.claude_model", DriverConfig{}},
+		{"acp claude invalid effort", DriverACP,
+			DriverConfig{Provider: "claude", ClaudeEffort: "ultra"}, "driver_config.claude_effort", DriverConfig{}},
 		{"acp context window per provider", DriverACP,
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}, "",
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}},
@@ -125,6 +134,10 @@ func TestDriverConfigRedactShapes(t *testing.T) {
 	raw, _ = json.Marshal(DriverConfig{Provider: "codex", CodexModel: "gpt-5.4", CodexEffort: "high", ContextWindow: 272_000}.Redact(DriverACP))
 	if string(raw) != `{"provider":"codex","codex_model":"gpt-5.4","codex_effort":"high","context_window":272000}` {
 		t.Fatalf("acp codex override view = %s", raw)
+	}
+	raw, _ = json.Marshal(DriverConfig{Provider: "claude", ClaudeModel: "sonnet", ClaudeEffort: "high", ContextWindow: 200_000}.Redact(DriverACP))
+	if string(raw) != `{"provider":"claude","claude_model":"sonnet","claude_effort":"high","context_window":200000}` {
+		t.Fatalf("acp claude override view = %s", raw)
 	}
 }
 

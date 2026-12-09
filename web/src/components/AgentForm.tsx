@@ -14,6 +14,7 @@ import {
   type ACPProvider,
   type AgentCreateProposal,
   type AgyEffort,
+  type ClaudeEffort,
   type CodexEffort,
   type Computer,
   type DriverConfigInput,
@@ -52,6 +53,15 @@ const CODEX_EFFORT_OPTIONS: { value: "" | CodexEffort; label: string; descriptio
   { value: "xhigh", label: "Extra High", description: "Maximum reasoning effort where supported" },
 ];
 
+const CLAUDE_EFFORT_OPTIONS: { value: "" | ClaudeEffort; label: string; description: string }[] = [
+  { value: "", label: "Host default", description: "Follow the host Claude Code default effort level" },
+  { value: "low", label: "Low", description: "Minimal thinking tokens for fast replies" },
+  { value: "medium", label: "Medium", description: "Balanced thinking depth and speed" },
+  { value: "high", label: "High", description: "Deep thinking for complex engineering tasks" },
+  { value: "xhigh", label: "Extra High", description: "Extended thinking effort where supported" },
+  { value: "max", label: "Max", description: "Maximum thinking effort where supported" },
+];
+
 export const DEFAULT_AGENT_NAMES = [
   "Ink", "Koi", "Mochi", "Pip", "Milo", "Sora",
   "Nori", "Taro", "Yuzu", "Kumo", "Moss", "Fern",
@@ -82,6 +92,8 @@ export interface DriverDraft {
   agyEffort: "" | AgyEffort;
   codexModel: string;
   codexEffort: "" | CodexEffort;
+  claudeModel: string;
+  claudeEffort: "" | ClaudeEffort;
   /** Context window in tokens as typed; empty keeps the runtime default. */
   contextWindow: string;
   baseURL: string;
@@ -140,6 +152,8 @@ export function draftFromAgent(m?: Member, computer?: Computer): DriverDraft {
     agyEffort: cfg?.agy_effort ?? "",
     codexModel: cfg?.codex_model ?? "",
     codexEffort: cfg?.codex_effort ?? "",
+    claudeModel: cfg?.claude_model ?? "",
+    claudeEffort: cfg?.claude_effort ?? "",
     contextWindow: cfg?.context_window ? String(cfg.context_window) : "",
     baseURL: cfg?.base_url ?? "",
     model: cfg?.model ?? "",
@@ -162,6 +176,8 @@ export function draftFromTemplate(tpl: AgentTemplate, computer?: Computer): Driv
     agyEffort: cfg.agy_effort ?? "",
     codexModel: cfg.codex_model ?? "",
     codexEffort: cfg.codex_effort ?? "",
+    claudeModel: cfg.claude_model ?? "",
+    claudeEffort: cfg.claude_effort ?? "",
     contextWindow: cfg.context_window ? String(cfg.context_window) : "",
     baseURL: cfg.base_url ?? "",
     model: cfg.model ?? "",
@@ -183,6 +199,8 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
     agyEffort: fromTemplate.agyEffort || current.agyEffort,
     codexModel: keep(fromTemplate.codexModel, current.codexModel),
     codexEffort: fromTemplate.codexEffort || current.codexEffort,
+    claudeModel: keep(fromTemplate.claudeModel, current.claudeModel),
+    claudeEffort: fromTemplate.claudeEffort || current.claudeEffort,
     contextWindow: keep(fromTemplate.contextWindow, current.contextWindow),
     baseURL: keep(fromTemplate.baseURL, current.baseURL),
     model: keep(fromTemplate.model, current.model),
@@ -237,6 +255,10 @@ export function driverInput(d: DriverDraft): DriverConfigInput {
     if (d.provider === "codex") {
       if (d.codexModel.trim()) cfg.codex_model = d.codexModel.trim();
       if (d.codexEffort) cfg.codex_effort = d.codexEffort;
+    }
+    if (d.provider === "claude") {
+      if (d.claudeModel.trim()) cfg.claude_model = d.claudeModel.trim();
+      if (d.claudeEffort) cfg.claude_effort = d.claudeEffort;
     }
     return cfg;
   }
@@ -304,6 +326,8 @@ export function DriverFields({
       draft.agyEffort ||
       draft.codexModel.trim() ||
       draft.codexEffort ||
+      draft.claudeModel.trim() ||
+      draft.claudeEffort ||
       draft.contextWindow.trim(),
   );
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
@@ -476,6 +500,31 @@ export function DriverFields({
                     value={draft.codexEffort}
                     onChange={(v) => set({ codexEffort: v as "" | CodexEffort })}
                     options={CODEX_EFFORT_OPTIONS}
+                  />
+                </div>
+              )}
+              {draft.provider === "claude" && (
+                <div className="space-y-3 pt-2 border-t border-line">
+                  <p className="text-footnote text-fg-3 leading-snug">
+                    Optional Claude Code overrides. Leave empty to follow the host claude CLI default.
+                  </p>
+                  <Field
+                    label="claude model"
+                    optional
+                    leading={<Bot />}
+                    value={draft.claudeModel}
+                    onChange={(e) => set({ claudeModel: e.target.value })}
+                    placeholder="sonnet"
+                    hint="Model alias (e.g. sonnet, opus, haiku) or full model name passed via --model."
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <Select
+                    label="claude effort"
+                    optional
+                    value={draft.claudeEffort}
+                    onChange={(v) => set({ claudeEffort: v as "" | ClaudeEffort })}
+                    options={CLAUDE_EFFORT_OPTIONS}
                   />
                 </div>
               )}

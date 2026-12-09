@@ -221,6 +221,35 @@ describe("AgentForm", () => {
     );
   });
 
+  it("submits claude model, effort, and context_window overrides", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    const claudeComputer: Computer = { ...computer, acp_providers: ["pi", "claude"] };
+    render(<AgentForm spaceSlug="s" computers={[claudeComputer]} onCreated={() => {}} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: /Claude Code/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "200000" } });
+    fireEvent.change(screen.getByLabelText(/claude model/), { target: { value: " sonnet " } });
+    fireEvent.click(screen.getByRole("button", { name: /claude effort/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^High/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          driver_kind: "acp",
+          driver_config: {
+            provider: "claude",
+            claude_model: "sonnet",
+            claude_effort: "high",
+            context_window: 200000,
+          },
+        }),
+      ),
+    );
+  });
+
   it("prefills from an existing agent copy with a unique name and copies driver settings", async () => {
     const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
     render(

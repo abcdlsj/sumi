@@ -1031,6 +1031,7 @@ func Run(args []string, stdout io.Writer) int {
 	var agName, agRole, agDriver, agSrcConv, agProvider, agBaseURL, agModel string
 	var agAgyModel, agAgyEffort string
 	var agCodexModel, agCodexEffort string
+	var agClaudeModel, agClaudeEffort string
 	var agContextWindow int
 	var agCommand []string
 	agentCreateCmd := &cobra.Command{
@@ -1057,6 +1058,12 @@ func Run(args []string, stdout io.Writer) int {
 				}
 				if agCodexEffort != "" {
 					cfg["codex_effort"] = agCodexEffort
+				}
+				if agClaudeModel != "" {
+					cfg["claude_model"] = agClaudeModel
+				}
+				if agClaudeEffort != "" {
+					cfg["claude_effort"] = agClaudeEffort
 				}
 				if agContextWindow > 0 {
 					cfg["context_window"] = agContextWindow
@@ -1091,6 +1098,8 @@ func Run(args []string, stdout io.Writer) int {
 	agentCreateCmd.Flags().StringVar(&agAgyEffort, "agy-effort", "", "acp/agy thinking effort: low|medium|high|xhigh|max")
 	agentCreateCmd.Flags().StringVar(&agCodexModel, "codex-model", "", "acp/codex model override (e.g. gpt-5.4)")
 	agentCreateCmd.Flags().StringVar(&agCodexEffort, "codex-effort", "", "acp/codex reasoning effort: none|minimal|low|medium|high|xhigh")
+	agentCreateCmd.Flags().StringVar(&agClaudeModel, "claude-model", "", "acp/claude model override (e.g. sonnet, opus, claude-opus-4-6)")
+	agentCreateCmd.Flags().StringVar(&agClaudeEffort, "claude-effort", "", "acp/claude thinking effort: low|medium|high|xhigh|max")
 	agentCreateCmd.Flags().IntVar(&agContextWindow, "context-window", 0, "acp context window override in tokens")
 	agentCreateCmd.Flags().StringVar(&agBaseURL, "base-url", "", "builtin OpenAI-compatible base URL")
 	agentCreateCmd.Flags().StringVar(&agModel, "model", "", "builtin model")

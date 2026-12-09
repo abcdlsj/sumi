@@ -156,6 +156,8 @@ type adminDriverFlags struct {
 	agyEffort     string
 	codexModel    string
 	codexEffort   string
+	claudeModel   string
+	claudeEffort  string
 	contextWindow int
 	baseURL       string
 	model         string
@@ -173,6 +175,8 @@ func (f *adminDriverFlags) bind(cmd *cobra.Command, defaultDriver string) {
 	cmd.Flags().StringVar(&f.agyEffort, "agy-effort", "", "acp/agy thinking effort: low|medium|high|xhigh|max")
 	cmd.Flags().StringVar(&f.codexModel, "codex-model", "", "acp/codex model override (e.g. gpt-5.4)")
 	cmd.Flags().StringVar(&f.codexEffort, "codex-effort", "", "acp/codex reasoning effort: none|minimal|low|medium|high|xhigh")
+	cmd.Flags().StringVar(&f.claudeModel, "claude-model", "", "acp/claude model override (e.g. sonnet, opus, claude-opus-4-6)")
+	cmd.Flags().StringVar(&f.claudeEffort, "claude-effort", "", "acp/claude thinking effort: low|medium|high|xhigh|max")
 	cmd.Flags().IntVar(&f.contextWindow, "context-window", 0, "acp context window override in tokens")
 	cmd.Flags().StringVar(&f.baseURL, "base-url", "", "builtin OpenAI-compatible base URL")
 	cmd.Flags().StringVar(&f.model, "model", "", "builtin model")
@@ -209,6 +213,12 @@ func (f *adminDriverFlags) toConfig() (string, map[string]any, error) {
 		}
 		if f.codexEffort != "" {
 			cfg["codex_effort"] = f.codexEffort
+		}
+		if f.claudeModel != "" {
+			cfg["claude_model"] = f.claudeModel
+		}
+		if f.claudeEffort != "" {
+			cfg["claude_effort"] = f.claudeEffort
 		}
 		if f.contextWindow > 0 {
 			cfg["context_window"] = f.contextWindow

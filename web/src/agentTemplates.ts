@@ -42,6 +42,10 @@ function sanitizeDriverConfig(kind: DriverKind, raw?: DriverConfigView): Omit<Dr
       if (raw.codex_model?.trim()) out.codex_model = raw.codex_model.trim();
       if (raw.codex_effort) out.codex_effort = raw.codex_effort;
     }
+    if (raw.provider === "claude") {
+      if (raw.claude_model?.trim()) out.claude_model = raw.claude_model.trim();
+      if (raw.claude_effort) out.claude_effort = raw.claude_effort;
+    }
     if (Array.isArray(raw.mcp_servers) && raw.mcp_servers.length > 0) {
       out.mcp_servers = raw.mcp_servers.filter((s) => s && typeof s.name === "string" && s.name.trim().length > 0);
     }
@@ -188,6 +192,10 @@ export function templateDriverSummary(tpl: Pick<AgentTemplate, "driver_kind" | "
     if (provider === "codex") {
       const detail = [tpl.driver_config.codex_model, tpl.driver_config.codex_effort].filter(Boolean).join(" · ");
       if (detail) return `codex · ${detail}`;
+    }
+    if (provider === "claude") {
+      const detail = [tpl.driver_config.claude_model, tpl.driver_config.claude_effort].filter(Boolean).join(" · ");
+      if (detail) return `claude · ${detail}`;
     }
     return provider;
   }
