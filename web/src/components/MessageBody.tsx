@@ -1143,7 +1143,7 @@ function InlineFilePath({
   const dataProps = dataAttrName && dataAttrValue ? { [dataAttrName]: dataAttrValue } : {};
 
   return (
-    <span className="md-file-ref">
+    <span className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}>
       {onOpen ? (
         <a
           href={href}
@@ -1151,7 +1151,7 @@ function InlineFilePath({
           title={title ? `${title} · Double-click to copy path` : "Double-click to copy path"}
           onClick={handleLinkClick}
           onDoubleClick={handleDoubleClick}
-          className="font-mono text-[0.9em] underline underline-offset-2"
+          className="md-file-link"
         >
           {children}
         </a>
@@ -1160,6 +1160,7 @@ function InlineFilePath({
           data-copyable-path={copyValue}
           title={`Double-click to copy ${copyValue}`}
           onDoubleClick={handleDoubleClick}
+          className="md-file-code"
         >
           {children}
         </code>
@@ -1178,7 +1179,7 @@ function InlineFilePath({
         }}
         className="md-file-copy-btn"
       >
-        {copied ? <Check className="size-2.5 text-work" /> : <Copy className="size-2.5" />}
+        {copied ? <Check className="size-[11px] text-work" /> : <Copy className="size-[11px]" />}
       </button>
     </span>
   );

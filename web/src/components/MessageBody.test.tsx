@@ -159,9 +159,8 @@ describe("MessageBody @mentions", () => {
     const { rerender } = render(<MessageBody body={md} members={members} selfID={lisi.id} onOpenWorkspaceFile={onOpen} />);
 
     const codeLink = screen.getByRole("link", { name: "docs/plan.md:12" });
-    expect(codeLink.className).toContain("underline");
-    expect(codeLink.className).not.toContain("border");
-    expect(codeLink.className).not.toContain("bg-subtle");
+    expect(codeLink.className).toContain("md-file-link");
+    expect(codeLink.closest(".md-file-ref")?.className).toContain("md-file-ref--link");
     expect(codeLink.className).not.toContain("inline-flex");
     fireEvent.click(codeLink);
     expect(onOpen).toHaveBeenLastCalledWith("docs/plan.md");
