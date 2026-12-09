@@ -71,18 +71,21 @@ describe("UpdatePill", () => {
 
     const { rerender } = render(<UpdatePill status={base} onActivate={onActivate} />);
     const availBtn = screen.getByRole("button", { name: /Update to v6\.0\.9/ });
-    expect(availBtn.textContent).toBe("↑ 6.0.9");
+    expect(availBtn.textContent).toBe("6.0.9");
+    expect(availBtn.querySelector("svg")).not.toBeNull();
     fireEvent.click(availBtn);
     expect(onActivate).toHaveBeenCalledTimes(1);
 
     rerender(<UpdatePill status={{ ...base, state: "downloading", progress: 42 }} onActivate={onActivate} />);
     const dlBtn = screen.getByRole("button", { name: /Downloading v6\.0\.9 \(42%\)/ });
-    expect(dlBtn.textContent).toBe("↓ 42%");
+    expect(dlBtn.textContent).toBe("42%");
+    expect(dlBtn.querySelector("svg")).not.toBeNull();
     expect((dlBtn as HTMLButtonElement).disabled).toBe(true);
 
     rerender(<UpdatePill status={{ ...base, state: "ready_to_restart", progress: 100 }} onActivate={onActivate} />);
     const readyBtn = screen.getByRole("button", { name: /v6\.0\.9 ready/ });
-    expect(readyBtn.textContent).toBe("↻ 6.0.9");
+    expect(readyBtn.textContent).toBe("6.0.9");
+    expect(readyBtn.querySelector("svg")).not.toBeNull();
     expect((readyBtn as HTMLButtonElement).disabled).toBe(false);
 
     rerender(
@@ -99,7 +102,8 @@ describe("UpdatePill", () => {
       />,
     );
     const localBtn = screen.getByRole("button", { name: /Sumi updated on disk/ });
-    expect(localBtn.textContent).toBe("↻ Reload");
+    expect(localBtn.textContent).toBe("Reload");
+    expect(localBtn.querySelector("svg")).not.toBeNull();
     expect((localBtn as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(localBtn);
     expect(onActivate).toHaveBeenCalledTimes(2);
@@ -118,7 +122,9 @@ describe("UpdatePill", () => {
         onActivate={onActivate}
       />,
     );
-    expect(screen.getByRole("button", { name: /Sumi updated on disk/ }).textContent).toBe("↻");
+    const compactBtn = screen.getByRole("button", { name: /Sumi updated on disk/ });
+    expect(compactBtn.textContent).toBe("");
+    expect(compactBtn.querySelector("svg")).not.toBeNull();
   });
 });
 

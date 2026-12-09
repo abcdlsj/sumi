@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertCircle, ArrowDown, ArrowUp, Loader2, RefreshCw } from "lucide-react";
 import {
   applyDesktopUpdate,
   checkDesktopUpdate,
@@ -257,45 +258,53 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
     status.state === "installing";
 
   const versionLabel = status.latest ?? "";
-  let label: string;
+  const iconClass = compact ? "size-[18px] shrink-0" : "size-3.5 shrink-0";
+  let icon: ReactNode = null;
+  let text: string | null = null;
   let title: string;
 
   switch (status.state) {
     case "downloading": {
       const pct = Math.max(0, Math.min(99, status.progress || 0));
-      label = compact ? `${pct}%` : `↓ ${pct}%`;
+      icon = compact ? null : <ArrowDown className={iconClass} aria-hidden="true" />;
+      text = `${pct}%`;
       title = `Downloading v${versionLabel} (${pct}%)`;
       break;
     }
     case "verifying":
-      label = compact ? "99%" : "↓ 99%";
+      icon = compact ? null : <ArrowDown className={iconClass} aria-hidden="true" />;
+      text = "99%";
       title = `Verifying signature for v${versionLabel}…`;
       break;
     case "ready_to_restart":
+      icon = <RefreshCw className={iconClass} aria-hidden="true" />;
       if (status.local_replaced || !versionLabel) {
-        label = compact ? "↻" : "↻ Reload";
+        text = compact ? null : "Reload";
         title = "Sumi updated on disk — click to save & restart cleanly";
       } else {
-        label = compact ? "↻" : `↻ ${versionLabel}`;
+        text = compact ? null : versionLabel;
         title = `v${versionLabel} ready — click to save & restart cleanly`;
       }
       break;
     case "flushing":
     case "installing":
-      label = "↻ …";
+      icon = <Loader2 className={`${iconClass} animate-spin`} aria-hidden="true" />;
+      text = compact ? null : "…";
       title =
         status.local_replaced || !versionLabel
           ? "Saving state & restarting Sumi…"
           : `Saving state & restarting into v${versionLabel}…`;
       break;
     case "error":
-      label = compact ? "↑!" : `↑ ${versionLabel} !`;
+      icon = <AlertCircle className={iconClass} aria-hidden="true" />;
+      text = compact ? null : versionLabel || "Retry";
       title = status.error
         ? `Update failed: ${status.error} — click to retry`
         : "Update failed — click to retry";
       break;
     default:
-      label = compact ? "↑" : `↑ ${versionLabel}`;
+      icon = <ArrowUp className={iconClass} aria-hidden="true" />;
+      text = compact ? null : versionLabel;
       title = status.can_apply
         ? `Update to v${versionLabel} — click to download & restart`
         : `v${versionLabel} available — click to open GitHub release`;
@@ -321,10 +330,11 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
       onClick={onActivate}
       style={{ ["--wails-draggable" as string]: "no-drag" }}
       className={`${
-        compact ? "size-9 text-label rounded-control" : "h-6 px-2 text-caption rounded-chip"
+        compact ? "size-9 text-label rounded-control" : "h-6 px-2 gap-1 text-caption rounded-chip"
       } inline-flex items-center justify-center font-mono tabular leading-none shrink-0 transition-colors ${toneClass}`}
     >
-      {label}
+      {icon}
+      {text ? <span>{text}</span> : null}
     </button>
   );
 }
