@@ -225,6 +225,7 @@ export const CompactMessage = memo(function CompactMessage({
             attachments={m.attachments}
             boot={boot}
             selfID={boot.current_member.id}
+            fileResolveContext={m.author_kind === "agent" ? { spaceSlug, agentID: m.author_member_id } : undefined}
             onSelectMember={(member) => onSelectTarget(memberDetailTarget(member))}
             onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
             onSelectArtifact={(idOrSlug) => onSelectTarget({ kind: "artifact", artifactID: idOrSlug })}
@@ -236,6 +237,18 @@ export const CompactMessage = memo(function CompactMessage({
                       kind: "agent",
                       memberID: m.author_member_id,
                       tab: "workspace",
+                      filePath,
+                      openNonce: Date.now(),
+                    })
+                : undefined
+            }
+            onOpenMemoryFile={
+              m.author_kind === "agent"
+                ? (filePath) =>
+                    onSelectTarget({
+                      kind: "agent",
+                      memberID: m.author_member_id,
+                      tab: "memory",
                       filePath,
                       openNonce: Date.now(),
                     })
@@ -1946,12 +1959,13 @@ function AgentDetail({
   const [confirmAction, setConfirmAction] = useState<"restart" | "reset_session" | "reset_memory" | "retire" | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
-  const [tab, setTab] = useState<"overview" | "workspace" | "memory" | "extensions">(initialFilePath ? "workspace" : (initialTab ?? "overview"));
+  const targetFileTab = initialTab === "memory" ? "memory" : "workspace";
+  const [tab, setTab] = useState<"overview" | "workspace" | "memory" | "extensions">(initialFilePath ? targetFileTab : (initialTab ?? "overview"));
 
   useEffect(() => {
-    if (initialFilePath) setTab("workspace");
+    if (initialFilePath) setTab(targetFileTab);
     else if (initialTab) setTab(initialTab);
-  }, [initialTab, initialFilePath, openNonce]);
+  }, [initialTab, initialFilePath, openNonce, targetFileTab]);
   const member = boot.members.find((m) => m.id === memberID);
   if (!member?.agent) return <DetailSkeleton />;
   const ag = member.agent;
@@ -2192,8 +2206,8 @@ function AgentDetail({
           member={member}
           computer={comp}
           boot={boot}
-          initialFilePath={tab === "workspace" ? initialFilePath : undefined}
-          openNonce={tab === "workspace" ? openNonce : undefined}
+          initialFilePath={tab === targetFileTab ? initialFilePath : undefined}
+          openNonce={tab === targetFileTab ? openNonce : undefined}
         />
       ) : tab === "extensions" && ag.driver_kind === "acp" && cfg?.provider ? (
         <AgentExtensionsTab

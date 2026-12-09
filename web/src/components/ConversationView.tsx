@@ -1004,6 +1004,7 @@ const MessageRow = memo(function MessageRow({
                     attachments={m.attachments}
                     boot={boot}
                     selfID={boot.current_member.id}
+                    fileResolveContext={m.author_kind === "agent" ? { spaceSlug, agentID: m.author_member_id } : undefined}
                     onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
                     onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
                     onSelectArtifact={(idOrSlug) => onOpenDetail({ kind: "artifact", artifactID: idOrSlug })}
@@ -1015,6 +1016,18 @@ const MessageRow = memo(function MessageRow({
                               kind: "agent",
                               memberID: m.author_member_id,
                               tab: "workspace",
+                              filePath,
+                              openNonce: Date.now(),
+                            })
+                        : undefined
+                    }
+                    onOpenMemoryFile={
+                      m.author_kind === "agent"
+                        ? (filePath) =>
+                            onOpenDetail({
+                              kind: "agent",
+                              memberID: m.author_member_id,
+                              tab: "memory",
                               filePath,
                               openNonce: Date.now(),
                             })

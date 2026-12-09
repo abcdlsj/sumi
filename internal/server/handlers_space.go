@@ -375,3 +375,20 @@ func (s *Server) handleReadAgentLocalFile(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, http.StatusOK, file)
 }
+
+func (s *Server) handleResolveAgentFiles(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Paths     []string `json:"paths"`
+		LocalDirs []string `json:"local_dirs,omitempty"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	results, err := s.svc.ResolveAgentFiles(r.Context(), actor, chi.URLParam(r, "agentID"), body.Paths, body.LocalDirs)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}

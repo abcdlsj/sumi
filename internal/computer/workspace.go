@@ -417,3 +417,250 @@ func readLocalFile(rawPath string) (*domain.WorkspaceFileContent, error) {
 	res.Path = "~/" + res.Path
 	return res, nil
 }
+
+func statScopedFile(rootReal, relPath string, local bool) (string, bool) {
+	if rootReal == "" {
+		return "", false
+	}
+	segments, cleanRel, err := normalizeWorkspacePath(relPath)
+	if err != nil || len(segments) == 0 {
+		return "", false
+	}
+	baseName := segments[len(segments)-1]
+	if local {
+		for _, seg := range segments {
+			if _, blocked := localBlockedDirs[strings.ToLower(seg)]; blocked {
+				return "", false
+			}
+		}
+		if isSecretLocalFile(baseName) {
+			return "", false
+		}
+	} else if isSecretWorkspaceFile(baseName) {
+		return "", false
+	}
+
+	_, info, err := walkNoSymlink(rootReal, segments)
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		return "", false
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
+		return "", false
+	}
+	ext := strings.ToLower(path.Ext(baseName))
+	limit := int64(maxWorkspaceTextBytes)
+	if _, isImage := workspaceImageMIME[ext]; isImage {
+		limit = int64(maxWorkspaceImageBytes)
+	}
+	if info.Size() > limit {
+		return "", false
+	}
+	return cleanRel, true
+}
+
+func relUnderRoot(rootDir, rootReal, absTarget string) (string, bool) {
+	if rootReal != "" {
+		if rel, err := filepath.Rel(rootReal, absTarget); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel), true
+		}
+	}
+	if rootDir != "" {
+		if rel, err := filepath.Rel(filepath.Clean(rootDir), absTarget); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel), true
+		}
+	}
+	return "", false
+}
+
+// resolveAgentFiles checks a bounded batch of candidate file paths against an agent's
+// workspace, memory, and (when allowLocal is true) user home directory using the same
+// security invariants as readWorkspaceFile / readLocalFile.
+func resolveAgentFiles(workDir, memoryDir string, paths, localDirs []string, allowLocal bool) []domain.ResolvedAgentFile {
+	results := make([]domain.ResolvedAgentFile, 0, len(paths))
+	if len(paths) == 0 {
+		return results
+	}
+
+	workReal, _ := resolveWorkspaceRoot(workDir)
+	memoryReal, _ := resolveWorkspaceRoot(memoryDir)
+
+	var homeDir, homeReal string
+	if allowLocal {
+		if hd, err := os.UserHomeDir(); err == nil && hd != "" {
+			homeDir = hd
+			homeReal, _ = resolveWorkspaceRoot(hd)
+		}
+	}
+
+	// Pre-resolve valid local directory hints under $HOME.
+	var validLocalDirs []string
+	if allowLocal && homeReal != "" && len(localDirs) > 0 {
+		seen := make(map[string]struct{}, len(localDirs))
+		for _, rawDir := range localDirs {
+			d := strings.TrimSpace(rawDir)
+			if d == "" || strings.ContainsRune(d, 0) || strings.Contains(d, "\\") {
+				continue
+			}
+			hasTraversal := false
+			for _, seg := range strings.Split(d, "/") {
+				if seg == ".." {
+					hasTraversal = true
+					break
+				}
+			}
+			if hasTraversal {
+				continue
+			}
+			var absDir string
+			switch {
+			case strings.HasPrefix(d, "~/"):
+				absDir = filepath.Join(homeReal, d[2:])
+			case strings.HasPrefix(d, "/"):
+				absDir = filepath.Clean(d)
+			default:
+				continue
+			}
+			relDir, ok := relUnderRoot(homeDir, homeReal, absDir)
+			if !ok {
+				continue
+			}
+			segs, cleanDir, err := normalizeWorkspacePath(relDir)
+			if err != nil || len(segs) == 0 {
+				continue
+			}
+			blocked := false
+			for _, seg := range segs {
+				if _, isBlocked := localBlockedDirs[strings.ToLower(seg)]; isBlocked {
+					blocked = true
+					break
+				}
+			}
+			if blocked {
+				continue
+			}
+			if _, info, err := walkNoSymlink(homeReal, segs); err != nil || !info.IsDir() {
+				continue
+			}
+			if _, dup := seen[cleanDir]; dup {
+				continue
+			}
+			seen[cleanDir] = struct{}{}
+			validLocalDirs = append(validLocalDirs, cleanDir)
+		}
+	}
+
+	for _, raw := range paths {
+		res := domain.ResolvedAgentFile{Input: raw}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.ContainsRune(trimmed, 0) || strings.Contains(trimmed, "\\") {
+			results = append(results, res)
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, "/") {
+			hasTraversal := false
+			for _, seg := range strings.Split(trimmed, "/") {
+				if seg == ".." {
+					hasTraversal = true
+					break
+				}
+			}
+			if hasTraversal {
+				results = append(results, res)
+				continue
+			}
+
+			var absTarget string
+			if strings.HasPrefix(trimmed, "~/") {
+				if homeReal == "" {
+					if hd, err := os.UserHomeDir(); err == nil && hd != "" {
+						homeDir = hd
+						homeReal, _ = resolveWorkspaceRoot(hd)
+					}
+				}
+				if homeReal == "" {
+					results = append(results, res)
+					continue
+				}
+				absTarget = filepath.Join(homeReal, trimmed[2:])
+			} else {
+				absTarget = filepath.Clean(trimmed)
+			}
+
+			if rel, ok := relUnderRoot(workDir, workReal, absTarget); ok {
+				if cleanRel, valid := statScopedFile(workReal, rel, false); valid {
+					res.Scope = domain.ScopeWorkspace
+					res.Path = cleanRel
+					results = append(results, res)
+					continue
+				}
+			}
+			if rel, ok := relUnderRoot(memoryDir, memoryReal, absTarget); ok {
+				if cleanRel, valid := statScopedFile(memoryReal, rel, false); valid {
+					res.Scope = domain.ScopeMemory
+					res.Path = cleanRel
+					results = append(results, res)
+					continue
+				}
+			}
+			if allowLocal && homeReal != "" {
+				if rel, ok := relUnderRoot(homeDir, homeReal, absTarget); ok {
+					if cleanRel, valid := statScopedFile(homeReal, rel, true); valid {
+						res.Scope = domain.ScopeLocal
+						res.Path = "~/" + cleanRel
+						results = append(results, res)
+						continue
+					}
+				}
+			}
+			results = append(results, res)
+			continue
+		}
+
+		// Relative candidate path: check workspace -> memory -> unique local dir hint.
+		rel := trimmed
+		for strings.HasPrefix(rel, "./") {
+			rel = rel[2:]
+		}
+		if cleanRel, valid := statScopedFile(workReal, rel, false); valid {
+			res.Scope = domain.ScopeWorkspace
+			res.Path = cleanRel
+			results = append(results, res)
+			continue
+		}
+		if strings.HasPrefix(rel, "memory/") {
+			if cleanRel, valid := statScopedFile(memoryReal, strings.TrimPrefix(rel, "memory/"), false); valid {
+				res.Scope = domain.ScopeMemory
+				res.Path = cleanRel
+				results = append(results, res)
+				continue
+			}
+		} else if cleanRel, valid := statScopedFile(memoryReal, rel, false); valid {
+			res.Scope = domain.ScopeMemory
+			res.Path = cleanRel
+			results = append(results, res)
+			continue
+		}
+		if allowLocal && homeReal != "" && len(validLocalDirs) > 0 {
+			var matched string
+			ambiguous := false
+			for _, dirRel := range validLocalDirs {
+				if cleanRel, valid := statScopedFile(homeReal, path.Join(dirRel, rel), true); valid {
+					if matched == "" {
+						matched = cleanRel
+					} else if matched != cleanRel {
+						ambiguous = true
+						break
+					}
+				}
+			}
+			if matched != "" && !ambiguous {
+				res.Scope = domain.ScopeLocal
+				res.Path = "~/" + matched
+			}
+		}
+		results = append(results, res)
+	}
+
+	return results
+}

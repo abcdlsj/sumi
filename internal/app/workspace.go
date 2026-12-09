@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 )
@@ -71,6 +72,61 @@ func (s *Service) ReadAgentLocalFile(ctx context.Context, actor domain.Member, a
 		return nil, domain.NewError(domain.CodePermissionDenied, "only space owners or admins can preview local files")
 	}
 	return s.readAgentFile(ctx, actor, agentID, domain.ScopeLocal, localPath)
+}
+
+const (
+	maxResolvePaths     = 64
+	maxResolveLocalDirs = 8
+	maxResolvePathLen   = 320
+)
+
+func (s *Service) ResolveAgentFiles(ctx context.Context, actor domain.Member, agentID string, paths, localDirs []string) ([]domain.ResolvedAgentFile, error) {
+	computerID, err := s.resolveAgentWorkspaceTarget(ctx, actor, agentID)
+	if err != nil {
+		return nil, err
+	}
+	cleanPaths := make([]string, 0, min(len(paths), maxResolvePaths))
+	seenPaths := make(map[string]struct{}, len(paths))
+	for _, raw := range paths {
+		p := strings.TrimSpace(raw)
+		if p == "" || len(p) > maxResolvePathLen {
+			continue
+		}
+		if _, dup := seenPaths[p]; dup {
+			continue
+		}
+		seenPaths[p] = struct{}{}
+		cleanPaths = append(cleanPaths, p)
+		if len(cleanPaths) >= maxResolvePaths {
+			break
+		}
+	}
+	if len(cleanPaths) == 0 {
+		return []domain.ResolvedAgentFile{}, nil
+	}
+
+	allowLocal := actor.AccessLevel == domain.AccessOwner || actor.AccessLevel == domain.AccessAdmin
+	var cleanDirs []string
+	if allowLocal && len(localDirs) > 0 {
+		cleanDirs = make([]string, 0, min(len(localDirs), maxResolveLocalDirs))
+		seenDirs := make(map[string]struct{}, len(localDirs))
+		for _, raw := range localDirs {
+			d := strings.TrimSpace(raw)
+			if d == "" || len(d) > maxResolvePathLen {
+				continue
+			}
+			if _, dup := seenDirs[d]; dup {
+				continue
+			}
+			seenDirs[d] = struct{}{}
+			cleanDirs = append(cleanDirs, d)
+			if len(cleanDirs) >= maxResolveLocalDirs {
+				break
+			}
+		}
+	}
+
+	return s.workspace.ResolveWorkspaceFiles(ctx, computerID, agentID, cleanPaths, cleanDirs, allowLocal)
 }
 
 // DiscoverComputerExtensions queries a connected Computer for its read-only host Skills and MCP catalog.

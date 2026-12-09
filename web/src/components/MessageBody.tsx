@@ -1,9 +1,10 @@
-import { Component, memo, useMemo, useRef, type ReactNode } from "react";
-import { ChevronRight, FileText } from "lucide-react";
+import { Component, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Check, ChevronRight, Copy, FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
-import type { Artifact, Attachment, BootstrapData, Member, Task } from "../api";
+import type { Artifact, Attachment, BootstrapData, Member, ResolvedAgentFile, Task } from "../api";
+import { useResolvedAgentFiles, type FileResolveContext } from "../fileResolve";
 import { MemberHoverCard } from "./AgentVisibility";
 import { CodeBlock } from "./CodeHighlight";
 
@@ -53,16 +54,19 @@ function isSensitiveFilename(lowerBase: string): boolean {
   return false;
 }
 
+const AGENT_WORKSPACE_ABS_RE = /^\/.+\/\.sumi\/(?:computer\/)?agents\/[^/]+\/workspace\/(.+)$/;
+const AGENT_MEMORY_ABS_RE = /^\/.+\/\.sumi\/(?:computer\/)?agents\/[^/]+\/memory\/(.+)$/;
+
 /**
- * Extracts a clean local file path (~/... or /..., excluding .../workspace/... agent workspaces)
+ * Extracts a clean local file path (~/..., /Users/..., or /home/..., excluding agent workspace/memory dirs)
  * suitable for the standalone local file preview modal.
  */
 export function parseLocalFilePath(raw: string): string | null {
   let s = raw.trim();
   if (!s || s.length > 320) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
-  if (!s.startsWith("~/") && !s.startsWith("/")) return null;
-  if (s.startsWith("/") && /^\/.+\/workspace\/.+$/.test(s)) return null;
+  if (!s.startsWith("~/") && !s.startsWith("/Users/") && !s.startsWith("/home/")) return null;
+  if (AGENT_WORKSPACE_ABS_RE.test(s) || AGENT_MEMORY_ABS_RE.test(s)) return null;
 
   s = stripFileAnchor(s);
   if (!s || s.endsWith("/")) return null;
@@ -95,7 +99,7 @@ function parseLocalDirHint(raw: string): string | null {
   let s = raw.trim();
   if (!s || s.length > 320) return null;
   if (!s.startsWith("~/") && !s.startsWith("/Users/") && !s.startsWith("/home/")) return null;
-  if (/^\/.+\/workspace(?:\/|$)/.test(s)) return null;
+  if (AGENT_WORKSPACE_ABS_RE.test(s) || AGENT_MEMORY_ABS_RE.test(s)) return null;
   if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(s)) return null;
   while (s.endsWith("/") && s.length > 2) s = s.slice(0, -1);
   const prefix = s.startsWith("~/") ? "~/" : "/";
@@ -109,26 +113,7 @@ function parseLocalDirHint(raw: string): string | null {
   return prefix + segments.join("/");
 }
 
-/**
- * Extracts a clean workspace-relative file path from an agent's inline code, link href, or prose token.
- * Rejects URLs, traversal, shell commands, arbitrary absolute paths, and secret filenames.
- */
-export function parseWorkspaceFilePath(raw: string): string | null {
-  let s = raw.trim();
-  if (!s || s.length > 260) return null;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
-
-  // Strip optional line/column anchors like :42, :42:5, :10-20, #L12, #L12-L20.
-  s = stripFileAnchor(s);
-  if (!s) return null;
-
-  // Allow absolute paths only when they point inside an agent's .../workspace/ directory.
-  if (s.startsWith("/")) {
-    const wsMatch = s.match(/^\/.+\/workspace\/(.+)$/);
-    if (!wsMatch) return null;
-    s = wsMatch[1];
-  }
-
+function validateRelativeFileSegments(s: string): string | null {
   while (s.startsWith("./")) s = s.slice(2);
   if (!s || s.startsWith("/") || s.startsWith("~") || s.startsWith("-") || s.endsWith("/")) return null;
   if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(s)) return null;
@@ -154,6 +139,189 @@ export function parseWorkspaceFilePath(raw: string): string | null {
   const ext = base.slice(dot + 1).toLowerCase();
   if (!WORKSPACE_FILE_EXTS.has(ext)) return null;
   return clean.join("/");
+}
+
+export function parseAgentMemoryFilePath(raw: string): string | null {
+  let s = raw.trim();
+  if (!s || s.length > 320) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
+  s = stripFileAnchor(s);
+  const m = s.match(AGENT_MEMORY_ABS_RE);
+  if (!m) return null;
+  return validateRelativeFileSegments(m[1]);
+}
+
+/**
+ * Extracts a clean workspace-relative file path from an agent's inline code, link href, or prose token.
+ * Rejects URLs, traversal, shell commands, arbitrary absolute paths, and secret filenames.
+ */
+export function parseWorkspaceFilePath(raw: string): string | null {
+  let s = raw.trim();
+  if (!s || s.length > 260) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return null;
+
+  // Strip optional line/column anchors like :42, :42:5, :10-20, #L12, #L12-L20.
+  s = stripFileAnchor(s);
+  if (!s) return null;
+
+  // Allow absolute paths only when they point inside an agent's .sumi/.../workspace/ directory.
+  if (s.startsWith("/")) {
+    const wsMatch = s.match(AGENT_WORKSPACE_ABS_RE);
+    if (!wsMatch) return null;
+    s = wsMatch[1];
+  }
+
+  return validateRelativeFileSegments(s);
+}
+
+/**
+ * Returns a clean path string when an inline-code token represents a file or directory path
+ * that users may want to copy, even when it is not a previewable workspace/local file.
+ */
+export function parseCopyablePath(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 320) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return null;
+  if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(trimmed)) return null;
+
+  const stripped = stripFileAnchor(trimmed);
+  if (!stripped) return null;
+
+  if (stripped.startsWith("~/") || stripped.startsWith("./")) {
+    return stripped.length > 2 ? trimmed : null;
+  }
+  if (stripped.startsWith("/")) {
+    const segs = stripped.split("/").filter(Boolean);
+    return segs.length >= 2 ? trimmed : null;
+  }
+  if (stripped.endsWith("/")) {
+    const body = stripped.slice(0, -1);
+    if (!body || !/^[A-Za-z0-9._/-]+$/.test(body)) return null;
+    return trimmed;
+  }
+  if (parseWorkspaceFilePath(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+function normalizeCandidateProbe(raw: string): string | null {
+  const local = parseLocalFilePath(raw);
+  if (local) return local;
+  const memAbs = parseAgentMemoryFilePath(raw);
+  if (memAbs) {
+    const trimmed = stripFileAnchor(raw.trim());
+    return trimmed || null;
+  }
+  const ws = parseWorkspaceFilePath(raw);
+  if (ws) {
+    const trimmed = stripFileAnchor(raw.trim());
+    if (trimmed.startsWith("/") && AGENT_WORKSPACE_ABS_RE.test(trimmed)) {
+      return trimmed;
+    }
+    return ws;
+  }
+  return null;
+}
+
+function extractFileCandidates(markdown: string): { paths: string[]; localDirs: string[] } {
+  const dirs = new Set<string>();
+  const byBase = new Map<string, string>();
+  const rawTokens: string[] = [];
+
+  const recordLocal = (localPath: string) => {
+    const idx = localPath.lastIndexOf("/");
+    if (idx > 0) {
+      const base = localPath.slice(idx + 1).toLowerCase();
+      if (base && !byBase.has(base)) byBase.set(base, localPath);
+      const dir = localPath.slice(0, idx);
+      if (dir && dir !== "~") dirs.add(dir);
+    }
+  };
+
+  const inspectToken = (token: string) => {
+    const local = parseLocalFilePath(token);
+    if (local) {
+      recordLocal(local);
+      rawTokens.push(local);
+      return;
+    }
+    const dir = parseLocalDirHint(token);
+    if (dir) {
+      dirs.add(dir);
+      return;
+    }
+    const probe = normalizeCandidateProbe(token);
+    if (probe) rawTokens.push(probe);
+  };
+
+  const lines = markdown.split(/\r?\n/);
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    if (fenceChar) {
+      const closeRe = new RegExp(`^\\s{0,3}${fenceChar}{${fenceLen},}\\s*$`);
+      if (closeRe.test(line)) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const fm = FENCE_OPEN_RE.exec(line);
+    if (fm) {
+      fenceChar = fm[1][0];
+      fenceLen = fm[1].length;
+      continue;
+    }
+
+    // Scan inline code spans.
+    const codeRe = /`([^`\n]+)`/g;
+    let cm = codeRe.exec(line);
+    while (cm) {
+      inspectToken(cm[1]);
+      cm = codeRe.exec(line);
+    }
+
+    // Scan markdown link targets [label](url).
+    const linkRe = /\]\(([^)\s]+)\)/g;
+    let lm = linkRe.exec(line);
+    while (lm) {
+      inspectToken(lm[1]);
+      lm = linkRe.exec(line);
+    }
+
+    // Scan plain text file tokens and directory hints.
+    PLAIN_FILE_RE.lastIndex = 0;
+    let pm = PLAIN_FILE_RE.exec(line);
+    while (pm) {
+      inspectToken(pm[2]);
+      pm = PLAIN_FILE_RE.exec(line);
+    }
+    PLAIN_LOCAL_DIR_RE.lastIndex = 0;
+    let dm = PLAIN_LOCAL_DIR_RE.exec(line);
+    while (dm) {
+      const dir = parseLocalDirHint(dm[2]);
+      if (dir) dirs.add(dir);
+      dm = PLAIN_LOCAL_DIR_RE.exec(line);
+    }
+  }
+
+  const paths = new Set<string>();
+  for (const tok of rawTokens) {
+    if (!tok.includes("/")) {
+      const fromBase = byBase.get(tok.toLowerCase());
+      if (fromBase) {
+        paths.add(fromBase);
+        continue;
+      }
+    }
+    paths.add(tok);
+  }
+  return {
+    paths: Array.from(paths),
+    localDirs: Array.from(dirs),
+  };
 }
 
 class MarkdownErrorBoundary extends Component<{ body: string; children: ReactNode }, { body: string; failed: boolean }> {
@@ -199,10 +367,20 @@ function escapeRegex(s: string): string {
  * nodes into interactive chips, and optionally turns workspace/local file paths in agent messages
  * (inline code, links, and plain text) into clickable file links.
  */
-function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: boolean, detectLocalFiles: boolean) {
+type ResolvedFileAttr = "data-local-file" | "data-workspace-file" | "data-memory-file";
+
+function createRemarkRefs(
+  names: string[],
+  taskNumbers: number[],
+  detectFiles: boolean,
+  detectMemoryFiles: boolean,
+  detectLocalFiles: boolean,
+  resolvedFiles: Map<string, ResolvedAgentFile> | null = null,
+) {
   const uniqueNames = Array.from(new Set(["all", ...names.map((n) => n.toLowerCase())])).sort((a, b) => b.length - a.length);
   const nameAlt = uniqueNames.map(escapeRegex).join("|");
   const numAlt = taskNumbers.length > 0 ? Array.from(new Set(taskNumbers)).sort((a, b) => b - a).join("|") : "";
+  const detectAnyFile = detectFiles || detectMemoryFiles || detectLocalFiles;
 
   // Group 1: boundary prefix; Group 2: [Image #N]/[File #N: name] token; Group 3: attachment index; Group 4: artifact:<slug>; Group 5: @mention name; Group 6: #task number.
   const branches = [
@@ -270,17 +448,39 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
   return () => (tree: MdastNode) => {
     const localCtx = detectLocalFiles ? collectLocalContext(tree) : { byBase: new Map<string, string>(), onlyDir: null };
 
-    const resolveToken = (raw: string): { attr: "data-local-file" | "data-workspace-file"; path: string } | null => {
+    const resolveToken = (raw: string): { attr: ResolvedFileAttr; path: string } | null => {
+      if (!detectAnyFile) return null;
+
+      if (resolvedFiles !== null) {
+        let probe = normalizeCandidateProbe(raw);
+        if (!probe) return null;
+        if (detectLocalFiles && !probe.includes("/")) {
+          const fromBase = localCtx.byBase.get(probe.toLowerCase());
+          if (fromBase) probe = fromBase;
+        }
+        const hit = resolvedFiles.get(probe);
+        if (!hit || !hit.scope || !hit.path) return null;
+        if (hit.scope === "workspace" && detectFiles) return { attr: "data-workspace-file", path: hit.path };
+        if (hit.scope === "memory" && detectMemoryFiles) return { attr: "data-memory-file", path: hit.path };
+        if (hit.scope === "local" && detectLocalFiles) return { attr: "data-local-file", path: hit.path };
+        return null;
+      }
+
       if (detectLocalFiles) {
         const local = parseLocalFilePath(raw);
         if (local) return { attr: "data-local-file", path: local };
       }
-      if (!detectFiles && !detectLocalFiles) return null;
+      if (detectMemoryFiles) {
+        const memAbs = parseAgentMemoryFilePath(raw);
+        if (memAbs) return { attr: "data-memory-file", path: memAbs };
+      }
       const ws = parseWorkspaceFilePath(raw);
       if (!ws) return null;
-      if (detectLocalFiles && !ws.includes("/")) {
-        const fromBase = localCtx.byBase.get(ws.toLowerCase());
-        if (fromBase) return { attr: "data-local-file", path: fromBase };
+      if (detectLocalFiles) {
+        if (!ws.includes("/")) {
+          const fromBase = localCtx.byBase.get(ws.toLowerCase());
+          if (fromBase) return { attr: "data-local-file", path: fromBase };
+        }
         if (localCtx.onlyDir) return { attr: "data-local-file", path: `${localCtx.onlyDir}/${ws}` };
       }
       if (detectFiles) return { attr: "data-workspace-file", path: ws };
@@ -328,7 +528,7 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
       pattern.lastIndex = 0;
       let match = pattern.exec(value);
       if (!match) {
-        return detectFiles || detectLocalFiles ? transformPlainFiles(value) : null;
+        return detectAnyFile ? transformPlainFiles(value) : null;
       }
 
       const out: MdastNode[] = [];
@@ -343,7 +543,7 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
         const start = match.index + prefix.length;
         if (start > cursor) {
           const chunk = value.slice(cursor, start);
-          const fileParts = detectFiles || detectLocalFiles ? transformPlainFiles(chunk) : null;
+          const fileParts = detectAnyFile ? transformPlainFiles(chunk) : null;
           if (fileParts) out.push(...fileParts);
           else out.push({ type: "text", value: chunk });
         }
@@ -392,7 +592,7 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
       }
       if (cursor < value.length) {
         const tail = value.slice(cursor);
-        const fileParts = detectFiles || detectLocalFiles ? transformPlainFiles(tail) : null;
+        const fileParts = detectAnyFile ? transformPlainFiles(tail) : null;
         if (fileParts) out.push(...fileParts);
         else out.push({ type: "text", value: tail });
       }
@@ -425,7 +625,7 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
             changed = true;
             continue;
           }
-          if (detectFiles || detectLocalFiles) {
+          if (detectAnyFile) {
             const resolved = resolveToken(child.value);
             if (resolved) {
               next.push({
@@ -440,6 +640,19 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
               continue;
             }
           }
+          const copyPath = parseCopyablePath(child.value);
+          if (copyPath) {
+            next.push({
+              type: "sumiCopyablePath",
+              data: {
+                hName: "span",
+                hProperties: { "data-copyable-path": copyPath },
+              },
+              children: [{ type: "text", value: child.value }],
+            });
+            changed = true;
+            continue;
+          }
         } else if (child.type === "link" && typeof child.url === "string") {
           const artSlug = parseArtifactRefSlug(child.url);
           if (artSlug) {
@@ -450,7 +663,7 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
                 "data-artifact-ref": artSlug,
               },
             };
-          } else if (detectFiles || detectLocalFiles) {
+          } else if (detectAnyFile) {
             const resolved = resolveToken(child.url);
             if (resolved) {
               child.data = {
@@ -477,14 +690,21 @@ function createRemarkRefs(names: string[], taskNumbers: number[], detectFiles: b
 const REMARK_REFS_CACHE_MAX = 16;
 const remarkRefsCache = new Map<string, ReturnType<typeof createRemarkRefs>>();
 
-function getCachedRemarkRefs(cacheKey: string, names: string[], taskNumbers: number[], detectFiles: boolean, detectLocalFiles: boolean) {
+function getCachedRemarkRefs(
+  cacheKey: string,
+  names: string[],
+  taskNumbers: number[],
+  detectFiles: boolean,
+  detectMemoryFiles: boolean,
+  detectLocalFiles: boolean,
+) {
   const hit = remarkRefsCache.get(cacheKey);
   if (hit) {
     remarkRefsCache.delete(cacheKey);
     remarkRefsCache.set(cacheKey, hit);
     return hit;
   }
-  const plugin = createRemarkRefs(names, taskNumbers, detectFiles, detectLocalFiles);
+  const plugin = createRemarkRefs(names, taskNumbers, detectFiles, detectMemoryFiles, detectLocalFiles, null);
   remarkRefsCache.set(cacheKey, plugin);
   while (remarkRefsCache.size > REMARK_REFS_CACHE_MAX) {
     const oldest = remarkRefsCache.keys().next().value;
@@ -845,6 +1065,125 @@ function remarkDetails() {
   };
 }
 
+function InlineFilePath({
+  copyValue,
+  href,
+  dataAttrName,
+  dataAttrValue,
+  title,
+  onOpen,
+  children,
+}: {
+  copyValue: string;
+  href?: string;
+  dataAttrName?: string;
+  dataAttrValue?: string;
+  title?: string;
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const clickTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
+    };
+  }, []);
+
+  const clearClickTimer = () => {
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+  };
+
+  const handleCopy = () => {
+    const clip = navigator.clipboard;
+    if (clip?.writeText) {
+      void clip.writeText(copyValue).catch(() => {});
+    }
+    setCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
+  };
+
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    if (!onOpen) return;
+    // Keyboard activation or programmatic clicks fire with detail === 0; open immediately.
+    if (e.detail === 0) {
+      clearClickTimer();
+      onOpen();
+      return;
+    }
+    if (e.detail === 1) {
+      clearClickTimer();
+      clickTimerRef.current = window.setTimeout(() => {
+        clickTimerRef.current = null;
+        onOpen();
+      }, 180);
+      return;
+    }
+    clearClickTimer();
+  };
+
+  const handleDoubleClick = (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearClickTimer();
+    handleCopy();
+  };
+
+  const dataProps = dataAttrName && dataAttrValue ? { [dataAttrName]: dataAttrValue } : {};
+
+  return (
+    <span className="md-file-ref">
+      {onOpen ? (
+        <a
+          href={href}
+          {...dataProps}
+          title={title ? `${title} · Double-click to copy path` : "Double-click to copy path"}
+          onClick={handleLinkClick}
+          onDoubleClick={handleDoubleClick}
+          className="font-mono text-[0.9em] underline underline-offset-2"
+        >
+          {children}
+        </a>
+      ) : (
+        <code
+          data-copyable-path={copyValue}
+          title={`Double-click to copy ${copyValue}`}
+          onDoubleClick={handleDoubleClick}
+        >
+          {children}
+        </code>
+      )}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={copied ? `Copied ${copyValue}` : `Copy path ${copyValue}`}
+        title={copied ? "Copied" : `Copy ${copyValue}`}
+        data-copied={copied ? "true" : undefined}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearClickTimer();
+          handleCopy();
+        }}
+        className="md-file-copy-btn"
+      >
+        {copied ? <Check className="size-2.5 text-work" /> : <Copy className="size-2.5" />}
+      </button>
+    </span>
+  );
+}
+
 export const MessageBody = memo(function MessageBody({
   body,
   members,
@@ -853,11 +1192,13 @@ export const MessageBody = memo(function MessageBody({
   attachments = [],
   boot,
   selfID,
+  fileResolveContext,
   onSelectMember,
   onSelectTask,
   onSelectArtifact,
   onSelectAttachment,
   onOpenWorkspaceFile,
+  onOpenMemoryFile,
   onOpenLocalFile,
   highlightQuery,
   highlightCaseSensitive = false,
@@ -869,11 +1210,13 @@ export const MessageBody = memo(function MessageBody({
   attachments?: Attachment[];
   boot?: BootstrapData;
   selfID?: string;
+  fileResolveContext?: FileResolveContext;
   onSelectMember?: (member: Member) => void;
   onSelectTask?: (task: Task) => void;
   onSelectArtifact?: (artifactIDOrSlug: string) => void;
   onSelectAttachment?: (attachment: Attachment) => void;
   onOpenWorkspaceFile?: (filePath: string) => void;
+  onOpenMemoryFile?: (filePath: string) => void;
   onOpenLocalFile?: (filePath: string) => void;
   highlightQuery?: string;
   highlightCaseSensitive?: boolean;
@@ -896,7 +1239,34 @@ export const MessageBody = memo(function MessageBody({
   const artifactSig = useMemo(() => effectiveArtifacts.map((a) => `${a.id}:${a.slug}:${a.title}:${a.current_version}`).join("\0"), [effectiveArtifacts]);
   const attachmentSig = useMemo(() => attachments.map((a, i) => `${a.id}:${a.index ?? i + 1}:${a.name}`).join("\0"), [attachments]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
+  const clickableMemoryFile = Boolean(onOpenMemoryFile);
   const clickableLocalFile = Boolean(onOpenLocalFile);
+  const normalizedBody = useMemo(() => normalizeDetailsBlocks(body), [body]);
+
+  const fileCandidates = useMemo(() => {
+    if (!fileResolveContext || (!clickableFile && !clickableMemoryFile && !clickableLocalFile)) {
+      return { paths: [] as string[], localDirs: [] as string[] };
+    }
+    return extractFileCandidates(normalizedBody);
+  }, [normalizedBody, fileResolveContext, clickableFile, clickableMemoryFile, clickableLocalFile]);
+
+  const resolvedFiles = useResolvedAgentFiles(
+    clickableFile || clickableMemoryFile || clickableLocalFile ? fileResolveContext : undefined,
+    fileCandidates.paths,
+    fileCandidates.localDirs,
+  );
+  const resolvedFilesRef = useRef(resolvedFiles);
+  resolvedFilesRef.current = resolvedFiles;
+
+  const resolvedSig = useMemo(() => {
+    if (resolvedFiles === null) return "sync";
+    if (resolvedFiles.size === 0) return "empty";
+    const parts: string[] = [];
+    for (const [k, v] of resolvedFiles.entries()) {
+      if (v.scope) parts.push(`${k}=${v.scope}:${v.path ?? ""}`);
+    }
+    return parts.sort().join("\u0001");
+  }, [resolvedFiles]);
 
   const memberByKey = useMemo(() => {
     const map = new Map<string, Member>();
@@ -927,13 +1297,24 @@ export const MessageBody = memo(function MessageBody({
   const plugins = useMemo(() => {
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
-    const cacheKey = `${clickableFile ? "1" : "0"}${clickableLocalFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
-    const list = [remarkGfm, remarkCjkFriendly, remarkDetails, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
+    const resolved = resolvedFilesRef.current;
+    const refsPlugin =
+      resolved !== null
+        ? createRemarkRefs(names, nums, clickableFile, clickableMemoryFile, clickableLocalFile, resolved)
+        : getCachedRemarkRefs(
+            `${clickableFile ? "1" : "0"}${clickableMemoryFile ? "1" : "0"}${clickableLocalFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`,
+            names,
+            nums,
+            clickableFile,
+            clickableMemoryFile,
+            clickableLocalFile,
+          );
+    const list = [remarkGfm, remarkCjkFriendly, remarkDetails, refsPlugin];
     if (highlightQuery) {
       list.push(createRemarkSearchHighlight(highlightQuery, highlightCaseSensitive));
     }
     return list;
-  }, [memberSig, taskSig, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive]);
+  }, [memberSig, taskSig, clickableFile, clickableMemoryFile, clickableLocalFile, resolvedSig, highlightQuery, highlightCaseSensitive]);
 
   const onSelectMemberRef = useRef(onSelectMember);
   onSelectMemberRef.current = onSelectMember;
@@ -945,6 +1326,8 @@ export const MessageBody = memo(function MessageBody({
   onSelectAttachmentRef.current = onSelectAttachment;
   const onOpenWorkspaceFileRef = useRef(onOpenWorkspaceFile);
   onOpenWorkspaceFileRef.current = onOpenWorkspaceFile;
+  const onOpenMemoryFileRef = useRef(onOpenMemoryFile);
+  onOpenMemoryFileRef.current = onOpenMemoryFile;
   const onOpenLocalFileRef = useRef(onOpenLocalFile);
   onOpenLocalFileRef.current = onOpenLocalFile;
   const clickableMember = Boolean(onSelectMember);
@@ -1005,33 +1388,46 @@ export const MessageBody = memo(function MessageBody({
         const localFile = record["data-local-file"];
         if (typeof localFile === "string" && clickableLocalFile) {
           return (
-            <a
-              {...props}
+            <InlineFilePath
+              copyValue={localFile}
               href={href}
+              dataAttrName="data-local-file"
+              dataAttrValue={localFile}
               title={`Preview ${localFile}`}
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenLocalFileRef.current?.(localFile);
-              }}
+              onOpen={() => onOpenLocalFileRef.current?.(localFile)}
             >
               {children}
-            </a>
+            </InlineFilePath>
+          );
+        }
+        const memFile = record["data-memory-file"];
+        if (typeof memFile === "string" && clickableMemoryFile) {
+          return (
+            <InlineFilePath
+              copyValue={memFile}
+              href={href}
+              dataAttrName="data-memory-file"
+              dataAttrValue={memFile}
+              title={`Open ${memFile} in memory`}
+              onOpen={() => onOpenMemoryFileRef.current?.(memFile)}
+            >
+              {children}
+            </InlineFilePath>
           );
         }
         const wsFile = record["data-workspace-file"];
         if (typeof wsFile === "string" && clickableFile) {
           return (
-            <a
-              {...props}
+            <InlineFilePath
+              copyValue={wsFile}
               href={href}
+              dataAttrName="data-workspace-file"
+              dataAttrValue={wsFile}
               title={`Open ${wsFile} in workspace`}
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenWorkspaceFileRef.current?.(wsFile);
-              }}
+              onOpen={() => onOpenWorkspaceFileRef.current?.(wsFile)}
             >
               {children}
-            </a>
+            </InlineFilePath>
           );
         }
         return (
@@ -1045,36 +1441,51 @@ export const MessageBody = memo(function MessageBody({
         const localFile = record["data-local-file"];
         if (typeof localFile === "string" && clickableLocalFile) {
           return (
-            <a
+            <InlineFilePath
+              copyValue={localFile}
               href={`#local:${encodeURIComponent(localFile)}`}
-              data-local-file={localFile}
+              dataAttrName="data-local-file"
+              dataAttrValue={localFile}
               title={`Preview ${localFile}`}
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenLocalFileRef.current?.(localFile);
-              }}
-              className="font-mono text-[0.9em] underline underline-offset-2"
+              onOpen={() => onOpenLocalFileRef.current?.(localFile)}
             >
               {children}
-            </a>
+            </InlineFilePath>
+          );
+        }
+        const memFile = record["data-memory-file"];
+        if (typeof memFile === "string" && clickableMemoryFile) {
+          return (
+            <InlineFilePath
+              copyValue={memFile}
+              href={`#memory:${encodeURIComponent(memFile)}`}
+              dataAttrName="data-memory-file"
+              dataAttrValue={memFile}
+              title={`Open ${memFile} in memory`}
+              onOpen={() => onOpenMemoryFileRef.current?.(memFile)}
+            >
+              {children}
+            </InlineFilePath>
           );
         }
         const wsFile = record["data-workspace-file"];
         if (typeof wsFile === "string" && clickableFile) {
           return (
-            <a
+            <InlineFilePath
+              copyValue={wsFile}
               href={`#workspace:${encodeURIComponent(wsFile)}`}
-              data-workspace-file={wsFile}
+              dataAttrName="data-workspace-file"
+              dataAttrValue={wsFile}
               title={`Open ${wsFile} in workspace`}
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenWorkspaceFileRef.current?.(wsFile);
-              }}
-              className="font-mono text-[0.9em] underline underline-offset-2"
+              onOpen={() => onOpenWorkspaceFileRef.current?.(wsFile)}
             >
               {children}
-            </a>
+            </InlineFilePath>
           );
+        }
+        const copyPath = record["data-copyable-path"];
+        if (typeof copyPath === "string") {
+          return <InlineFilePath copyValue={copyPath}>{children}</InlineFilePath>;
         }
 
         const attKey = record["data-attachment-ref"];
@@ -1224,10 +1635,8 @@ export const MessageBody = memo(function MessageBody({
         return btn;
       },
     }),
-    [memberByKey, taskByNum, artifactBySlug, attachmentByNum, selfID, clickableMember, clickableTask, clickableArtifact, clickableAttachment, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
+    [memberByKey, taskByNum, artifactBySlug, attachmentByNum, selfID, clickableMember, clickableTask, clickableArtifact, clickableAttachment, clickableFile, clickableMemoryFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
   );
-
-  const normalizedBody = useMemo(() => normalizeDetailsBlocks(body), [body]);
 
   const rendered = useMemo(
     () => (

@@ -70,5 +70,6 @@ func (noopNotifier) SendControl(string, protocol.AgentControlFrame) {}
 type WorkspaceClient interface {
 	ListWorkspace(ctx context.Context, computerID, agentMemberID string, scope domain.WorkspaceScope, relPath string, includeHidden bool) (*domain.WorkspaceListing, error)
 	ReadWorkspaceFile(ctx context.Context, computerID, agentMemberID string, scope domain.WorkspaceScope, relPath string) (*domain.WorkspaceFileContent, error)
+	ResolveWorkspaceFiles(ctx context.Context, computerID, agentMemberID string, paths, localDirs []string, allowLocal bool) ([]domain.ResolvedAgentFile, error)
 	DiscoverExtensions(ctx context.Context, computerID string) (*domain.HostExtensionsCatalog, error)
 }

@@ -241,6 +241,33 @@ func (h *computerHub) ReadWorkspaceFile(ctx context.Context, computerID, agentMe
 	return resp.WorkspaceReadResult.File, nil
 }
 
+func (h *computerHub) ResolveWorkspaceFiles(ctx context.Context, computerID, agentMemberID string, paths, localDirs []string, allowLocal bool) ([]domain.ResolvedAgentFile, error) {
+	reqID := uuid.NewString()
+	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapWorkspaceResolve, protocol.Envelope{
+		Type: protocol.TypeWorkspaceResolve,
+		WorkspaceResolve: &protocol.WorkspaceResolveFrame{
+			RequestID:     reqID,
+			AgentMemberID: agentMemberID,
+			Paths:         paths,
+			LocalDirs:     localDirs,
+			AllowLocal:    allowLocal,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.WorkspaceResolveResult == nil {
+		return nil, domain.NewError(domain.CodeInternal, "empty workspace resolve response")
+	}
+	if resp.WorkspaceResolveResult.ErrorCode != "" || resp.WorkspaceResolveResult.Error != "" {
+		return nil, workspaceResultError(resp.WorkspaceResolveResult.ErrorCode, resp.WorkspaceResolveResult.Error)
+	}
+	if resp.WorkspaceResolveResult.Results == nil {
+		return []domain.ResolvedAgentFile{}, nil
+	}
+	return resp.WorkspaceResolveResult.Results, nil
+}
+
 func (h *computerHub) DiscoverExtensions(ctx context.Context, computerID string) (*domain.HostExtensionsCatalog, error) {
 	reqID := uuid.NewString()
 	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapHostExtensions, protocol.Envelope{
@@ -446,6 +473,10 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		case protocol.TypeWorkspaceReadResult:
 			if frame.WorkspaceReadResult != nil {
 				s.hub.resolvePending(frame.WorkspaceReadResult.RequestID, frame)
+			}
+		case protocol.TypeWorkspaceResolveResult:
+			if frame.WorkspaceResolveResult != nil {
+				s.hub.resolvePending(frame.WorkspaceResolveResult.RequestID, frame)
 			}
 		case protocol.TypeExtensionsDiscoverResult:
 			if frame.ExtensionsDiscoverResult != nil {

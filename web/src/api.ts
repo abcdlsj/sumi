@@ -452,6 +452,12 @@ export interface WorkspaceFileContent {
   content: string;
 }
 
+export interface ResolvedAgentFile {
+  input: string;
+  scope: "workspace" | "memory" | "local" | "";
+  path?: string;
+}
+
 export interface AgentReadProgress {
   member_id: string;
   read_seq: number;
@@ -720,6 +726,14 @@ export const api = {
     const qs = new URLSearchParams({ path });
     return request<WorkspaceFileContent>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/local/file?${qs.toString()}`);
   },
+  resolveAgentFiles: (spaceSlug: string, agentID: string, paths: string[], localDirs?: string[]) =>
+    request<{ results: ResolvedAgentFile[] }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/files/resolve`, {
+      method: "POST",
+      body: JSON.stringify({
+        paths,
+        local_dirs: localDirs && localDirs.length > 0 ? localDirs : undefined,
+      }),
+    }),
   createDM: (spaceSlug: string, peer_member_id: string) =>
     request<{ conversation: Conversation }>(`/api/v1/spaces/${spaceSlug}/dm`, {
       method: "POST",

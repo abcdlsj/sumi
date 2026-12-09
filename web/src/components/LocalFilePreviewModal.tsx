@@ -39,6 +39,7 @@ export function LocalFilePreviewModal({
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
   const [copied, setCopied] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -114,6 +115,14 @@ export function LocalFilePreviewModal({
     });
   }
 
+  function copyPath() {
+    if (!displayPath) return;
+    navigator.clipboard?.writeText(displayPath).then(() => {
+      setCopiedPath(true);
+      window.setTimeout(() => setCopiedPath(false), 1500);
+    });
+  }
+
   return createPortal(
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
@@ -133,10 +142,22 @@ export function LocalFilePreviewModal({
             <FileText className="size-4 text-fg-3 shrink-0" />
             <div className="min-w-0">
               <div className="text-body font-medium text-fg truncate">{name}</div>
-              <div className="text-label font-mono text-fg-4 truncate" title={displayPath}>
-                {displayPath}
-                {file ? ` · ${formatBytes(file.size)}` : ""}
-              </div>
+              <button
+                type="button"
+                onClick={copyPath}
+                title={copiedPath ? "Copied path" : `Copy path: ${displayPath}`}
+                className="group max-w-full inline-flex items-center gap-1 text-left text-label font-mono text-fg-4 hover:text-fg-2 transition-colors"
+              >
+                <span className="truncate">
+                  {displayPath}
+                  {file ? ` · ${formatBytes(file.size)}` : ""}
+                </span>
+                {copiedPath ? (
+                  <Check className="size-3 shrink-0 text-work" />
+                ) : (
+                  <Copy className="size-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                )}
+              </button>
             </div>
           </div>
 

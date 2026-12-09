@@ -719,6 +719,11 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 				req := *env.WorkspaceRead
 				go d.handleWorkspaceRead(req)
 			}
+		case protocol.TypeWorkspaceResolve:
+			if env.WorkspaceResolve != nil {
+				req := *env.WorkspaceResolve
+				go d.handleWorkspaceResolve(req)
+			}
 		case protocol.TypeExtensionsDiscover:
 			if env.ExtensionsDiscover != nil {
 				req := *env.ExtensionsDiscover
@@ -821,6 +826,22 @@ func (d *Daemon) handleWorkspaceRead(req protocol.WorkspaceReadFrame) {
 	d.sendWS(protocol.Envelope{
 		Type:                protocol.TypeWorkspaceReadResult,
 		WorkspaceReadResult: res,
+	})
+}
+
+func (d *Daemon) handleWorkspaceResolve(req protocol.WorkspaceResolveFrame) {
+	res := &protocol.WorkspaceResolveResultFrame{RequestID: req.RequestID}
+	d.mu.RLock()
+	ag := d.agents[req.AgentMemberID]
+	d.mu.RUnlock()
+	if ag == nil {
+		res.ErrorCode, res.Error = workspaceErrFrame(domain.NewError(domain.CodeNotFound, "agent is not hosted on this computer"))
+	} else {
+		res.Results = resolveAgentFiles(ag.workDir, ag.memoryDir, req.Paths, req.LocalDirs, req.AllowLocal)
+	}
+	d.sendWS(protocol.Envelope{
+		Type:                   protocol.TypeWorkspaceResolveResult,
+		WorkspaceResolveResult: res,
 	})
 }
 

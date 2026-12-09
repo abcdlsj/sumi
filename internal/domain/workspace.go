@@ -51,3 +51,11 @@ type WorkspaceFileContent struct {
 	Encoding string `json:"encoding,omitempty"` // "utf8" | "base64"
 	Content  string `json:"content"`
 }
+
+// ResolvedAgentFile reports whether a candidate path mentioned in an agent message
+// points to an existing, readable regular file and which scope owns it.
+type ResolvedAgentFile struct {
+	Input string         `json:"input"`
+	Scope WorkspaceScope `json:"scope"` // "workspace" | "memory" | "local" | ""
+	Path  string         `json:"path,omitempty"`
+}

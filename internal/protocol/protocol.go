@@ -20,10 +20,12 @@ const (
 	CapAgentMemory = "agent_memory"
 	// CapHostExtensions: the Computer serves read-only extensions_discover requests for host Skills and MCP servers.
 	CapHostExtensions = "host_extensions"
+	// CapWorkspaceResolve: the Computer serves batch workspace_resolve existence checks.
+	CapWorkspaceResolve = "workspace_resolve"
 )
 
 // Supported lists every capability of this build, advertised in hello and hello_ack.
-var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions}
+var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve}
 
 // Has reports whether caps contains c.
 func Has(caps []string, c string) bool {
@@ -48,6 +50,7 @@ type Envelope struct {
 	AgentState               *AgentStateFrame               `json:"agent_state,omitempty"`
 	WorkspaceListResult      *WorkspaceListResultFrame      `json:"workspace_list_result,omitempty"`
 	WorkspaceReadResult      *WorkspaceReadResultFrame      `json:"workspace_read_result,omitempty"`
+	WorkspaceResolveResult   *WorkspaceResolveResultFrame   `json:"workspace_resolve_result,omitempty"`
 	ExtensionsDiscoverResult *ExtensionsDiscoverResultFrame `json:"extensions_discover_result,omitempty"`
 
 	// Server -> Computer frames
@@ -57,6 +60,7 @@ type Envelope struct {
 	Shutdown           *ShutdownFrame           `json:"shutdown,omitempty"`
 	WorkspaceList      *WorkspaceListFrame      `json:"workspace_list,omitempty"`
 	WorkspaceRead      *WorkspaceReadFrame      `json:"workspace_read,omitempty"`
+	WorkspaceResolve   *WorkspaceResolveFrame   `json:"workspace_resolve,omitempty"`
 	ExtensionsDiscover *ExtensionsDiscoverFrame `json:"extensions_discover,omitempty"`
 }
 
@@ -72,6 +76,8 @@ const (
 	TypeWorkspaceListResult      = "workspace_list_result"
 	TypeWorkspaceRead            = "workspace_read"
 	TypeWorkspaceReadResult      = "workspace_read_result"
+	TypeWorkspaceResolve         = "workspace_resolve"
+	TypeWorkspaceResolveResult   = "workspace_resolve_result"
 	TypeExtensionsDiscover       = "extensions_discover"
 	TypeExtensionsDiscoverResult = "extensions_discover_result"
 )
@@ -163,6 +169,21 @@ type WorkspaceReadResultFrame struct {
 	File      *domain.WorkspaceFileContent `json:"file,omitempty"`
 	ErrorCode string                       `json:"error_code,omitempty"`
 	Error     string                       `json:"error,omitempty"`
+}
+
+type WorkspaceResolveFrame struct {
+	RequestID     string   `json:"request_id"`
+	AgentMemberID string   `json:"agent_member_id"`
+	Paths         []string `json:"paths"`
+	LocalDirs     []string `json:"local_dirs,omitempty"`
+	AllowLocal    bool     `json:"allow_local,omitempty"`
+}
+
+type WorkspaceResolveResultFrame struct {
+	RequestID string                     `json:"request_id"`
+	Results   []domain.ResolvedAgentFile `json:"results,omitempty"`
+	ErrorCode string                     `json:"error_code,omitempty"`
+	Error     string                     `json:"error,omitempty"`
 }
 
 type ExtensionsDiscoverFrame struct {

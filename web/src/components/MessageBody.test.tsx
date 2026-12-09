@@ -1,9 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Member, Task } from "../api";
-import { MessageBody, parseWorkspaceFilePath } from "./MessageBody";
+import { api, type Member, type Task } from "../api";
+import { clearFileResolveCache } from "../fileResolve";
+import { MessageBody, parseCopyablePath, parseLocalFilePath, parseWorkspaceFilePath } from "./MessageBody";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearFileResolveCache();
+  vi.restoreAllMocks();
+});
 
 const lisi: Member = { id: "m-lisi", space_id: "s", kind: "human", display_name: "Lisi", access_level: "owner", created_at: "2026-11-19T10:00:00Z" };
 const sam: Member = { id: "m-sam", space_id: "s", kind: "human", display_name: "Sam", access_level: "member", created_at: "2026-11-19T10:00:00Z" };
@@ -394,5 +399,115 @@ describe("MessageBody <details> collapsible blocks", () => {
     expect(container.querySelector("details")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector("pre")?.textContent).toContain("<details><summary>Inside fence</summary>raw</details>");
+  });
+});
+
+describe("MessageBody verified file resolution and copy-path interaction", () => {
+  it("parses local/copyable paths strictly without misclassifying non-home paths or prose", () => {
+    expect(parseLocalFilePath("~/Workspace/gh/abcdlsj/sumi/web/src/App.tsx")).toBe("~/Workspace/gh/abcdlsj/sumi/web/src/App.tsx");
+    expect(parseLocalFilePath("/Users/alice/workspace/notes.md")).toBe("/Users/alice/workspace/notes.md");
+    expect(parseLocalFilePath("/Applications/Sumi.app/Contents/MacOS/Sumi")).toBeNull();
+    expect(parseLocalFilePath("/tmp/debug.log")).toBeNull();
+
+    expect(parseCopyablePath("/Applications/Sumi.app/Contents/MacOS/Sumi")).toBe("/Applications/Sumi.app/Contents/MacOS/Sumi");
+    expect(parseCopyablePath("~/Workspace/gh/abcdlsj/sumi")).toBe("~/Workspace/gh/abcdlsj/sumi");
+    expect(parseCopyablePath("web/src/components/MessageBody.tsx:42")).toBe("web/src/components/MessageBody.tsx:42");
+    expect(parseCopyablePath("memory/notes/")).toBe("memory/notes/");
+    expect(parseCopyablePath("console.log")).toBeNull();
+    expect(parseCopyablePath("v6.16.0")).toBeNull();
+    expect(parseCopyablePath("go test ./...")).toBeNull();
+  });
+
+  it("only highlights backend-verified workspace, memory, and local files and leaves missing paths plain", async () => {
+    const resolveSpy = vi.spyOn(api, "resolveAgentFiles").mockResolvedValue({
+      results: [
+        { input: "docs/plan.md", scope: "workspace", path: "docs/plan.md" },
+        { input: "MEMORY.md", scope: "memory", path: "MEMORY.md" },
+        { input: "web/src/App.tsx", scope: "local", path: "~/Workspace/gh/abcdlsj/sumi/web/src/App.tsx" },
+        { input: "missing/ghost.ts", scope: "" },
+      ],
+    });
+    const onWorkspace = vi.fn();
+    const onMemory = vi.fn();
+    const onLocal = vi.fn();
+
+    const md = [
+      "Repo `~/Workspace/gh/abcdlsj/sumi`: updated `web/src/App.tsx`, `docs/plan.md`, `MEMORY.md`, and `missing/ghost.ts`.",
+      "Binary `/Applications/Sumi.app/Contents/MacOS/Sumi` and `v6.16.0`.",
+    ].join("\n\n");
+
+    const { container } = render(
+      <MessageBody
+        body={md}
+        members={members}
+        selfID={lisi.id}
+        fileResolveContext={{ spaceSlug: "main", agentID: "m-agent" }}
+        onOpenWorkspaceFile={onWorkspace}
+        onOpenMemoryFile={onMemory}
+        onOpenLocalFile={onLocal}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "web/src/App.tsx" })).toBeTruthy();
+    });
+
+    expect(resolveSpy).toHaveBeenCalledWith(
+      "main",
+      "m-agent",
+      expect.arrayContaining(["web/src/App.tsx", "docs/plan.md", "MEMORY.md", "missing/ghost.ts"]),
+      ["~/Workspace/gh/abcdlsj/sumi"],
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: "docs/plan.md" }));
+    expect(onWorkspace).toHaveBeenCalledWith("docs/plan.md");
+
+    fireEvent.click(screen.getByRole("link", { name: "MEMORY.md" }));
+    expect(onMemory).toHaveBeenCalledWith("MEMORY.md");
+
+    fireEvent.click(screen.getByRole("link", { name: "web/src/App.tsx" }));
+    expect(onLocal).toHaveBeenCalledWith("~/Workspace/gh/abcdlsj/sumi/web/src/App.tsx");
+
+    // Non-existent and non-home paths stay plain code, never highlighted links.
+    expect(screen.queryByRole("link", { name: "missing/ghost.ts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "/Applications/Sumi.app/Contents/MacOS/Sumi" })).toBeNull();
+    expect(container.querySelector('code[data-copyable-path="missing/ghost.ts"]')).not.toBeNull();
+    expect(container.querySelector('code[data-copyable-path="/Applications/Sumi.app/Contents/MacOS/Sumi"]')).not.toBeNull();
+    expect(container.querySelector('code[data-copyable-path="v6.16.0"]')).toBeNull();
+  });
+
+  it("supports hover copy button and double-click copy on both clickable file links and plain code paths", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const onWorkspace = vi.fn();
+
+    render(
+      <MessageBody
+        body="Open `docs/plan.md` or copy `/Applications/Sumi.app/Contents/MacOS/Sumi`."
+        members={members}
+        selfID={lisi.id}
+        onOpenWorkspaceFile={onWorkspace}
+      />,
+    );
+
+    // Clicking the hover copy button copies the path without opening the file.
+    const copyBtn = screen.getByRole("button", { name: "Copy path docs/plan.md" });
+    fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenLastCalledWith("docs/plan.md");
+    expect(onWorkspace).not.toHaveBeenCalled();
+
+    // Double-clicking the clickable file link copies the path without opening.
+    const link = screen.getByRole("link", { name: "docs/plan.md" });
+    fireEvent.doubleClick(link);
+    expect(writeText).toHaveBeenLastCalledWith("docs/plan.md");
+    expect(onWorkspace).not.toHaveBeenCalled();
+
+    // Double-clicking a non-clickable code path copies it.
+    const plainCode = screen.getByText("/Applications/Sumi.app/Contents/MacOS/Sumi");
+    fireEvent.doubleClick(plainCode);
+    expect(writeText).toHaveBeenLastCalledWith("/Applications/Sumi.app/Contents/MacOS/Sumi");
   });
 });

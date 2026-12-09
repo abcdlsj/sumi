@@ -139,6 +139,7 @@ export function AgentWorkspace({
   const [fileError, setFileError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
   const [copiedPath, setCopiedPath] = useState(false);
+  const [copiedSelectedPath, setCopiedSelectedPath] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -278,6 +279,15 @@ export function AgentWorkspace({
     });
   }
 
+  function copySelectedFilePath() {
+    if (!selectedFile) return;
+    const fullPath = rootPath ? `${rootPath.replace(/\/+$/, "")}/${selectedFile}` : selectedFile;
+    void navigator.clipboard?.writeText(fullPath).then(() => {
+      setCopiedSelectedPath(true);
+      window.setTimeout(() => setCopiedSelectedPath(false), 1500);
+    });
+  }
+
   function copyFileContent() {
     if (!fileContent || fileContent.binary || fileContent.encoding === "base64") return;
     void navigator.clipboard?.writeText(fileContent.content).then(() => {
@@ -377,9 +387,19 @@ export function AgentWorkspace({
             <div className="text-footnote font-medium text-fg truncate" title={selectedFile}>
               {fileName}
             </div>
-            {selectedFile.includes("/") && (
-              <div className="text-label font-mono text-fg-4 truncate">{selectedFile}</div>
-            )}
+            <button
+              type="button"
+              onClick={copySelectedFilePath}
+              title={copiedSelectedPath ? "Copied path" : `Copy path: ${rootPath ? `${rootPath.replace(/\/+$/, "")}/${selectedFile}` : selectedFile}`}
+              className="group max-w-full inline-flex items-center gap-1 text-left text-label font-mono text-fg-4 hover:text-fg-2 transition-colors"
+            >
+              <span className="truncate">{selectedFile}</span>
+              {copiedSelectedPath ? (
+                <Check className="size-3 shrink-0 text-work" />
+              ) : (
+                <Copy className="size-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+              )}
+            </button>
           </div>
           {hasPreviewToggle && isText && (
             <div className="p-0.5 rounded-control bg-subtle border border-line flex items-center shrink-0">

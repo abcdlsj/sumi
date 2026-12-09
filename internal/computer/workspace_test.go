@@ -362,3 +362,124 @@ func TestReadLocalFile(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveAgentFiles(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	workDir := filepath.Join(fakeHome, ".sumi", "computer", "agents", "a1", "workspace")
+	memDir := filepath.Join(fakeHome, ".sumi", "computer", "agents", "a1", "memory")
+	repoA := filepath.Join(fakeHome, "Workspace", "sumi")
+	repoB := filepath.Join(fakeHome, "Workspace", "ryn")
+	for _, dir := range []string{
+		filepath.Join(workDir, "docs"),
+		filepath.Join(memDir, "notes"),
+		filepath.Join(repoA, "web", "src"),
+		repoB,
+		filepath.Join(fakeHome, ".ssh"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+
+	write := func(p, content string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+	write(filepath.Join(workDir, "docs", "plan.md"), "# Plan\n")
+	write(filepath.Join(memDir, "MEMORY.md"), "# Memory\n")
+	write(filepath.Join(memDir, "notes", "backlog.md"), "# Backlog\n")
+	write(filepath.Join(repoA, "web", "src", "App.tsx"), "export {};\n")
+	write(filepath.Join(repoA, "README.md"), "# Sumi\n")
+	write(filepath.Join(repoB, "README.md"), "# Ryn\n")
+	write(filepath.Join(repoA, ".env"), "SECRET=1\n")
+	write(filepath.Join(fakeHome, ".ssh", "config"), "Host *\n")
+	if err := os.Symlink(filepath.Join(repoA, "README.md"), filepath.Join(workDir, "link.md")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	absWS := filepath.Join(workDir, "docs", "plan.md")
+	absMem := filepath.Join(memDir, "MEMORY.md")
+
+	got := resolveAgentFiles(
+		workDir,
+		memDir,
+		[]string{
+			"docs/plan.md",
+			"MEMORY.md",
+			"memory/notes/backlog.md",
+			"web/src/App.tsx",
+			"README.md", // ambiguous across repoA and repoB
+			"missing/file.go",
+			"docs", // directory
+			"link.md",
+			"~/Workspace/sumi/web/src/App.tsx",
+			"~/Workspace/sumi/.env",
+			"~/.ssh/config",
+			"/etc/hosts",
+			absWS,
+			absMem,
+		},
+		[]string{"~/Workspace/sumi", "~/Workspace/ryn"},
+		true,
+	)
+
+	byInput := make(map[string]domain.ResolvedAgentFile, len(got))
+	for _, r := range got {
+		byInput[r.Input] = r
+	}
+
+	assertMatch := func(input string, wantScope domain.WorkspaceScope, wantPath string) {
+		t.Helper()
+		r, ok := byInput[input]
+		if !ok {
+			t.Fatalf("missing result for %q", input)
+		}
+		if r.Scope != wantScope || r.Path != wantPath {
+			t.Fatalf("resolve(%q) = {scope:%q path:%q}, want {scope:%q path:%q}", input, r.Scope, r.Path, wantScope, wantPath)
+		}
+	}
+
+	assertMatch("docs/plan.md", domain.ScopeWorkspace, "docs/plan.md")
+	assertMatch("MEMORY.md", domain.ScopeMemory, "MEMORY.md")
+	assertMatch("memory/notes/backlog.md", domain.ScopeMemory, "notes/backlog.md")
+	assertMatch("web/src/App.tsx", domain.ScopeLocal, "~/Workspace/sumi/web/src/App.tsx")
+	assertMatch("README.md", "", "")
+	assertMatch("missing/file.go", "", "")
+	assertMatch("docs", "", "")
+	assertMatch("link.md", "", "")
+	assertMatch("~/Workspace/sumi/web/src/App.tsx", domain.ScopeLocal, "~/Workspace/sumi/web/src/App.tsx")
+	assertMatch("~/Workspace/sumi/.env", "", "")
+	assertMatch("~/.ssh/config", "", "")
+	assertMatch("/etc/hosts", "", "")
+	assertMatch(absWS, domain.ScopeWorkspace, "docs/plan.md")
+	assertMatch(absMem, domain.ScopeMemory, "MEMORY.md")
+
+	// When allowLocal is false, local files and localDirs are not probed, while workspace/memory still resolve.
+	restricted := resolveAgentFiles(
+		workDir,
+		memDir,
+		[]string{"docs/plan.md", "MEMORY.md", absWS, absMem, "web/src/App.tsx", "~/Workspace/sumi/web/src/App.tsx"},
+		[]string{"~/Workspace/sumi"},
+		false,
+	)
+	restrictedByInput := make(map[string]domain.ResolvedAgentFile, len(restricted))
+	for _, r := range restricted {
+		restrictedByInput[r.Input] = r
+	}
+	if restrictedByInput["docs/plan.md"].Scope != domain.ScopeWorkspace {
+		t.Fatalf("expected workspace hit when allowLocal=false, got %+v", restrictedByInput["docs/plan.md"])
+	}
+	if restrictedByInput["MEMORY.md"].Scope != domain.ScopeMemory {
+		t.Fatalf("expected memory hit when allowLocal=false, got %+v", restrictedByInput["MEMORY.md"])
+	}
+	if restrictedByInput[absWS].Scope != domain.ScopeWorkspace || restrictedByInput[absMem].Scope != domain.ScopeMemory {
+		t.Fatalf("expected abs workspace/memory hits when allowLocal=false, got ws=%+v mem=%+v", restrictedByInput[absWS], restrictedByInput[absMem])
+	}
+	if restrictedByInput["web/src/App.tsx"].Scope != "" || restrictedByInput["~/Workspace/sumi/web/src/App.tsx"].Scope != "" {
+		t.Fatalf("expected local paths to stay unresolved when allowLocal=false")
+	}
+}
