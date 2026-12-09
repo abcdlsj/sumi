@@ -6,7 +6,7 @@ options:
   xcodeVersion: "16.0"
 settings:
   base:
-    MARKETING_VERSION: 6.14.0
+    MARKETING_VERSION: 6.16.0
     CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: 5.0
     TARGETED_DEVICE_FAMILY: "1,2"

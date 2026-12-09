@@ -19,7 +19,7 @@ NODE_PKG    ?= pnpm
 # the published release (which would cause the in-app updater to overwrite a newer
 # local build with an older release). Release automation and `VERSION=x.y.z` override it.
 GIT_LATEST_TAG  := $(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)
-VERSION         ?= $(if $(GIT_LATEST_TAG),$(patsubst v%,%,$(GIT_LATEST_TAG)),6.15.0)
+VERSION         ?= $(if $(GIT_LATEST_TAG),$(patsubst v%,%,$(GIT_LATEST_TAG)),6.16.0)
 LDFLAGS         := -X github.com/abcdlsj/sumi/internal/version.Version=$(VERSION)
 
 # Pairing inputs for `make pair`: EMAIL=... PASSWORD=... [SPACE=studio] [DESKTOP_CONFIG=...]
