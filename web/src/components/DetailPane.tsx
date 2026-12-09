@@ -356,7 +356,7 @@ export function ReplyBox({
   uploadingRef.current = draft.uploading;
   const pendingAttachmentsRef = useRef(draft.pending);
   pendingAttachmentsRef.current = draft.pending;
-  const mentions = useMentionPicker({ members, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
+  const mentions = useMentionPicker({ members, allowAll: true, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
 
   useEffect(() => {
     if (!draftKey) return;

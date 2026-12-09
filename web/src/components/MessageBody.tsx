@@ -1177,7 +1177,7 @@ export const MessageBody = memo(function MessageBody({
           return (
             <span
               data-mention="all"
-              className="inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.9em] leading-[1.35] font-medium bg-accent-soft/65 text-fg ring-1 ring-inset ring-accent/20"
+              className="inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.92em] leading-[1.35] font-medium bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25"
             >
               {children}
             </span>
@@ -1189,11 +1189,11 @@ export const MessageBody = memo(function MessageBody({
 
         const isSelf = member.id === selfID;
         const base = isSelf
-          ? "inline-flex items-baseline px-1 rounded-[4px] font-medium bg-accent-soft text-fg transition-colors"
-          : "inline-flex items-baseline px-1 rounded-[4px] font-medium bg-hover text-fg transition-colors";
+          ? "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.92em] leading-[1.35] font-medium bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 transition-colors"
+          : "inline-flex items-baseline px-[5px] py-[0.5px] -my-[0.5px] rounded-chip text-[0.92em] leading-[1.35] font-medium bg-link/12 text-link ring-1 ring-inset ring-link/20 transition-colors";
         const hover = isSelf
-          ? " hover:underline decoration-[1.5px] underline-offset-[3px]"
-          : " hover:bg-press hover:underline decoration-[1.5px] underline-offset-[3px]";
+          ? " hover:ring-accent/45 hover:underline decoration-[1.5px] underline-offset-[3px]"
+          : " hover:bg-link/18 hover:ring-link/35 hover:underline decoration-[1.5px] underline-offset-[3px]";
 
         if (!clickableMember) {
           return (

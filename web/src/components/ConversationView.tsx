@@ -546,6 +546,7 @@ function MessageComposer({
   const mentions = useMentionPicker({
     members: mentionMembers,
     extraMembers: isChannel ? boot.members : [],
+    allowAll: isChannel,
     selfID: boot.current_member.id,
     value: composer,
     onChange: setComposerValue,

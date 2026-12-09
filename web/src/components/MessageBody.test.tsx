@@ -37,12 +37,12 @@ describe("MessageBody @mentions", () => {
     const lin2Btn = screen.getByRole("button", { name: "@Lin_2" });
     const lisiBtn = screen.getByRole("button", { name: "@lisi" });
 
-    // Other members read neutral; only a mention of the viewer carries the accent.
-    expect(linBtn.className).toContain("bg-hover");
+    // Other members use the subtle link tint; mentions of the viewer carry the warm accent.
+    expect(linBtn.className).toContain("bg-link/12");
+    expect(linBtn.className).toContain("text-link");
     expect(linBtn.className).not.toContain("accent");
     expect(lisiBtn.className).toContain("bg-accent-soft");
-    expect(lisiBtn.className).toContain("text-fg");
-    expect(lisiBtn.className).not.toContain("text-accent-text");
+    expect(lisiBtn.className).toContain("text-accent-text");
 
     fireEvent.click(linBtn);
     expect(onSelect).toHaveBeenCalledWith(lin);
@@ -81,9 +81,9 @@ describe("MessageBody @mentions", () => {
     expect(screen.queryByRole("button")).toBeNull();
     const allChip = container.querySelector('[data-mention="all"]');
     expect(allChip?.textContent).toBe("@all");
-    expect(allChip?.className).toContain("bg-accent-soft/65");
-    expect(allChip?.className).toContain("text-fg");
-    expect(allChip?.className).not.toContain("text-accent-text");
+    expect(allChip?.className).toContain("bg-accent-soft");
+    expect(allChip?.className).toContain("text-accent-text");
+    expect(allChip?.className).toContain("ring-accent/25");
   });
 
   it("highlights known #N task refs, skips code/unknown refs, and copies fenced code blocks", async () => {
