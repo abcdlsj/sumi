@@ -106,6 +106,55 @@ func extractAndVerifyBundle(ctx context.Context, archivePath, stageDir, format, 
 	return stagedApp, nil
 }
 
+const updaterRelaunchFunc = `
+find_new_instance() {
+  /bin/ps -Ao pid=,command= 2>/dev/null | while read -r pid cmd; do
+    if [ "$pid" != "$OLD_PID" ]; then
+      case "$cmd" in
+        "$APP_EXE"|"$APP_EXE -psn_"*)
+          echo "$pid"
+          break
+          ;;
+      esac
+    fi
+  done
+}
+
+relaunch_app() {
+  unset LaunchInstanceID XPC_SERVICE_NAME __CFBundleIdentifier || true
+  APP_EXE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$TARGET_APP/Contents/Info.plist" 2>/dev/null || echo "Sumi")
+  APP_EXE="$TARGET_APP/Contents/MacOS/$APP_EXE_NAME"
+  # Let LaunchServices and runningboardd finish tearing down the old GUI instance and WebKit helpers.
+  /bin/sleep 0.4
+  attempt=0
+  while [ "$attempt" -lt 6 ]; do
+    attempt=$((attempt + 1))
+    existing=$(find_new_instance)
+    if [ -n "$existing" ]; then
+      echo "[updater] relaunched pid=$existing (attempt=$attempt)"
+      return 0
+    fi
+    echo "[updater] open -n attempt=$attempt target=$TARGET_APP"
+    if ! /usr/bin/open -n "$TARGET_APP"; then
+      echo "[updater] open -n failed rc=$?, trying open"
+      /usr/bin/open "$TARGET_APP" || echo "[updater] open fallback failed rc=$?"
+    fi
+    wait_i=0
+    while [ "$wait_i" -lt 10 ]; do
+      wait_i=$((wait_i + 1))
+      /bin/sleep 0.1
+      existing=$(find_new_instance)
+      if [ -n "$existing" ]; then
+        echo "[updater] relaunched pid=$existing (attempt=$attempt)"
+        return 0
+      fi
+    done
+  done
+  echo "[updater] failed to relaunch $TARGET_APP after $attempt attempts"
+  return 1
+}
+`
+
 const updaterApplyScript = `#!/bin/sh
 set -eu
 
@@ -139,7 +188,7 @@ fi
 i=0
 while /bin/kill -0 "$OLD_PID" 2>/dev/null; do
   i=$((i + 1))
-  if [ "$i" -ge 150 ]; then
+  if [ "$i" -ge 300 ]; then
     echo "[updater] timed out waiting for old pid $OLD_PID"
     exit 1
   fi
@@ -177,9 +226,24 @@ if ! /bin/mv "$NEW_TMP" "$TARGET_APP"; then
 fi
 
 /bin/rm -rf "$OLD_TMP" "$STAGE_DIR" || true
-
-/usr/bin/open "$TARGET_APP"
+` + updaterRelaunchFunc + `
+relaunch_app
 `
+
+// cleanRelaunchEnv strips LaunchServices/XPC identity variables inherited from
+// the exiting app instance so detached relaunch helpers open a fresh instance.
+func cleanRelaunchEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "LaunchInstanceID=") ||
+			strings.HasPrefix(kv, "XPC_SERVICE_NAME=") ||
+			strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
 
 // spawnDetachedApplyHelper writes and launches the detached apply.sh script
 // that waits for oldPID to exit, swaps targetApp atomically, and relaunches it.
@@ -193,6 +257,7 @@ func spawnDetachedApplyHelper(oldPID int, targetApp, stagedApp, stageDir, expect
 	}
 
 	cmd := exec.Command("/bin/sh", scriptPath, strconv.Itoa(oldPID), targetApp, stagedApp, stageDir, expectedBundleID)
+	cmd.Env = cleanRelaunchEnv(os.Environ())
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
@@ -232,15 +297,27 @@ func statBundleFingerprint(targetApp string) bundleFingerprint {
 const updaterRelaunchScript = `set -eu
 OLD_PID="$1"
 TARGET_APP="$2"
+LOG_DIR="${HOME}/.sumi/logs"
+if [ -d "$LOG_DIR" ] && [ -w "$LOG_DIR" ]; then
+  LOG_FILE="$LOG_DIR/relaunch.log"
+else
+  LOG_FILE="/tmp/sumi-relaunch.log"
+fi
+exec >>"$LOG_FILE" 2>&1
+
+echo "[updater] relaunch start old_pid=$OLD_PID target=$TARGET_APP"
 i=0
 while /bin/kill -0 "$OLD_PID" 2>/dev/null; do
   i=$((i + 1))
-  if [ "$i" -ge 150 ]; then
+  if [ "$i" -ge 300 ]; then
+    echo "[updater] timed out waiting for old pid $OLD_PID"
     exit 1
   fi
   /bin/sleep 0.1
 done
-/usr/bin/open "$TARGET_APP"
+echo "[updater] old pid $OLD_PID exited after ${i} ticks"
+` + updaterRelaunchFunc + `
+relaunch_app
 `
 
 // spawnDetachedRelaunchHelper launches a detached shell that waits for oldPID
@@ -250,6 +327,7 @@ func spawnDetachedRelaunchHelper(oldPID int, targetApp string) error {
 		return errors.New("target app bundle path is empty")
 	}
 	cmd := exec.Command("/bin/sh", "-c", updaterRelaunchScript, "sumi-relaunch", strconv.Itoa(oldPID), targetApp)
+	cmd.Env = cleanRelaunchEnv(os.Environ())
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
