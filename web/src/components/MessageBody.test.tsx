@@ -410,8 +410,10 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
 
     expect(parseCopyablePath("/Applications/Sumi.app/Contents/MacOS/Sumi")).toBe("/Applications/Sumi.app/Contents/MacOS/Sumi");
     expect(parseCopyablePath("~/Workspace/gh/abcdlsj/sumi")).toBe("~/Workspace/gh/abcdlsj/sumi");
-    expect(parseCopyablePath("web/src/components/MessageBody.tsx:42")).toBe("web/src/components/MessageBody.tsx:42");
-    expect(parseCopyablePath("memory/notes/")).toBe("memory/notes/");
+    expect(parseCopyablePath("web/src/components/MessageBody.tsx:42")).toBeNull();
+    expect(parseCopyablePath("memory.md")).toBeNull();
+    expect(parseCopyablePath("memory/notes/")).toBeNull();
+    expect(parseCopyablePath("./local.txt")).toBeNull();
     expect(parseCopyablePath("console.log")).toBeNull();
     expect(parseCopyablePath("v6.16.0")).toBeNull();
     expect(parseCopyablePath("go test ./...")).toBeNull();
@@ -470,15 +472,15 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     fireEvent.click(screen.getByRole("link", { name: "web/src/App.tsx" }));
     expect(onLocal).toHaveBeenCalledWith("~/Workspace/gh/abcdlsj/sumi/web/src/App.tsx");
 
-    // Non-existent and non-home paths stay plain code, never highlighted links.
+    // Non-existent relative paths stay plain code with no copy button; absolute paths remain copyable.
     expect(screen.queryByRole("link", { name: "missing/ghost.ts" })).toBeNull();
     expect(screen.queryByRole("link", { name: "/Applications/Sumi.app/Contents/MacOS/Sumi" })).toBeNull();
-    expect(container.querySelector('code[data-copyable-path="missing/ghost.ts"]')).not.toBeNull();
+    expect(container.querySelector('code[data-copyable-path="missing/ghost.ts"]')).toBeNull();
     expect(container.querySelector('code[data-copyable-path="/Applications/Sumi.app/Contents/MacOS/Sumi"]')).not.toBeNull();
     expect(container.querySelector('code[data-copyable-path="v6.16.0"]')).toBeNull();
   });
 
-  it("copies paths on double-click without rendering inline copy buttons", () => {
+  it("shows hover copy buttons only for file links and absolute paths, with concise tooltips", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -488,27 +490,48 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
 
     render(
       <MessageBody
-        body="Open `docs/plan.md` or copy `/Applications/Sumi.app/Contents/MacOS/Sumi`."
+        body="Open `docs/plan.md`, read [the plan](docs/plan.md), or copy `/Applications/Sumi.app/Contents/MacOS/Sumi`."
         members={members}
         selfID={lisi.id}
         onOpenWorkspaceFile={onWorkspace}
       />,
     );
 
-    // Inline file paths should not render persistent copy buttons.
-    expect(screen.queryByRole("button", { name: /Copy path/i })).toBeNull();
-
-    // Double-clicking the clickable file link copies the path without opening.
+    // Clicking the hover copy button on a clickable file link copies without opening.
     const link = screen.getByRole("link", { name: "docs/plan.md" });
-    fireEvent.doubleClick(link);
+    expect(link.getAttribute("title")).toBe("Click to open");
+    const linkCopyBtn = link.parentElement?.querySelector("button.md-file-copy-btn") as HTMLButtonElement | null;
+    expect(linkCopyBtn).not.toBeNull();
+    expect(linkCopyBtn?.getAttribute("title")).toBe("Copy path");
+    fireEvent.click(linkCopyBtn!);
     expect(writeText).toHaveBeenLastCalledWith("docs/plan.md");
     expect(onWorkspace).not.toHaveBeenCalled();
-    expect(link.closest(".md-file-ref")?.getAttribute("data-copied")).toBe("true");
+    expect(linkCopyBtn?.getAttribute("data-copied")).toBe("true");
+    expect(linkCopyBtn?.getAttribute("title")).toBe("Copied");
 
-    // Double-clicking a non-clickable code path copies it.
-    const plainCode = screen.getByText("/Applications/Sumi.app/Contents/MacOS/Sumi");
-    fireEvent.doubleClick(plainCode);
+    // Markdown links with custom labels reveal the target path on a second line.
+    const labeledLink = screen.getByRole("link", { name: "the plan" });
+    expect(labeledLink.getAttribute("title")).toBe("Click to open\ndocs/plan.md");
+
+    // Bare relative filenames that are not clickable links (e.g. in human messages) do not get a copy button.
+    render(
+      <MessageBody
+        body="Check `memory.md` and `docs/DESIGN.md`, or `/Applications/Sumi.app`."
+        members={members}
+        selfID={lisi.id}
+      />,
+    );
+    expect(screen.getByText("memory.md").closest(".md-file-ref")).toBeNull();
+    expect(screen.getByText("docs/DESIGN.md").closest(".md-file-ref")).toBeNull();
+    expect(screen.getByText("/Applications/Sumi.app").closest(".md-file-ref")).not.toBeNull();
+
+    // Non-clickable absolute paths get a hover copy button without redundant tooltip on the code element.
+    const absCode = screen.getByText("/Applications/Sumi.app/Contents/MacOS/Sumi");
+    expect(absCode.getAttribute("title")).toBeNull();
+    const absCopyBtn = absCode.parentElement?.querySelector("button.md-file-copy-btn") as HTMLButtonElement | null;
+    expect(absCopyBtn).not.toBeNull();
+    fireEvent.click(absCopyBtn!);
     expect(writeText).toHaveBeenLastCalledWith("/Applications/Sumi.app/Contents/MacOS/Sumi");
-    expect(plainCode.closest(".md-file-ref")?.getAttribute("data-copied")).toBe("true");
+    expect(absCopyBtn?.getAttribute("data-copied")).toBe("true");
   });
 });

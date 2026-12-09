@@ -1,5 +1,5 @@
 import { Component, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, FileText } from "lucide-react";
+import { Check, ChevronRight, Copy, FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
@@ -175,8 +175,8 @@ export function parseWorkspaceFilePath(raw: string): string | null {
 }
 
 /**
- * Returns a clean path string when an inline-code token represents a file or directory path
- * that users may want to copy, even when it is not a previewable workspace/local file.
+ * Returns a clean absolute path string (`/...` or `~/...`) when an inline-code token represents
+ * a filesystem path that users may want to copy, even when it is not a previewable file link.
  */
 export function parseCopyablePath(raw: string): string | null {
   const trimmed = raw.trim();
@@ -190,24 +190,14 @@ export function parseCopyablePath(raw: string): string | null {
 
   const segs = stripped.split("/").filter(Boolean);
   if (segs.some((seg) => seg === "." || seg === "..")) {
-    if (!(stripped.startsWith("./") && segs.slice(1).every((seg) => seg !== "." && seg !== ".."))) {
-      return null;
-    }
+    return null;
   }
 
-  if (stripped.startsWith("~/") || stripped.startsWith("./")) {
+  if (stripped.startsWith("~/")) {
     return stripped.length > 2 ? trimmed : null;
   }
   if (stripped.startsWith("/")) {
     return segs.length >= 2 ? trimmed : null;
-  }
-  if (stripped.endsWith("/")) {
-    const body = stripped.slice(0, -1);
-    if (!body || !/^[A-Za-z0-9._/-]+$/.test(body)) return null;
-    return trimmed;
-  }
-  if (parseWorkspaceFilePath(trimmed)) {
-    return trimmed;
   }
   return null;
 }
@@ -1072,12 +1062,20 @@ function remarkDetails() {
   };
 }
 
+function extractPlainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractPlainText).join("");
+  if (node && typeof node === "object" && "props" in node) {
+    return extractPlainText((node as { props?: { children?: ReactNode } }).props?.children);
+  }
+  return "";
+}
+
 function InlineFilePath({
   copyValue,
   href,
   dataAttrName,
   dataAttrValue,
-  title,
   mono = false,
   onOpen,
   children,
@@ -1086,30 +1084,22 @@ function InlineFilePath({
   href?: string;
   dataAttrName?: string;
   dataAttrValue?: string;
-  title?: string;
   mono?: boolean;
   onOpen?: () => void;
   children: ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
-  const clickTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
     };
   }, []);
 
-  const clearClickTimer = () => {
-    if (clickTimerRef.current !== null) {
-      window.clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = null;
-    }
-  };
-
-  const handleCopy = () => {
+  const handleCopy = (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
     const clip = navigator.clipboard;
     if (clip?.writeText) {
       void clip.writeText(copyValue).catch(() => {});
@@ -1124,64 +1114,41 @@ function InlineFilePath({
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
-    if (!onOpen) return;
-    // Keyboard activation or programmatic clicks fire with detail === 0; open immediately.
-    if (e.detail === 0) {
-      clearClickTimer();
-      onOpen();
-      return;
-    }
-    if (e.detail === 1) {
-      clearClickTimer();
-      clickTimerRef.current = window.setTimeout(() => {
-        clickTimerRef.current = null;
-        onOpen();
-      }, 180);
-      return;
-    }
-    clearClickTimer();
-  };
-
-  const handleDoubleClick = (e: MouseEvent<HTMLElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    clearClickTimer();
-    handleCopy();
+    onOpen?.();
   };
 
   const dataProps = dataAttrName && dataAttrValue ? { [dataAttrName]: dataAttrValue } : {};
+  const labelText = !mono && onOpen ? extractPlainText(children).trim() : "";
+  const linkTitle =
+    !mono && labelText && labelText !== copyValue ? `Click to open\n${copyValue}` : "Click to open";
 
   return (
-    <span
-      className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}
-      data-copied={copied ? "true" : undefined}
-    >
+    <span className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}>
       {onOpen ? (
         <a
           href={href}
           {...dataProps}
-          title={title ? `${title} · Double-click to copy path` : "Double-click to copy path"}
+          title={linkTitle}
           onClick={handleLinkClick}
-          onDoubleClick={handleDoubleClick}
           className={mono ? "md-file-link md-file-link--mono" : "md-file-link"}
         >
           {children}
         </a>
       ) : (
-        <code
-          data-copyable-path={copyValue}
-          title={`Double-click to copy ${copyValue}`}
-          onDoubleClick={handleDoubleClick}
-          className="md-file-code"
-        >
+        <code data-copyable-path={copyValue} className="md-file-code">
           {children}
         </code>
       )}
-      {copied && (
-        <span className="md-file-copied" role="status">
-          Copied
-        </span>
-      )}
+      <button
+        type="button"
+        className="md-file-copy-btn"
+        data-copied={copied ? "true" : undefined}
+        aria-label={copied ? "Copied" : `Copy path ${copyValue}`}
+        title={copied ? "Copied" : "Copy path"}
+        onClick={handleCopy}
+      >
+        {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+      </button>
     </span>
   );
 }
@@ -1395,7 +1362,6 @@ export const MessageBody = memo(function MessageBody({
               href={href}
               dataAttrName="data-local-file"
               dataAttrValue={localFile}
-              title={`Preview ${localFile}`}
               onOpen={() => onOpenLocalFileRef.current?.(localFile)}
             >
               {children}
@@ -1410,7 +1376,6 @@ export const MessageBody = memo(function MessageBody({
               href={href}
               dataAttrName="data-memory-file"
               dataAttrValue={memFile}
-              title={`Open ${memFile} in memory`}
               onOpen={() => onOpenMemoryFileRef.current?.(memFile)}
             >
               {children}
@@ -1425,7 +1390,6 @@ export const MessageBody = memo(function MessageBody({
               href={href}
               dataAttrName="data-workspace-file"
               dataAttrValue={wsFile}
-              title={`Open ${wsFile} in workspace`}
               onOpen={() => onOpenWorkspaceFileRef.current?.(wsFile)}
             >
               {children}
@@ -1448,7 +1412,6 @@ export const MessageBody = memo(function MessageBody({
               href={`#local:${encodeURIComponent(localFile)}`}
               dataAttrName="data-local-file"
               dataAttrValue={localFile}
-              title={`Preview ${localFile}`}
               mono
               onOpen={() => onOpenLocalFileRef.current?.(localFile)}
             >
@@ -1464,7 +1427,6 @@ export const MessageBody = memo(function MessageBody({
               href={`#memory:${encodeURIComponent(memFile)}`}
               dataAttrName="data-memory-file"
               dataAttrValue={memFile}
-              title={`Open ${memFile} in memory`}
               mono
               onOpen={() => onOpenMemoryFileRef.current?.(memFile)}
             >
@@ -1480,7 +1442,6 @@ export const MessageBody = memo(function MessageBody({
               href={`#workspace:${encodeURIComponent(wsFile)}`}
               dataAttrName="data-workspace-file"
               dataAttrValue={wsFile}
-              title={`Open ${wsFile} in workspace`}
               mono
               onOpen={() => onOpenWorkspaceFileRef.current?.(wsFile)}
             >

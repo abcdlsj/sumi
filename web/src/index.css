@@ -907,23 +907,46 @@ html.desktop .titlebar-drag textarea {
 .md code.md-file-code:hover {
   background: var(--press);
 }
-.md-file-copied {
+.md-file-copy-btn {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
-  z-index: 20;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--panel);
-  font-family: var(--font-sans);
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 500;
-  white-space: nowrap;
+  right: 0;
+  bottom: calc(100% + 2px);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--line-seam);
+  background: var(--card);
+  color: var(--text-3);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  opacity: 0;
   pointer-events: none;
-  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: opacity 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out, background-color 110ms ease-out;
+}
+.md-file-copy-btn::before {
+  content: "";
+  position: absolute;
+  inset: -4px -4px -8px -4px;
+}
+.md-file-ref:hover > .md-file-copy-btn,
+.md-file-copy-btn:hover,
+.md-file-copy-btn:focus-visible,
+.md-file-copy-btn[data-copied="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.md-file-copy-btn:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.md-file-copy-btn[data-copied="true"] {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 40%, transparent);
 }
 
 /* Sidebar rows: 34px cells, 2px apart, with the highlight drawn on ::before so
