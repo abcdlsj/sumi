@@ -1071,6 +1071,10 @@ function extractPlainText(node: ReactNode): string {
   return "";
 }
 
+function isAbsolutePath(value: string): boolean {
+  return value.startsWith("/") || value.startsWith("~/");
+}
+
 function InlineFilePath({
   copyValue,
   href,
@@ -1090,6 +1094,8 @@ function InlineFilePath({
 }) {
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const labelText = extractPlainText(children).trim();
+  const canCopy = isAbsolutePath(copyValue) && (!mono || isAbsolutePath(labelText));
 
   useEffect(() => {
     return () => {
@@ -1118,9 +1124,22 @@ function InlineFilePath({
   };
 
   const dataProps = dataAttrName && dataAttrValue ? { [dataAttrName]: dataAttrValue } : {};
-  const labelText = !mono && onOpen ? extractPlainText(children).trim() : "";
   const linkTitle =
-    !mono && labelText && labelText !== copyValue ? `Click to open\n${copyValue}` : "Click to open";
+    !mono && onOpen && labelText && labelText !== copyValue ? `Click to open\n${copyValue}` : "Click to open";
+
+  if (onOpen && !canCopy) {
+    return (
+      <a
+        href={href}
+        {...dataProps}
+        title={linkTitle}
+        onClick={handleLinkClick}
+        className={mono ? "md-file-link md-file-link--mono" : "md-file-link"}
+      >
+        {children}
+      </a>
+    );
+  }
 
   return (
     <span className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}>
@@ -1139,16 +1158,18 @@ function InlineFilePath({
           {children}
         </code>
       )}
-      <button
-        type="button"
-        className="md-file-copy-btn"
-        data-copied={copied ? "true" : undefined}
-        aria-label={copied ? "Copied" : `Copy path ${copyValue}`}
-        title={copied ? "Copied" : "Copy path"}
-        onClick={handleCopy}
-      >
-        {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
-      </button>
+      {canCopy && (
+        <button
+          type="button"
+          className="md-file-copy-btn"
+          data-copied={copied ? "true" : undefined}
+          aria-label={copied ? "Copied" : `Copy path ${copyValue}`}
+          title={copied ? "Copied" : "Copy path"}
+          onClick={handleCopy}
+        >
+          {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+        </button>
+      )}
     </span>
   );
 }
