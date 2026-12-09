@@ -805,6 +805,73 @@ html.desktop .titlebar-drag textarea {
   margin: 0.9em 0;
   border-color: var(--line);
 }
+.md-details {
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--subtle);
+}
+.md-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: calc(var(--radius-container) - 1px);
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+.md-details-summary::-webkit-details-marker {
+  display: none;
+}
+.md-details-summary::marker {
+  display: none;
+  content: "";
+}
+.md-details-summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.md-details-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.md-details[open] > .md-details-summary {
+  border-radius: calc(var(--radius-container) - 1px) calc(var(--radius-container) - 1px) 0 0;
+  color: var(--text);
+}
+.md-details-chevron {
+  color: var(--text-3);
+  transition: transform 140ms ease-out, color 100ms ease-out;
+}
+.md-details[open] > .md-details-summary > .md-details-chevron {
+  transform: rotate(90deg);
+  color: var(--text-2);
+}
+.md-details-body {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 calc(var(--radius-container) - 1px) calc(var(--radius-container) - 1px);
+  background: var(--card);
+  color: var(--text);
+}
+.md-details-body > * + * {
+  margin-top: 4px;
+}
+.md.md-doc .md-details {
+  margin: 0.85em 0;
+}
+.md.md-doc .md-details-body {
+  padding: 12px 14px;
+}
+.md.md-doc .md-details-body > * + * {
+  margin-top: 0.75em;
+}
 
 /* Sidebar rows: 34px cells, 2px apart, with the highlight drawn on ::before so
    hover, press and selection share one shape. Glyphs sit 16px from the sidebar edge. */

@@ -310,3 +310,89 @@ describe("MessageBody @mentions", () => {
     expect(onSelectArtifact).toHaveBeenLastCalledWith("art-1");
   });
 });
+
+describe("MessageBody <details> collapsible blocks", () => {
+  it("renders tight <details><summary> blocks with markdown body, local paths, and trailing content", () => {
+    const onOpenLocalFile = vi.fn();
+    const md = [
+      "<details><summary>频率怎么定的 + 护栏 + 发现问题</summary>",
+      "每轮 = 一次失败请求本身已阻塞 ~32s。",
+      "脚本 ~/work/a100_hunt.sh，请 @lin 一起看。",
+      "</details>",
+      "----",
+      "这种是啥文本格式，我们需要做特殊 ui 吗？",
+    ].join("\n");
+
+    const { container } = render(
+      <MessageBody body={md} members={members} selfID={lisi.id} onOpenLocalFile={onOpenLocalFile} onSelectMember={vi.fn()} />,
+    );
+
+    const details = container.querySelector("details.md-details");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+
+    const summary = details?.querySelector("summary.md-details-summary");
+    expect(summary?.textContent).toBe("频率怎么定的 + 护栏 + 发现问题");
+
+    const body = details?.querySelector(".md-details-body");
+    expect(body?.textContent).toContain("每轮 = 一次失败请求本身已阻塞 ~32s");
+    expect(body?.querySelector('[data-mention="Lin"]')).not.toBeNull();
+
+    const fileLink = body?.querySelector('a[data-local-file="~/work/a100_hunt.sh"]');
+    expect(fileLink).not.toBeNull();
+    fireEvent.click(fileLink!);
+    expect(onOpenLocalFile).toHaveBeenCalledWith("~/work/a100_hunt.sh");
+
+    expect(container.querySelector("hr")).not.toBeNull();
+    expect(container.textContent).toContain("这种是啥文本格式，我们需要做特殊 ui 吗？");
+  });
+
+  it("supports open attribute, inline formatting in summary, nested details, and default summary", () => {
+    const md = [
+      '<details open onclick="alert(1)">',
+      "<summary><b>Outer</b> <code>v2</code></summary>",
+      "",
+      "Outer **bold** body.",
+      "",
+      "<details>",
+      "Inner body without summary.",
+      "</details>",
+      "</details>",
+    ].join("\n");
+
+    const { container } = render(<MessageBody body={md} members={members} selfID={lisi.id} />);
+
+    const allDetails = container.querySelectorAll("details.md-details");
+    expect(allDetails).toHaveLength(2);
+
+    const outer = allDetails[0];
+    expect(outer.hasAttribute("open")).toBe(true);
+    expect(outer.getAttribute("onclick")).toBeNull();
+    expect(outer.querySelector("summary strong")?.textContent).toBe("Outer");
+    expect(outer.querySelector("summary code")?.textContent).toBe("v2");
+
+    const inner = allDetails[1];
+    expect(inner.hasAttribute("open")).toBe(false);
+    expect(inner.querySelector("summary")?.textContent).toBe("Details");
+    expect(inner.querySelector(".md-details-body")?.textContent).toContain("Inner body without summary.");
+  });
+
+  it("does not parse details inside fenced code blocks, unclosed tags, or arbitrary raw HTML", () => {
+    const md = [
+      "```html",
+      "<details><summary>Inside fence</summary>raw</details>",
+      "```",
+      "",
+      "<details><summary>Unclosed</summary>",
+      "still plain text",
+      "",
+      "<script>alert(1)</script>",
+    ].join("\n");
+
+    const { container } = render(<MessageBody body={md} members={members} selfID={lisi.id} />);
+
+    expect(container.querySelector("details")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("pre")?.textContent).toContain("<details><summary>Inside fence</summary>raw</details>");
+  });
+});

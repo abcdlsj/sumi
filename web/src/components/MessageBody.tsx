@@ -1,5 +1,5 @@
 import { Component, memo, useMemo, useRef, type ReactNode } from "react";
-import { FileText } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
@@ -179,7 +179,7 @@ interface MdastNode {
   children?: MdastNode[];
   data?: {
     hName?: string;
-    hProperties?: Record<string, string>;
+    hProperties?: Record<string, string | boolean>;
   };
 }
 
@@ -555,6 +555,296 @@ function createRemarkSearchHighlight(query: string, caseSensitive: boolean) {
   };
 }
 
+const DETAILS_SINGLE_RE = /^\s{0,3}<details(\s[^>]*)?>([\s\S]*)<\/details>\s*$/i;
+const DETAILS_OPEN_LINE_RE = /^\s{0,3}<details(\s[^>]*)?>(.*)$/i;
+const DETAILS_CLOSE_LINE_RE = /^\s{0,3}<\/details>\s*$/i;
+const DETAILS_OPEN_ATTR_RE = /(?:^|\s)open(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?(?=\s|$)/i;
+const SUMMARY_SINGLE_RE = /^\s*<summary(?:\s[^>]*)?>([\s\S]*?)<\/summary>([\s\S]*)$/i;
+const SUMMARY_OPEN_RE = /^\s*<summary(?:\s[^>]*)?>(.*)$/i;
+const SUMMARY_CLOSE_RE = /^([\s\S]*?)<\/summary>([\s\S]*)$/i;
+const FENCE_OPEN_RE = /^\s{0,3}(`{3,}|~{3,})/;
+
+function hasOpenAttr(attrs: string | undefined): boolean {
+  if (!attrs) return false;
+  const m = DETAILS_OPEN_ATTR_RE.exec(attrs);
+  if (!m) return false;
+  const val = (m[1] ?? m[2] ?? m[3] ?? "").trim().toLowerCase();
+  return val !== "false";
+}
+
+function normalizeSummaryInline(raw: string): string {
+  return raw
+    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, "**$1**")
+    .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, "*$1*")
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
+    .trim();
+}
+
+function emitDetailsBlock(openAttr: boolean, summaryText: string | null, bodyLines: string[]): string[] {
+  const out: string[] = ["", openAttr ? "<details open>" : "<details>", ""];
+  if (summaryText !== null) {
+    const cleaned = normalizeSummaryInline(summaryText);
+    if (cleaned) {
+      out.push("<summary>", "", cleaned, "", "</summary>", "");
+    }
+  }
+  if (bodyLines.length > 0) {
+    out.push(...bodyLines);
+  }
+  out.push("", "</details>", "");
+  return out;
+}
+
+function normalizeDetailsLines(lines: string[]): string[] {
+  type TopBlock =
+    | { kind: "single"; line: number; openAttr: boolean; inner: string }
+    | { kind: "multi"; openLine: number; closeLine: number; openAttr: boolean; openRest: string };
+
+  const blocksByStart = new Map<number, TopBlock>();
+  const stack: Array<{ line: number; openAttr: boolean; rest: string }> = [];
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fenceChar) {
+      const closeRe = new RegExp(`^\\s{0,3}${fenceChar}{${fenceLen},}\\s*$`);
+      if (closeRe.test(line)) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const fenceMatch = FENCE_OPEN_RE.exec(line);
+    if (fenceMatch) {
+      fenceChar = fenceMatch[1][0];
+      fenceLen = fenceMatch[1].length;
+      continue;
+    }
+
+    const singleMatch = DETAILS_SINGLE_RE.exec(line);
+    if (singleMatch) {
+      if (stack.length === 0) {
+        blocksByStart.set(i, {
+          kind: "single",
+          line: i,
+          openAttr: hasOpenAttr(singleMatch[1]),
+          inner: singleMatch[2],
+        });
+      }
+      continue;
+    }
+
+    const openMatch = DETAILS_OPEN_LINE_RE.exec(line);
+    if (openMatch) {
+      stack.push({ line: i, openAttr: hasOpenAttr(openMatch[1]), rest: openMatch[2] });
+      continue;
+    }
+
+    if (stack.length > 0 && DETAILS_CLOSE_LINE_RE.test(line)) {
+      const entry = stack.pop()!;
+      if (stack.length === 0) {
+        blocksByStart.set(entry.line, {
+          kind: "multi",
+          openLine: entry.line,
+          closeLine: i,
+          openAttr: entry.openAttr,
+          openRest: entry.rest,
+        });
+      }
+    }
+  }
+
+  if (blocksByStart.size === 0) return lines;
+
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const block = blocksByStart.get(i);
+    if (!block) {
+      out.push(lines[i]);
+      continue;
+    }
+
+    if (block.kind === "single") {
+      const sm = SUMMARY_SINGLE_RE.exec(block.inner);
+      if (sm) {
+        const body = sm[2].trim();
+        out.push(...emitDetailsBlock(block.openAttr, sm[1], body ? [body] : []));
+      } else {
+        const body = block.inner.trim();
+        out.push(...emitDetailsBlock(block.openAttr, null, body ? [body] : []));
+      }
+      continue;
+    }
+
+    const innerLines: string[] = [];
+    if (block.openRest.trim()) innerLines.push(block.openRest);
+    for (let j = block.openLine + 1; j < block.closeLine; j++) {
+      innerLines.push(lines[j]);
+    }
+
+    let summaryText: string | null = null;
+    let bodyStart = 0;
+    while (bodyStart < innerLines.length && innerLines[bodyStart].trim() === "") bodyStart++;
+
+    let bodyLines: string[];
+    if (bodyStart < innerLines.length) {
+      const firstLine = innerLines[bodyStart];
+      const singleSum = SUMMARY_SINGLE_RE.exec(firstLine);
+      if (singleSum) {
+        summaryText = singleSum[1];
+        const restAfterSummary = singleSum[2].trim();
+        bodyLines = [
+          ...(restAfterSummary ? [restAfterSummary] : []),
+          ...innerLines.slice(bodyStart + 1),
+        ];
+      } else {
+        const openSum = SUMMARY_OPEN_RE.exec(firstLine);
+        if (openSum) {
+          let closeIdx = -1;
+          let closeBefore = "";
+          let closeAfter = "";
+          for (let k = bodyStart + 1; k < innerLines.length; k++) {
+            const cm = SUMMARY_CLOSE_RE.exec(innerLines[k]);
+            if (cm) {
+              closeIdx = k;
+              closeBefore = cm[1];
+              closeAfter = cm[2].trim();
+              break;
+            }
+          }
+          if (closeIdx !== -1) {
+            summaryText = [openSum[1], ...innerLines.slice(bodyStart + 1, closeIdx), closeBefore]
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .join(" ");
+            bodyLines = [
+              ...(closeAfter ? [closeAfter] : []),
+              ...innerLines.slice(closeIdx + 1),
+            ];
+          } else {
+            bodyLines = innerLines.slice(bodyStart);
+          }
+        } else {
+          bodyLines = innerLines.slice(bodyStart);
+        }
+      }
+    } else {
+      bodyLines = [];
+    }
+
+    const normalizedBody = normalizeDetailsLines(bodyLines);
+    out.push(...emitDetailsBlock(block.openAttr, summaryText, normalizedBody));
+    i = block.closeLine;
+  }
+
+  return out;
+}
+
+/**
+ * Fence-aware pre-normalizer for whitelisted `<details>` / `<summary>` blocks so CommonMark parses
+ * their inner body and adjacent content as full Markdown instead of swallowing them as raw HTML.
+ */
+export function normalizeDetailsBlocks(markdown: string): string {
+  if (!/<details[\s>]/i.test(markdown)) return markdown;
+  return normalizeDetailsLines(markdown.split(/\r?\n/)).join("\n");
+}
+
+const MDAST_DETAILS_OPEN_RE = /^<details(\s+open)?\s*>$/i;
+const MDAST_DETAILS_CLOSE_RE = /^<\/details>$/i;
+const MDAST_SUMMARY_OPEN_RE = /^<summary>$/i;
+const MDAST_SUMMARY_CLOSE_RE = /^<\/summary>$/i;
+
+function isHtmlTag(node: MdastNode, re: RegExp): RegExpExecArray | null {
+  if (node.type !== "html" || typeof node.value !== "string") return null;
+  return re.exec(node.value.trim());
+}
+
+function remarkDetails() {
+  return (tree: MdastNode) => {
+    function walk(node: MdastNode) {
+      if (!node.children || node.type === "code" || node.type === "html") return;
+
+      const out: MdastNode[] = [];
+      const stack: Array<{ openNode: MdastNode; isOpen: boolean; children: MdastNode[] }> = [];
+
+      const pushToCurrent = (child: MdastNode) => {
+        if (stack.length > 0) stack[stack.length - 1].children.push(child);
+        else out.push(child);
+      };
+
+      for (const child of node.children) {
+        const openMatch = isHtmlTag(child, MDAST_DETAILS_OPEN_RE);
+        if (openMatch) {
+          stack.push({ openNode: child, isOpen: Boolean(openMatch[1]), children: [] });
+          continue;
+        }
+
+        if (stack.length > 0 && isHtmlTag(child, MDAST_DETAILS_CLOSE_RE)) {
+          const frame = stack.pop()!;
+          let summaryChildren: MdastNode[] = [{ type: "text", value: "Details" }];
+          let bodyChildren = frame.children;
+
+          if (frame.children.length > 0 && isHtmlTag(frame.children[0], MDAST_SUMMARY_OPEN_RE)) {
+            const closeSumIdx = frame.children.findIndex((c, idx) => idx > 0 && Boolean(isHtmlTag(c, MDAST_SUMMARY_CLOSE_RE)));
+            if (closeSumIdx !== -1) {
+              const rawSummary = frame.children.slice(1, closeSumIdx);
+              if (rawSummary.length === 1 && rawSummary[0].type === "paragraph" && rawSummary[0].children?.length) {
+                summaryChildren = rawSummary[0].children;
+              } else if (rawSummary.length > 0) {
+                summaryChildren = rawSummary.flatMap((n) => (n.type === "paragraph" && n.children ? n.children : [n]));
+              }
+              bodyChildren = frame.children.slice(closeSumIdx + 1);
+            }
+          }
+
+          const detailsChildren: MdastNode[] = [
+            {
+              type: "sumiSummary",
+              data: { hName: "summary" },
+              children: summaryChildren,
+            },
+          ];
+          if (bodyChildren.length > 0) {
+            detailsChildren.push({
+              type: "sumiDetailsBody",
+              data: { hName: "div", hProperties: { className: "md-details-body" } },
+              children: bodyChildren,
+            });
+          }
+
+          const detailsNode: MdastNode = {
+            type: "sumiDetails",
+            data: {
+              hName: "details",
+              hProperties: {
+                "data-sumi-details": "",
+                ...(frame.isOpen ? { open: true } : {}),
+              },
+            },
+            children: detailsChildren,
+          };
+          pushToCurrent(detailsNode);
+          continue;
+        }
+
+        walk(child);
+        pushToCurrent(child);
+      }
+
+      // Defensive flush if an unmatched <details> somehow reached mdast.
+      while (stack.length > 0) {
+        const frame = stack.shift()!;
+        out.push(frame.openNode, ...frame.children);
+      }
+
+      node.children = out;
+    }
+
+    walk(tree);
+  };
+}
+
 export const MessageBody = memo(function MessageBody({
   body,
   members,
@@ -638,7 +928,7 @@ export const MessageBody = memo(function MessageBody({
     const names = membersRef.current.map((m) => m.display_name);
     const nums = tasksRef.current.map((t) => t.number);
     const cacheKey = `${clickableFile ? "1" : "0"}${clickableLocalFile ? "1" : "0"}\u0001${memberSig}\u0001${taskSig}`;
-    const list = [remarkGfm, remarkCjkFriendly, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
+    const list = [remarkGfm, remarkCjkFriendly, remarkDetails, getCachedRemarkRefs(cacheKey, names, nums, clickableFile, clickableLocalFile)];
     if (highlightQuery) {
       list.push(createRemarkSearchHighlight(highlightQuery, highlightCaseSensitive));
     }
@@ -676,6 +966,21 @@ export const MessageBody = memo(function MessageBody({
           <div className="md-table my-2">
             <table>{children}</table>
           </div>
+        );
+      },
+      details({ node: _node, children, open, ...props }) {
+        return (
+          <details {...props} open={Boolean(open)} className="md-details">
+            {children}
+          </details>
+        );
+      },
+      summary({ node: _node, children, ...props }) {
+        return (
+          <summary {...props} className="md-details-summary">
+            <ChevronRight className="md-details-chevron size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">{children}</span>
+          </summary>
         );
       },
       a({ node: _node, children, href, ...props }) {
@@ -922,13 +1227,15 @@ export const MessageBody = memo(function MessageBody({
     [memberByKey, taskByNum, artifactBySlug, attachmentByNum, selfID, clickableMember, clickableTask, clickableArtifact, clickableAttachment, clickableFile, clickableLocalFile, highlightQuery, highlightCaseSensitive],
   );
 
+  const normalizedBody = useMemo(() => normalizeDetailsBlocks(body), [body]);
+
   const rendered = useMemo(
     () => (
       <ReactMarkdown remarkPlugins={plugins} components={components}>
-        {body}
+        {normalizedBody}
       </ReactMarkdown>
     ),
-    [body, plugins, components],
+    [normalizedBody, plugins, components],
   );
 
   return <MarkdownErrorBoundary body={body}>{rendered}</MarkdownErrorBoundary>;
