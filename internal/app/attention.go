@@ -468,7 +468,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		if viewer.Kind == domain.MemberKindAgent && it.NeedsAttention {
 			suppressed := false
 			switch it.Reason {
-			case "task", "thread", "channel":
+			case "task", "thread", "artifact", "channel":
 				if streak, serr := consecutiveAgentTextCount(ctx, s.store.ReadDB(), it.ConversationID, DefaultAgentChainLimit); serr == nil && streak >= DefaultAgentChainLimit {
 					suppressed = true
 				}

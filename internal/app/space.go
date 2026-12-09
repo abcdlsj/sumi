@@ -116,6 +116,9 @@ func (s *Service) ListUserSpaces(ctx context.Context, userID string) ([]domain.S
 		inbox, err := s.ListInbox(ctx, domain.Member{ID: row.memberID, SpaceID: sp.ID, Kind: domain.MemberKindHuman}, "unread")
 		if err == nil {
 			for _, item := range inbox {
+				if item.Kind == domain.ConversationTask && item.TaskStatus.IsTerminal() && !item.NeedsAttention {
+					continue
+				}
 				sp.HasUnread = true
 				if item.NeedsAttention {
 					sp.NeedsAttention = true

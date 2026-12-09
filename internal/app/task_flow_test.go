@@ -485,3 +485,73 @@ func TestTaskUnreadCountAndMarkAllTasksRead(t *testing.T) {
 		t.Fatalf("expected space has_unread=false after mark all read: spaces=%+v err=%v", spaces, err)
 	}
 }
+
+func TestTerminalTaskWithoutMentionDoesNotLightUpSpaceHasUnread(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	ch, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "terminal-dot", Kind: domain.ConversationPublic})
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	agentA, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Ada",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	if err := svc.InviteToChannel(ctx, owner, ch.ID, agentA.ID); err != nil {
+		t.Fatalf("invite agent to channel: %v", err)
+	}
+
+	tk, err := svc.CreateTask(ctx, owner, CreateTaskInput{
+		ChannelID:        ch.ID,
+		Title:            "Finished task",
+		AssigneeMemberID: agentA.ID,
+	})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if _, err := svc.UpdateTaskStatus(ctx, agentA, tk.ID, domain.TaskDone); err != nil {
+		t.Fatalf("mark task done: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, agentA, SendMessageInput{
+		ConversationID: tk.ConversationID,
+		BodyMarkdown:   "Post-done summary without mention",
+	}); err != nil {
+		t.Fatalf("send done msg: %v", err)
+	}
+
+	var ownerUserID string
+	if err := svc.store.ReadDB().QueryRowContext(ctx, `SELECT user_id FROM members WHERE id = ?`, owner.ID).Scan(&ownerUserID); err != nil {
+		t.Fatalf("query owner user_id: %v", err)
+	}
+
+	// Done task without mention must not light up Space has_unread or needs_attention.
+	spaces, err := svc.ListUserSpaces(ctx, ownerUserID)
+	if err != nil || len(spaces) != 1 {
+		t.Fatalf("list spaces: spaces=%+v err=%v", spaces, err)
+	}
+	if spaces[0].HasUnread || spaces[0].NeedsAttention {
+		t.Fatalf("terminal task without mention must not light up space dot: %+v", spaces[0])
+	}
+
+	// Mentioning the owner on the terminal task still triggers both has_unread and needs_attention.
+	if _, err := svc.SendMessage(ctx, agentA, SendMessageInput{
+		ConversationID: tk.ConversationID,
+		BodyMarkdown:   "@" + owner.DisplayName + " please double-check",
+	}); err != nil {
+		t.Fatalf("send mention msg: %v", err)
+	}
+	spaces, err = svc.ListUserSpaces(ctx, ownerUserID)
+	if err != nil || len(spaces) != 1 {
+		t.Fatalf("list spaces after mention: spaces=%+v err=%v", spaces, err)
+	}
+	if !spaces[0].HasUnread || !spaces[0].NeedsAttention {
+		t.Fatalf("terminal task with mention must light up space dot: %+v", spaces[0])
+	}
+}

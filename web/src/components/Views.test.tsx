@@ -419,4 +419,39 @@ describe("InboxView and TasksView polish", () => {
     await waitFor(() => expect(markAllSpy).toHaveBeenCalledWith("studio"));
     expect(invSpy).toHaveBeenCalledWith({ queryKey: ["me"] });
   });
+
+  it("shows Unfollow action for followed artifact items in InboxView", async () => {
+    vi.spyOn(api, "listInbox").mockResolvedValue({
+      items: [
+        {
+          conversation_id: "conv-art-1",
+          kind: "artifact",
+          title: "Design RFC",
+          artifact_id: "art-1",
+          artifact_slug: "design-rfc",
+          unread_count: 1,
+          mention_count: 0,
+          needs_attention: true,
+          reason: "artifact",
+          latest_seq: 2,
+          latest_author_name: "Kira",
+          latest_preview: "Updated section 2",
+          latest_at: "2026-11-19T10:30:00Z",
+          following: true,
+          notify_level: "mentions",
+        },
+      ],
+    });
+    const followSpy = vi.spyOn(api, "setFollowing").mockResolvedValue({ ok: true });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <InboxView spaceSlug="studio" filter="needs_me" onFilter={vi.fn()} onOpenConversation={vi.fn()} onOpenDetail={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const unfollowBtn = await screen.findByRole("button", { name: "Unfollow" });
+    fireEvent.click(unfollowBtn);
+    await waitFor(() => expect(followSpy).toHaveBeenCalledWith("studio", "conv-art-1", false));
+  });
 });

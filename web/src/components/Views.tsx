@@ -248,7 +248,7 @@ export function InboxView({
                     {formatShortTime(it.latest_at)}
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    {(it.kind === "thread" || it.kind === "task") && it.following && (
+                    {(it.kind === "thread" || it.kind === "task" || it.kind === "artifact") && it.following && (
                       <Button variant="ghost" size="sm" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() => dismiss(it, () => api.setFollowing(spaceSlug, it.conversation_id, false))}>
                         Unfollow
                       </Button>

@@ -869,3 +869,88 @@ func TestAgentToAgentDMSlidingWindowAndHumanDMUnaffected(t *testing.T) {
 		t.Fatalf("human DM must never emit pause notices, got %d", got)
 	}
 }
+
+func TestArtifactAgentChainLimitSuppressesAgentInboxAttention(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	cato, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Cato",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Cato: %v", err)
+	}
+	iris, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Iris",
+		RoleText:     "Reviewer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create Iris: %v", err)
+	}
+
+	art, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Title:        "Design RFC",
+		BodyMarkdown: "# RFC\nInitial draft.",
+	})
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	art, err = svc.EnsureArtifactConversation(ctx, owner, art.ID)
+	if err != nil {
+		t.Fatalf("ensure artifact conversation: %v", err)
+	}
+	if err := svc.SetFollowing(ctx, cato, art.ConversationID, true); err != nil {
+		t.Fatalf("cato follow artifact: %v", err)
+	}
+	if err := svc.SetFollowing(ctx, iris, art.ConversationID, true); err != nil {
+		t.Fatalf("iris follow artifact: %v", err)
+	}
+
+	// Send DefaultAgentChainLimit consecutive agent comments on the artifact.
+	for i := 1; i <= DefaultAgentChainLimit; i++ {
+		sender := cato
+		if i%2 == 0 {
+			sender = iris
+		}
+		if _, err := svc.SendMessage(ctx, sender, SendMessageInput{
+			ConversationID: art.ConversationID,
+			BodyMarkdown:   fmt.Sprintf("Artifact agent comment %d", i),
+		}); err != nil {
+			t.Fatalf("artifact comment %d: %v", i, err)
+		}
+	}
+
+	// Agent inbox needs_me should suppress the paused artifact; unread should downgrade it.
+	needsMe, err := svc.ListInbox(ctx, cato, "needs_me")
+	if err != nil {
+		t.Fatalf("cato needs_me: %v", err)
+	}
+	for _, it := range needsMe {
+		if it.ConversationID == art.ConversationID {
+			t.Fatalf("paused artifact must be suppressed from agent needs_me inbox: %+v", it)
+		}
+	}
+	unread, err := svc.ListInbox(ctx, cato, "unread")
+	if err != nil {
+		t.Fatalf("cato unread: %v", err)
+	}
+	found := false
+	for _, it := range unread {
+		if it.ConversationID == art.ConversationID {
+			found = true
+			if it.NeedsAttention || it.Reason != "unread" {
+				t.Fatalf("paused artifact in unread must downgrade to non-attention unread, got %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected artifact in cato unread inbox")
+	}
+}
