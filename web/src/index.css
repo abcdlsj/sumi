@@ -634,7 +634,7 @@ html.desktop .titlebar-drag textarea {
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
-  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent);
   transition: text-decoration-color 120ms ease-out;
 }
 .md a:hover {
@@ -874,87 +874,56 @@ html.desktop .titlebar-drag textarea {
 }
 
 .md-file-ref {
+  position: relative;
   display: inline;
-  font-family: var(--font-mono);
-  font-size: 0.875em;
-  padding: 1px 3px 1px 5px;
-  border-radius: 5px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-  transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
-}
-.md-file-ref--link {
-  color: var(--link);
-  background: color-mix(in srgb, var(--link) 11%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--link) 22%, transparent);
-}
-.md-file-ref--link:hover {
-  background: color-mix(in srgb, var(--link) 17%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--link) 38%, transparent);
-}
-.md-file-ref--path {
-  color: var(--text);
-  background: var(--subtle);
-  box-shadow: inset 0 0 0 1px var(--line-seam);
-}
-.md-file-ref--path:hover {
-  background: var(--hover);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .md a.md-file-link {
-  color: inherit;
-  text-decoration: none;
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2.5px;
+  text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent);
+  border-radius: 3px;
+  transition: text-decoration-color 120ms ease-out, background-color 120ms ease-out;
+}
+.md a.md-file-link--mono {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
 }
 .md a.md-file-link code {
   background: transparent;
   padding: 0;
   border-radius: 0;
   font-size: inherit;
+  color: inherit;
 }
 .md a.md-file-link:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
-  text-decoration-color: color-mix(in srgb, var(--link) 60%, transparent);
+  text-decoration-color: currentColor;
+  background: color-mix(in srgb, var(--link) 10%, transparent);
 }
 .md code.md-file-code {
-  font-family: inherit;
-  font-size: inherit;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
+  transition: background-color 110ms ease-out;
 }
-.md-file-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: -0.14em;
-  width: 16px;
-  height: 16px;
-  margin-left: 3px;
-  border-radius: 3px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  opacity: 0.45;
-  cursor: pointer;
-  transition: opacity 110ms ease-out, background-color 110ms ease-out;
+.md code.md-file-code:hover {
+  background: var(--press);
 }
-.md-file-ref--path .md-file-copy-btn {
-  color: var(--text-3);
-  opacity: 0.6;
-}
-.md-file-ref:hover > .md-file-copy-btn,
-.md-file-copy-btn:focus-visible {
-  opacity: 0.85;
-}
-.md-file-copy-btn:hover {
-  opacity: 1;
-  background: color-mix(in srgb, currentColor 14%, transparent);
-}
-.md-file-copy-btn[data-copied="true"] {
-  opacity: 1;
+.md-file-copied {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--panel);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-sm);
 }
 
 /* Sidebar rows: 34px cells, 2px apart, with the highlight drawn on ::before so

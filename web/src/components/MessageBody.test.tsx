@@ -415,6 +415,9 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     expect(parseCopyablePath("console.log")).toBeNull();
     expect(parseCopyablePath("v6.16.0")).toBeNull();
     expect(parseCopyablePath("go test ./...")).toBeNull();
+    expect(parseCopyablePath("/Applications/...")).toBeNull();
+    expect(parseCopyablePath("memory/notes/...")).toBeNull();
+    expect(parseCopyablePath("../secret.txt")).toBeNull();
   });
 
   it("only highlights backend-verified workspace, memory, and local files and leaves missing paths plain", async () => {
@@ -475,7 +478,7 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     expect(container.querySelector('code[data-copyable-path="v6.16.0"]')).toBeNull();
   });
 
-  it("supports hover copy button and double-click copy on both clickable file links and plain code paths", () => {
+  it("copies paths on double-click without rendering inline copy buttons", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -492,21 +495,20 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
       />,
     );
 
-    // Clicking the hover copy button copies the path without opening the file.
-    const copyBtn = screen.getByRole("button", { name: "Copy path docs/plan.md" });
-    fireEvent.click(copyBtn);
-    expect(writeText).toHaveBeenLastCalledWith("docs/plan.md");
-    expect(onWorkspace).not.toHaveBeenCalled();
+    // Inline file paths should not render persistent copy buttons.
+    expect(screen.queryByRole("button", { name: /Copy path/i })).toBeNull();
 
     // Double-clicking the clickable file link copies the path without opening.
     const link = screen.getByRole("link", { name: "docs/plan.md" });
     fireEvent.doubleClick(link);
     expect(writeText).toHaveBeenLastCalledWith("docs/plan.md");
     expect(onWorkspace).not.toHaveBeenCalled();
+    expect(link.closest(".md-file-ref")?.getAttribute("data-copied")).toBe("true");
 
     // Double-clicking a non-clickable code path copies it.
     const plainCode = screen.getByText("/Applications/Sumi.app/Contents/MacOS/Sumi");
     fireEvent.doubleClick(plainCode);
     expect(writeText).toHaveBeenLastCalledWith("/Applications/Sumi.app/Contents/MacOS/Sumi");
+    expect(plainCode.closest(".md-file-ref")?.getAttribute("data-copied")).toBe("true");
   });
 });

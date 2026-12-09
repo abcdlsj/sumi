@@ -1,5 +1,5 @@
 import { Component, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Check, ChevronRight, Copy, FileText } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
@@ -183,15 +183,22 @@ export function parseCopyablePath(raw: string): string | null {
   if (!trimmed || trimmed.length > 320) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return null;
   if (/[\s\\*?<>|"'()[\]{};&$!=,\0]/.test(trimmed)) return null;
+  if (trimmed.includes("...") || trimmed.includes("…")) return null;
 
   const stripped = stripFileAnchor(trimmed);
   if (!stripped) return null;
+
+  const segs = stripped.split("/").filter(Boolean);
+  if (segs.some((seg) => seg === "." || seg === "..")) {
+    if (!(stripped.startsWith("./") && segs.slice(1).every((seg) => seg !== "." && seg !== ".."))) {
+      return null;
+    }
+  }
 
   if (stripped.startsWith("~/") || stripped.startsWith("./")) {
     return stripped.length > 2 ? trimmed : null;
   }
   if (stripped.startsWith("/")) {
-    const segs = stripped.split("/").filter(Boolean);
     return segs.length >= 2 ? trimmed : null;
   }
   if (stripped.endsWith("/")) {
@@ -1071,6 +1078,7 @@ function InlineFilePath({
   dataAttrName,
   dataAttrValue,
   title,
+  mono = false,
   onOpen,
   children,
 }: {
@@ -1079,6 +1087,7 @@ function InlineFilePath({
   dataAttrName?: string;
   dataAttrValue?: string;
   title?: string;
+  mono?: boolean;
   onOpen?: () => void;
   children: ReactNode;
 }) {
@@ -1143,7 +1152,10 @@ function InlineFilePath({
   const dataProps = dataAttrName && dataAttrValue ? { [dataAttrName]: dataAttrValue } : {};
 
   return (
-    <span className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}>
+    <span
+      className={onOpen ? "md-file-ref md-file-ref--link" : "md-file-ref md-file-ref--path"}
+      data-copied={copied ? "true" : undefined}
+    >
       {onOpen ? (
         <a
           href={href}
@@ -1151,7 +1163,7 @@ function InlineFilePath({
           title={title ? `${title} · Double-click to copy path` : "Double-click to copy path"}
           onClick={handleLinkClick}
           onDoubleClick={handleDoubleClick}
-          className="md-file-link"
+          className={mono ? "md-file-link md-file-link--mono" : "md-file-link"}
         >
           {children}
         </a>
@@ -1165,22 +1177,11 @@ function InlineFilePath({
           {children}
         </code>
       )}
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={copied ? `Copied ${copyValue}` : `Copy path ${copyValue}`}
-        title={copied ? "Copied" : `Copy ${copyValue}`}
-        data-copied={copied ? "true" : undefined}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          clearClickTimer();
-          handleCopy();
-        }}
-        className="md-file-copy-btn"
-      >
-        {copied ? <Check className="size-[11px] text-work" /> : <Copy className="size-[11px]" />}
-      </button>
+      {copied && (
+        <span className="md-file-copied" role="status">
+          Copied
+        </span>
+      )}
     </span>
   );
 }
@@ -1448,6 +1449,7 @@ export const MessageBody = memo(function MessageBody({
               dataAttrName="data-local-file"
               dataAttrValue={localFile}
               title={`Preview ${localFile}`}
+              mono
               onOpen={() => onOpenLocalFileRef.current?.(localFile)}
             >
               {children}
@@ -1463,6 +1465,7 @@ export const MessageBody = memo(function MessageBody({
               dataAttrName="data-memory-file"
               dataAttrValue={memFile}
               title={`Open ${memFile} in memory`}
+              mono
               onOpen={() => onOpenMemoryFileRef.current?.(memFile)}
             >
               {children}
@@ -1478,6 +1481,7 @@ export const MessageBody = memo(function MessageBody({
               dataAttrName="data-workspace-file"
               dataAttrValue={wsFile}
               title={`Open ${wsFile} in workspace`}
+              mono
               onOpen={() => onOpenWorkspaceFileRef.current?.(wsFile)}
             >
               {children}
