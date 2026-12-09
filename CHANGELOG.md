@@ -2,6 +2,23 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.16.0] - 2026-12-09
+
+This release adds whitelisted `<details>`/`<summary>` collapsible blocks in Markdown messages, per-agent Claude model and effort overrides, and a desktop sidebar Reload pill when `Sumi.app` is replaced on disk, alongside macOS relaunch hardening, UI/icon polish, and attention/inbox fixes.
+
+### Added
+- **Collapsible `<details>`/`<summary>` Markdown blocks**: Safely renders whitelisted `<details>` and `<summary>` blocks in messages (including `open`, nested blocks, inline summary formatting, and full Markdown/mention/file-link rendering inside) without enabling raw HTML.
+- **Per-agent Claude model & effort overrides**: Added `claude_model` and `claude_effort` configuration support in the Claude driver and agent settings UI.
+- **Desktop sidebar Reload pill**: Automatically detects when the local `Sumi.app` bundle is replaced on disk and shows a one-click Reload pill in the sidebar.
+
+### Changed
+- **Sidebar & web surface polish**: Refined the sidebar reconnecting bar into a docked strip with an inline server trigger, switched `UpdatePill` from Unicode glyphs to kubai icons, and added subtle dark top inset highlights, quint motion curve, press scale, and balanced headings.
+
+### Fixed
+- **macOS app relaunch reliability**: Hardened the macOS `Reload` and auto-update relaunch helper against LaunchServices teardown races by stripping inherited launch env vars, retrying with `open -n`, and verifying the new process PID.
+- **Attention & inbox consistency**: Aligned the artifact chain limit, inbox unfollow behavior, and terminal task space unread dots.
+- **Makefile default version**: Derived the default `Makefile` `VERSION` from the latest git tag.
+
 ## [6.15.0] - 2026-12-08
 
 This release migrates web icons to kubai-icons, polishes menus, Settings, Members drawer, and floating surfaces, defaults newly joined channel agents to all-message notifications with an inline notification switcher, accelerates iOS built-in Tailnet startup and foreground reconnect, and adds automatic cleanup for old release and session files.
