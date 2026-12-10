@@ -21,7 +21,6 @@ const (
 	notesNoticeGrowthFiles    = 4
 
 	recycleWarnRatio           = 0.75
-	recycleWindowRatio         = 0.85
 	recycleNoticeCooldownTurns = 3
 )
 
@@ -245,8 +244,7 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 	case domain.ACPProviderPi, domain.ACPProviderClaude, domain.ACPProviderCodex:
 		hardLimit = ryndriver.DefaultHardRecycleTokens
 	}
-	effWindow := minPositive(spec.DriverConfig.ContextWindow, s.LastContextWindow)
-	hardCeiling := capByWindow(effWindow, hardLimit, recycleWindowRatio)
+	hardCeiling := ryndriver.HardRecycleCeiling(spec.DriverConfig.ContextWindow, s.LastContextWindow, hardLimit)
 	if hardCeiling <= 0 {
 		return sessionRecycleSnapshot{}
 	}
@@ -261,29 +259,4 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 		hardCeiling:   hardCeiling,
 		approaching:   warnAt > 0 && s.LastContextTokens >= warnAt,
 	}
-}
-
-func minPositive(a, b int) int {
-	switch {
-	case a > 0 && b > 0:
-		return min(a, b)
-	case a > 0:
-		return a
-	case b > 0:
-		return b
-	default:
-		return 0
-	}
-}
-
-func capByWindow(window, limit int, ratio float64) int {
-	if limit <= 0 {
-		return 0
-	}
-	if window > 0 {
-		if c := int(float64(window) * ratio); c > 0 && c < limit {
-			return c
-		}
-	}
-	return limit
 }

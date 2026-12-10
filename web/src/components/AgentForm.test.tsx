@@ -146,9 +146,9 @@ describe("AgentForm", () => {
     fireEvent.change(screen.getByLabelText(/Custom command/), { target: { value: "/usr/local/bin/claude --profile work" } });
     fireEvent.click(screen.getByRole("radio", { name: /Claude Code/ }));
     expect((screen.getByLabelText(/Custom command/) as HTMLInputElement).placeholder).not.toMatch(/\bak\b/i);
-    fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "64000" } });
+    fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "100000" } });
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
-    expect(await screen.findByText(/between 100000 and 1000000/)).toBeTruthy();
+    expect(await screen.findByText(/between 134000 and 1000000/)).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText(/Context window/), { target: { value: "200000" } });

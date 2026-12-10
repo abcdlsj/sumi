@@ -134,12 +134,14 @@ type DriverConfig struct {
 	SkillDirs  []string          `json:"skill_dirs,omitempty"`
 }
 
-// Context window bounds; Claude Code only accepts auto-compact windows of 100k to 1M tokens.
+// Context window bounds; Claude Code requires CLAUDE_CODE_AUTO_COMPACT_WINDOW >= 100k,
+// so a 134k minimum keeps the 75% auto-compact threshold >= 100k and below the 85% hard recycle ceiling.
 const (
-	MinContextWindow       = 16_000
-	MaxContextWindow       = 10_000_000
-	MinClaudeContextWindow = 100_000
-	MaxClaudeContextWindow = 1_000_000
+	MinContextWindow           = 16_000
+	MaxContextWindow           = 10_000_000
+	MinClaudeAutoCompactWindow = 100_000
+	MinClaudeContextWindow     = 134_000
+	MaxClaudeContextWindow     = 1_000_000
 )
 
 // NormalizeDriverConfig validates cfg for kind and returns a copy holding only the fields of that kind.

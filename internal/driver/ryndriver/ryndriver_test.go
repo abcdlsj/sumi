@@ -229,6 +229,122 @@ func TestAgyPerModelHardRecycleAndColdRecycle(t *testing.T) {
 	}
 }
 
+func TestClaudeContextWindowAutoCompactAndOccupancyTracking(t *testing.T) {
+	home := t.TempDir()
+	workDir := filepath.Join(home, "workspace")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var capturedEnv map[string]string
+	opens := 0
+	drv := New(Config{
+		Provider:      domain.ACPProviderClaude,
+		HomeDir:       home,
+		SessionFile:   filepath.Join(home, "claude-session.json"),
+		ContextWindow: 600_000,
+		OpenFunc: func(ctx context.Context, cfg ryn.Config) (ryn.Session, error) {
+			opens++
+			capturedEnv = cfg.Env
+			return ryntesting.NewFakeSession(ctx, ryntesting.FakeConfig{
+				Provider: ryn.ProviderClaude,
+				Model:    "claude-sonnet-4-6",
+				Turns: []ryntesting.ScriptedTurn{
+					{
+						// Cumulative billing tokens (650k) exceed 510k hard ceiling,
+						// but true context occupancy via ContextRatio is 420k (<= 510k): must NOT recycle.
+						Text: "turn 1",
+						Usage: ryn.Usage{
+							InputTokens:         50_000,
+							CachedInputTokens:   600_000,
+							OutputTokens:        1_200,
+							ContextWindowTokens: 1_000_000,
+							ContextRatio:        0.42,
+						},
+					},
+					{
+						// Occupancy reaches 520k (> 85% of configured 600k = 510k): must recycle.
+						Text: "turn 2",
+						Usage: ryn.Usage{
+							InputTokens:         20_000,
+							CachedInputTokens:   500_000,
+							OutputTokens:        800,
+							ContextWindowTokens: 1_000_000,
+							ContextRatio:        0.52,
+						},
+					},
+				},
+			}, cfg), nil
+		},
+	})
+	defer drv.Close()
+
+	res1, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: "1", WorkDir: workDir})
+	if err != nil {
+		t.Fatalf("turn 1: %v", err)
+	}
+	if capturedEnv["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != "450000" {
+		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW = %q, want 450000 (75%% of 600k)", capturedEnv["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
+	}
+	if res1.InputTokens != 650_000 {
+		t.Fatalf("TurnResult.InputTokens = %d, want 650000 billing total", res1.InputTokens)
+	}
+	if drv.ContextTokens() != 420_000 {
+		t.Fatalf("ContextTokens = %d, want 420000 from ContextRatio*ContextWindowTokens", drv.ContextTokens())
+	}
+	if drv.ShouldRecycle() {
+		t.Fatalf("420k occupancy should stay below 510k hard ceiling for explicit 600k window")
+	}
+
+	// Turn 2 crosses 510k -> recycles session and removes session file.
+	if _, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: "2", WorkDir: workDir}); err != nil {
+		t.Fatalf("turn 2: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "claude-session.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected claude session recycled above 510k, err=%v", err)
+	}
+	if opens != 1 {
+		t.Fatalf("expected 1 open across both turns before recycle, got %d", opens)
+	}
+}
+
+func TestAgyContextWindowOverridesHostAutoCompactEnv(t *testing.T) {
+	home := t.TempDir()
+	workDir := filepath.Join(home, "workspace")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var capturedEnv map[string]string
+	drv := New(Config{
+		Provider:      domain.ACPProviderAgy,
+		HomeDir:       home,
+		Model:         "gemini-4-neon",
+		ContextWindow: 300_000,
+		OpenFunc: func(ctx context.Context, cfg ryn.Config) (ryn.Session, error) {
+			capturedEnv = cfg.Env
+			return ryntesting.NewFakeSession(ctx, ryntesting.FakeConfig{
+				Provider: ryn.ProviderAgy,
+				Model:    "gemini-4-neon",
+				Turns:    []ryntesting.ScriptedTurn{{Text: "ok"}},
+			}, cfg), nil
+		},
+	})
+	defer drv.Close()
+
+	_, err := drv.RunTurn(context.Background(), driver.TurnInput{
+		UserPrompt: "hi",
+		WorkDir:    workDir,
+		Env:        []string{"AGY_CLI_AUTO_COMPACT_OVERRIDE=999999"},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if capturedEnv["AGY_CLI_AUTO_COMPACT_OVERRIDE"] != "225000" {
+		t.Fatalf("AGY_CLI_AUTO_COMPACT_OVERRIDE = %q, want 225000 (75%% of 300k overriding host env)", capturedEnv["AGY_CLI_AUTO_COMPACT_OVERRIDE"])
+	}
+}
+
 func TestMapErrorClassifications(t *testing.T) {
 	cases := []struct {
 		err  error

@@ -258,5 +258,22 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 		if len(got) != 1 || !strings.Contains(got[0], "~135K/170K tokens") {
 			t.Fatalf("expected claude custom-window 135K/170K recycle notice, got %v", got)
 		}
+
+		// Explicit 600K context_window on a 1M model raises hard ceiling to 85% (510K) instead of clamping at 400K.
+		claudeBigSpec := protocol.AssignedAgentSpec{
+			DriverKind:   domain.DriverACP,
+			DriverConfig: domain.DriverConfig{Provider: domain.ACPProviderClaude, ContextWindow: 600_000},
+		}
+		writeSession(t, home, "claude-session.json", map[string]any{
+			"session_id":          "c2",
+			"last_active_at":      now.Add(-2 * time.Minute).Format(time.RFC3339Nano),
+			"last_context_tokens": 390_000,
+			"last_context_window": 1_000_000,
+		})
+		var claudeBigTracker turnHygieneTracker
+		got = claudeBigTracker.applySnapshot(collectTurnHygieneSnapshot(claudeBigSpec, home, memDir, now))
+		if len(got) != 1 || !strings.Contains(got[0], "~390K/510K tokens") {
+			t.Fatalf("expected claude explicit 600K window 390K/510K recycle notice, got %v", got)
+		}
 	})
 }

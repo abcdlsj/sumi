@@ -77,7 +77,7 @@ func TestNormalizeDriverConfig(t *testing.T) {
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}, "",
 			DriverConfig{Provider: "codex", ContextWindow: 272_000}},
 		{"acp claude context window range", DriverACP,
-			DriverConfig{Provider: "claude", ContextWindow: 64_000}, "between 100000 and 1000000", DriverConfig{}},
+			DriverConfig{Provider: "claude", ContextWindow: 100_000}, "between 134000 and 1000000", DriverConfig{}},
 		{"acp pi context window too small", DriverACP,
 			DriverConfig{Provider: "pi", ContextWindow: 1_000}, "driver_config.context_window", DriverConfig{}},
 		{"acp context window needs provider", DriverACP,

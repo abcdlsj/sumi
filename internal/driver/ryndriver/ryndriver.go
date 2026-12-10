@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,8 +31,25 @@ const (
 	DefaultColdRecycleIdle      = 60 * time.Minute
 	DefaultColdRecycleMinTokens = 64_000
 
-	recycleWindowRatio = 0.85
+	autoCompactWindowRatio = 0.75
+	recycleWindowRatio     = 0.85
 )
+
+// HardRecycleCeiling computes the hard session recycle ceiling in tokens.
+// When configuredWindow > 0, the user explicitly declared the agent's context window so
+// the ceiling tracks 85% of min(configuredWindow, observedWindow) without clamping down
+// to defaultLimit. When configuredWindow == 0, defaultLimit acts as the safety ceiling,
+// further clamped to 85% of observedWindow when known.
+func HardRecycleCeiling(configuredWindow, observedWindow, defaultLimit int) int {
+	if defaultLimit <= 0 {
+		return 0
+	}
+	effWindow := minPositive(configuredWindow, observedWindow)
+	if configuredWindow > 0 && effWindow > 0 {
+		return int(float64(effWindow) * recycleWindowRatio)
+	}
+	return capByWindow(effWindow, defaultLimit, recycleWindowRatio)
+}
 
 // ModelHardRecycleDefault returns the recommended turn-end session recycle ceiling for an agy model slug.
 func ModelHardRecycleDefault(model string) int {
@@ -189,10 +207,9 @@ func (d *Driver) ActiveModel() string {
 func (d *Driver) ShouldRecycle() bool {
 	d.mu.Lock()
 	tokens := d.lastContextTokens
-	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
-	model := d.resolvedModelLocked()
+	ceiling := d.hardRecycleCeilingLocked()
 	d.mu.Unlock()
-	return shouldHardRecycle(tokens, effWindow, d.hardLimitForModel(model))
+	return ceiling > 0 && tokens > ceiling
 }
 
 // Compact triggers explicit context compaction on providers that support it (e.g., pi).
@@ -273,14 +290,20 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 	if toolCalls == 0 && res.Metrics.ToolCalls > 0 {
 		toolCalls = int(res.Metrics.ToolCalls)
 	}
-	ctxTokens := int(res.Usage.InputTokens + res.Usage.CachedInputTokens)
+	billingInputTokens := int(res.Usage.InputTokens + res.Usage.CachedInputTokens)
 	ctxWindow := int(res.Usage.ContextWindowTokens)
+	ctxTokens := billingInputTokens
+	if res.Usage.ContextRatio > 0 && res.Usage.ContextWindowTokens > 0 {
+		if occupied := int(math.Round(res.Usage.ContextRatio * float64(res.Usage.ContextWindowTokens))); occupied > 0 {
+			ctxTokens = occupied
+		}
+	}
 	model := strings.TrimSpace(res.Model)
 
 	out := driver.TurnResult{
 		FinalText:    res.Text,
 		Model:        model,
-		InputTokens:  ctxTokens,
+		InputTokens:  billingInputTokens,
 		OutputTokens: int(res.Usage.OutputTokens),
 		ToolCalls:    toolCalls,
 	}
@@ -300,9 +323,8 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 		d.lastContextWindow = ctxWindow
 	}
 	d.lastActiveAt = d.now().UTC()
-	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
-	hardLimit := d.hardLimitForModel(d.resolvedModelLocked())
-	needRecycle := shouldHardRecycle(d.lastContextTokens, effWindow, hardLimit)
+	ceiling := d.hardRecycleCeilingLocked()
+	needRecycle := ceiling > 0 && d.lastContextTokens > ceiling
 	if !needRecycle {
 		d.savePersistedLocked()
 	}
@@ -414,8 +436,8 @@ func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Se
 	d.mu.Lock()
 	now := d.now().UTC()
 	coldRecycle := d.shouldColdRecycleLocked(now)
-	effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
-	hardRecycle := shouldHardRecycle(d.lastContextTokens, effWindow, d.hardLimitForModel(d.resolvedModelLocked()))
+	ceiling := d.hardRecycleCeilingLocked()
+	hardRecycle := ceiling > 0 && d.lastContextTokens > ceiling
 	workDirChanged := d.sess != nil && d.workDir != "" && d.workDir != in.WorkDir
 	existing := d.sess
 	d.mu.Unlock()
@@ -447,15 +469,13 @@ func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Se
 
 	envMap := sliceToEnvMap(in.Env)
 	if d.provider == ryn.ProviderClaude && d.cfg.ContextWindow > 0 {
-		envMap["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(d.cfg.ContextWindow)
+		autoLimit := max(domain.MinClaudeAutoCompactWindow, int(float64(d.cfg.ContextWindow)*autoCompactWindowRatio))
+		envMap["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(autoLimit)
 	}
 	if d.provider == ryn.ProviderAgy && d.cfg.ContextWindow > 0 {
-		if _, exists := envMap[agydriver.AutoCompactEnv]; !exists {
-			model := d.cfg.Model
-			autoLimit := capByWindow(d.cfg.ContextWindow, agydriver.ModelAutoCompactDefault(model), 0.75)
-			if autoLimit > 0 {
-				envMap[agydriver.AutoCompactEnv] = strconv.Itoa(autoLimit)
-			}
+		autoLimit := int(float64(d.cfg.ContextWindow) * autoCompactWindowRatio)
+		if autoLimit > 0 {
+			envMap[agydriver.AutoCompactEnv] = strconv.Itoa(autoLimit)
 		}
 	}
 
@@ -568,13 +588,18 @@ func (d *Driver) resolvedModelLocked() string {
 	return d.activeModel
 }
 
-func (d *Driver) hardLimitForModel(model string) int {
+func (d *Driver) hardRecycleCeilingLocked() int {
 	if d.cfg.HardRecycleTokens < 0 {
 		return 0
 	}
 	if d.cfg.HardRecycleTokens > 0 {
-		return d.cfg.HardRecycleTokens
+		effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+		return capByWindow(effWindow, d.cfg.HardRecycleTokens, recycleWindowRatio)
 	}
+	return HardRecycleCeiling(d.cfg.ContextWindow, d.lastContextWindow, d.defaultHardLimitForModel(d.resolvedModelLocked()))
+}
+
+func (d *Driver) defaultHardLimitForModel(model string) int {
 	if d.provider == ryn.ProviderAgy {
 		return agydriver.ModelHardRecycleDefault(model)
 	}
@@ -651,14 +676,6 @@ func capByWindow(window, limit int, ratio float64) int {
 		}
 	}
 	return limit
-}
-
-func shouldHardRecycle(tokens, window, limit int) bool {
-	if tokens <= 0 || limit <= 0 {
-		return false
-	}
-	ceiling := capByWindow(window, limit, recycleWindowRatio)
-	return ceiling > 0 && tokens > ceiling
 }
 
 func mapError(err error) error {

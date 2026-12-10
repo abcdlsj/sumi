@@ -211,11 +211,11 @@ export function mergeDraft(current: DriverDraft, fromTemplate: DriverDraft): Dri
 
 type DriverField = "baseURL" | "model" | "provider" | "command" | "contextWindow";
 
-/** Mirrors domain.NormalizeDriverConfig bounds; Claude Code only accepts 100k–1M. */
+/** Mirrors domain.NormalizeDriverConfig bounds; Claude's 75% auto-compact window must be >= 100k. */
 export function contextWindowError(provider: ACPProvider, raw: string): string | undefined {
   const v = raw.trim();
   if (!v) return undefined;
-  const [lo, hi] = provider === "claude" ? [100_000, 1_000_000] : [16_000, 10_000_000];
+  const [lo, hi] = provider === "claude" ? [134_000, 1_000_000] : [16_000, 10_000_000];
   const n = Number(v);
   if (!/^\d+$/.test(v) || n < lo || n > hi) return `Enter a token count between ${lo} and ${hi}`;
   return undefined;
@@ -445,8 +445,8 @@ export function DriverFields({
                     : draft.provider === "codex"
                       ? "Tokens. Sets model_context_window and a 75% auto-compact limit. Leave empty to use the host config.toml."
                       : draft.provider === "agy"
-                        ? "Tokens. Sets AGY_CLI_AUTO_COMPACT_OVERRIDE at 75% and clamps Sumi compaction thresholds. Leave empty for runtime default."
-                        : "Tokens, 100000–1000000. Sets CLAUDE_CODE_AUTO_COMPACT_WINDOW. Leave empty to inherit the environment."
+                        ? "Tokens. Overrides AGY_CLI_AUTO_COMPACT_OVERRIDE at 75% and hard-recycles at 85%. Leave empty for runtime default."
+                        : "Tokens, 134000–1000000. Sets CLAUDE_CODE_AUTO_COMPACT_WINDOW at 75% and hard-recycles at 85%. Leave empty for runtime default."
                 }
                 error={errors.contextWindow}
                 inputMode="numeric"
