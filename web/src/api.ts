@@ -495,10 +495,20 @@ export interface SearchHit {
   created_at: string;
 }
 
+export interface RetiredMember {
+  id: string;
+  kind: MemberKind;
+  display_name: string;
+  role_text?: string;
+  avatar_seed?: string;
+  retired_at: string;
+}
+
 export interface BootstrapData {
   space: Space;
   current_member: Member;
   members: Member[];
+  retired_members?: RetiredMember[];
   conversations: Conversation[];
   channel_groups?: ChannelGroup[];
   inbox: InboxItem[];

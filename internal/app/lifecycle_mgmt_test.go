@@ -328,6 +328,17 @@ func TestRetireAgentUpdateProfileAndResetMemory(t *testing.T) {
 		}
 	}
 
+	retiredMembers, err := svc.ListRetiredMembers(ctx, space.ID)
+	if err != nil {
+		t.Fatalf("ListRetiredMembers: %v", err)
+	}
+	if len(retiredMembers) != 1 || retiredMembers[0].ID != ag.ID {
+		t.Fatalf("expected retired agent %s in ListRetiredMembers, got %+v", ag.ID, retiredMembers)
+	}
+	if retiredMembers[0].AvatarSeed != "preset:mochi" || retiredMembers[0].DisplayName != "F" || retiredMembers[0].RetiredAt.IsZero() {
+		t.Fatalf("retired agent must preserve avatar_seed and identity, got %+v", retiredMembers[0])
+	}
+
 	// Retired agent cannot be controlled.
 	var de *domain.Error
 	if err := svc.ControlAgent(ctx, owner, ag.ID, "restart"); !errors.As(err, &de) || de.Code != domain.CodeNotFound {

@@ -881,6 +881,7 @@ const MessageRow = memo(function MessageRow({
   onOpenMobileSheet?: (m: Message) => void;
 }) {
   const toolbarPinned = reactionPickerOpen || moreMenuOpen;
+  const retiredAuthor = !author ? boot.retired_members?.find((rm) => rm.id === m.author_member_id) : undefined;
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
   const openAttachmentRef = useRef<((attachmentID: string) => void) | null>(null);
   return (
@@ -910,10 +911,11 @@ const MessageRow = memo(function MessageRow({
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate"
+                className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
               >
                 {m.author_display_name}
               </button>
+              {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
               <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
                 {formatClock(m.created_at)}
               </span>
@@ -984,11 +986,12 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className="text-subhead font-medium text-fg hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate"
+                    className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
                   >
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
+                {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
                 <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
                   {formatClock(m.created_at)}
                 </span>

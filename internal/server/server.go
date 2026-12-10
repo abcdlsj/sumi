@@ -400,6 +400,11 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	retiredMembers, err := s.svc.ListRetiredMembers(r.Context(), sp.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	convs, err := s.svc.ListConversations(r.Context(), member)
 	if err != nil {
 		writeError(w, err)
@@ -431,15 +436,16 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"space":          sp,
-		"current_member": member,
-		"members":        members,
-		"conversations":  convs,
-		"channel_groups": groups,
-		"inbox":          inbox,
-		"tasks":          tasks,
-		"artifacts":      artifacts,
-		"computers":      computers,
+		"space":           sp,
+		"current_member":  member,
+		"members":         members,
+		"retired_members": retiredMembers,
+		"conversations":   convs,
+		"channel_groups":  groups,
+		"inbox":           inbox,
+		"tasks":           tasks,
+		"artifacts":       artifacts,
+		"computers":       computers,
 	})
 }
 

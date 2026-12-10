@@ -536,6 +536,10 @@ html.desktop .titlebar-drag textarea {
   border-radius: 4px;
   user-select: none;
 }
+.avatar-tile.avatar-retired {
+  filter: grayscale(1);
+  opacity: 0.56;
+}
 .human-avatar {
   background: hsl(var(--avatar-h) 78% 86%);
   color: #171515;

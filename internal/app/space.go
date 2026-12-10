@@ -247,6 +247,44 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 	return members, permRows.Err()
 }
 
+// ListRetiredMembers returns lightweight identity snapshots for retired Space members
+// so historical messages and references retain each member's original avatar and retired status.
+func (s *Service) ListRetiredMembers(ctx context.Context, spaceID string) ([]domain.RetiredMember, error) {
+	rows, err := s.store.ReadDB().QueryContext(ctx,
+		`SELECT m.id, m.kind, m.display_name, m.retired_at, a.role_text, a.avatar_seed
+		 FROM members m
+		 LEFT JOIN agents a ON a.member_id = m.id
+		 WHERE m.space_id = ? AND m.retired_at IS NOT NULL
+		 ORDER BY m.retired_at DESC, m.id ASC`,
+		spaceID,
+	)
+	if err != nil {
+		return nil, domain.WrapError(domain.CodeInternal, "list retired members", err)
+	}
+	defer rows.Close()
+
+	retired := make([]domain.RetiredMember, 0)
+	for rows.Next() {
+		var rm domain.RetiredMember
+		var kind, retiredAt string
+		var roleText, avatarSeed sql.NullString
+		if err := rows.Scan(&rm.ID, &kind, &rm.DisplayName, &retiredAt, &roleText, &avatarSeed); err != nil {
+			return nil, domain.WrapError(domain.CodeInternal, "scan retired member", err)
+		}
+		rm.Kind = domain.MemberKind(kind)
+		rm.RetiredAt = store.ParseTime(retiredAt)
+		if rm.Kind == domain.MemberKindAgent {
+			rm.RoleText = roleText.String
+			rm.AvatarSeed = avatarSeed.String
+		}
+		retired = append(retired, rm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return retired, nil
+}
+
 func (s *Service) SetMemberPermission(ctx context.Context, actor domain.Member, targetMemberID string, perm domain.Permission, grant bool) error {
 	if actor.Kind != domain.MemberKindHuman || (actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin) {
 		return domain.NewError(domain.CodePermissionDenied, "only human owner or admin can manage permissions")

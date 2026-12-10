@@ -706,6 +706,36 @@ describe("AgentDetail activity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm reset" }));
     await waitFor(() => expect(ctrl).toHaveBeenCalledWith("s", lin.id, "reset_session"));
   });
+
+  it("renders a retired agent's original grayed-out avatar and profile instead of a loading skeleton", () => {
+    const retiredBoot = {
+      ...roster,
+      members: [lisi, sam],
+      retired_members: [
+        {
+          id: lin.id,
+          kind: "agent" as const,
+          display_name: lin.display_name,
+          role_text: "Go engineer",
+          avatar_seed: "preset:mochi",
+          retired_at: "2026-12-10T07:00:00Z",
+        },
+      ],
+    } as BootstrapData;
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={retiredBoot} target={{ kind: "agent", memberID: lin.id }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("Lin")).toBeTruthy();
+    expect(screen.getAllByText("Retired").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Go engineer")).toBeTruthy();
+    const avatar = screen.getByRole("img", { name: "Lin (retired agent)" });
+    expect(avatar.getAttribute("data-avatar-seed")).toBe("preset:mochi");
+    expect(avatar.getAttribute("data-avatar-retired")).toBe("true");
+  });
 });
 
 describe("HumanDetail and thread @mentions", () => {

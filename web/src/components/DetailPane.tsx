@@ -188,6 +188,7 @@ export const CompactMessage = memo(function CompactMessage({
     );
   }
   const author = boot.members.find((x) => x.id === m.author_member_id);
+  const retiredAuthor = !author ? boot.retired_members?.find((x) => x.id === m.author_member_id) : undefined;
   return (
     <article className="msg-row relative group flex items-start gap-2.5">
       <button
@@ -209,10 +210,11 @@ export const CompactMessage = memo(function CompactMessage({
           <button
             type="button"
             onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className="text-callout font-semibold text-fg hover:underline underline-offset-2 min-w-0 truncate"
+            className={`text-callout font-semibold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline underline-offset-2 min-w-0 truncate`}
           >
             {m.author_display_name}
           </button>
+          {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
           <span className="tabular text-caption text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(m.created_at)}>
             {formatClock(m.created_at)}
           </span>
@@ -1967,7 +1969,52 @@ function AgentDetail({
     else if (initialTab) setTab(initialTab);
   }, [initialTab, initialFilePath, openNonce, targetFileTab]);
   const member = boot.members.find((m) => m.id === memberID);
-  if (!member?.agent) return <DetailSkeleton />;
+  const retired = !member ? boot.retired_members?.find((m) => m.id === memberID) : undefined;
+  if (!member?.agent) {
+    if (!retired) return <DetailSkeleton />;
+    return (
+      <>
+        <PaneHeader onClose={onClose}>
+          <span className="font-semibold text-fg">Agent</span>
+        </PaneHeader>
+        <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
+          <div className="px-5 py-5 flex items-center gap-3.5">
+            <MemberAvatar
+              id={retired.id}
+              name={retired.display_name}
+              kind={retired.kind}
+              size="xl"
+              avatarSeed={retired.avatar_seed}
+              retired
+            />
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-headline font-semibold text-fg-2 truncate">{retired.display_name}</div>
+              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                <Badge tone="neutral">Retired</Badge>
+              </div>
+            </div>
+          </div>
+          <Section title="Profile">
+            <div className="grid grid-cols-[96px_1fr] gap-x-3">
+              <KV label="Status">
+                <span className="text-fg-3">Retired</span>
+              </KV>
+              {retired.retired_at && (
+                <KV label="Retired">
+                  <span className="tabular text-fg-2" title={formatTimestamp(retired.retired_at)}>
+                    {formatDay(retired.retired_at)}
+                  </span>
+                </KV>
+              )}
+            </div>
+            {retired.role_text && (
+              <p className="mt-3 text-footnote text-fg-2 leading-relaxed whitespace-pre-wrap">{retired.role_text}</p>
+            )}
+          </Section>
+        </div>
+      </>
+    );
+  }
   const ag = member.agent;
   const comp = boot.computers.find((c) => c.id === ag.computer_id);
   const canGovern = boot.current_member.access_level !== "member";
@@ -2678,7 +2725,39 @@ function HumanDetail({
   onOpenDM?: (memberID: string) => void;
 }) {
   const member = boot.members.find((m) => m.id === memberID);
-  if (!member) return <DetailSkeleton />;
+  const retired = !member ? boot.retired_members?.find((m) => m.id === memberID) : undefined;
+  if (!member) {
+    if (!retired) return <DetailSkeleton />;
+    return (
+      <>
+        <PaneHeader onClose={onClose}>
+          <span className="font-semibold text-fg">Person</span>
+        </PaneHeader>
+        <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
+          <div className="px-5 py-5 flex items-center gap-3.5">
+            <MemberAvatar id={retired.id} name={retired.display_name} kind="human" size="xl" retired />
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-headline font-semibold text-fg-2 truncate">{retired.display_name}</div>
+              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                <Badge tone="neutral">Retired</Badge>
+              </div>
+            </div>
+          </div>
+          {retired.retired_at && (
+            <Section title="Profile">
+              <div className="grid grid-cols-[96px_1fr] gap-x-3">
+                <KV label="Retired">
+                  <span className="tabular text-fg-2" title={formatTimestamp(retired.retired_at)}>
+                    {formatDay(retired.retired_at)}
+                  </span>
+                </KV>
+              </div>
+            </Section>
+          )}
+        </div>
+      </>
+    );
+  }
   const isSelf = member.id === boot.current_member.id;
   const computers = boot.computers.filter((c) => c.owner_member_id === member.id);
   const openTasks = boot.tasks.filter((t) => t.assignee_member_id === member.id && t.status !== "done" && t.status !== "closed");

@@ -1275,7 +1275,7 @@ export function Workbench({
     : 0;
 
   return (
-    <AvatarSeedProvider members={boot.members}>
+    <AvatarSeedProvider members={boot.members} retiredMembers={boot.retired_members}>
     <div
       className={mobile ? "h-full relative flex flex-col bg-panel min-w-0 min-h-0 overflow-hidden" : "h-full grid bg-bg"}
       style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailWidth}px` }}

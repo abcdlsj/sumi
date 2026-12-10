@@ -178,6 +178,18 @@ type Member struct {
 	RetiredAt   *time.Time   `json:"retired_at,omitempty"`
 }
 
+// RetiredMember carries the immutable identity snapshot of a retired Space member
+// so historical messages, threads, tasks, and artifacts keep their original avatar
+// and render as retired without polluting the active member roster.
+type RetiredMember struct {
+	ID          string     `json:"id"`
+	Kind        MemberKind `json:"kind"`
+	DisplayName string     `json:"display_name"`
+	RoleText    string     `json:"role_text,omitempty"`
+	AvatarSeed  string     `json:"avatar_seed,omitempty"`
+	RetiredAt   time.Time  `json:"retired_at"`
+}
+
 type AgentInfo struct {
 	ComputerID            string           `json:"computer_id,omitempty"`
 	RoleText              string           `json:"role_text"`

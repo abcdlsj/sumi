@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { BootstrapData, Member, MemberKind, RuntimeState } from "../api";
+import type { BootstrapData, Member, MemberKind, RetiredMember, RuntimeState } from "../api";
 
 type PresetTone = "." | "B" | "S" | "H" | "E";
 
@@ -305,20 +305,43 @@ export function pickRandomAvatarPreset(excludeSeed?: string): string {
   return candidate;
 }
 
-const AvatarSeedContext = createContext<ReadonlyMap<string, string>>(new Map());
+interface AvatarIdentityContextValue {
+  seeds: ReadonlyMap<string, string>;
+  retiredIDs: ReadonlySet<string>;
+}
 
-/** Broadcasts each agent's persisted `avatar_seed` so every MemberAvatar resolves it without prop drilling. */
-export function AvatarSeedProvider({ members, children }: { members: Member[]; children: ReactNode }) {
-  const map = useMemo(() => {
-    const m = new Map<string, string>();
+const AvatarSeedContext = createContext<AvatarIdentityContextValue>({
+  seeds: new Map(),
+  retiredIDs: new Set(),
+});
+
+/** Broadcasts each agent's persisted `avatar_seed` and retired member IDs so every MemberAvatar resolves identity without prop drilling. */
+export function AvatarSeedProvider({
+  members,
+  retiredMembers = [],
+  children,
+}: {
+  members: Member[];
+  retiredMembers?: RetiredMember[];
+  children: ReactNode;
+}) {
+  const value = useMemo<AvatarIdentityContextValue>(() => {
+    const seeds = new Map<string, string>();
+    const retiredIDs = new Set<string>();
     for (const member of members) {
       if (member.kind === "agent" && member.agent?.avatar_seed) {
-        m.set(member.id, member.agent.avatar_seed);
+        seeds.set(member.id, member.agent.avatar_seed);
       }
     }
-    return m;
-  }, [members]);
-  return <AvatarSeedContext.Provider value={map}>{children}</AvatarSeedContext.Provider>;
+    for (const member of retiredMembers) {
+      retiredIDs.add(member.id);
+      if (member.kind === "agent" && member.avatar_seed) {
+        seeds.set(member.id, member.avatar_seed);
+      }
+    }
+    return { seeds, retiredIDs };
+  }, [members, retiredMembers]);
+  return <AvatarSeedContext.Provider value={value}>{children}</AvatarSeedContext.Provider>;
 }
 
 function fnv(seed: string): number {
@@ -414,7 +437,7 @@ function spritePaths(cells: SpriteCell[][]): { fill: string; d: string }[] {
   }).filter((p) => p.d);
 }
 
-export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?: AvatarSize; label?: string }) {
+export function PixelAvatar({ seed, size = "md", label, retired = false }: { seed: string; size?: AvatarSize; label?: string; retired?: boolean }) {
   const px = SIZES[size];
   const preset = resolveAvatarPreset(seed);
   const rendered = useMemo(() => {
@@ -432,7 +455,8 @@ export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?:
         role="img"
         aria-label={label}
         data-avatar-seed={seed}
-        className="avatar-tile"
+        data-avatar-retired={retired ? "true" : undefined}
+        className={`avatar-tile${retired ? " avatar-retired" : ""}`}
         style={{ width: px, height: px, background: rendered.bg }}
       >
         <svg viewBox="0 0 8 8" aria-hidden shapeRendering="crispEdges" className="block size-full">
@@ -452,7 +476,8 @@ export function PixelAvatar({ seed, size = "md", label }: { seed: string; size?:
       role="img"
       aria-label={label}
       data-avatar-seed={seed}
-      className="avatar-tile agent-sprite"
+      data-avatar-retired={retired ? "true" : undefined}
+      className={`avatar-tile agent-sprite${retired ? " avatar-retired" : ""}`}
       style={{ width: px, height: px, ["--sprite-h" as string]: rendered.hue, ["--sprite-l" as string]: l }}
     >
       <svg viewBox="0 0 8 8" aria-hidden shapeRendering="crispEdges" className="block size-full">
@@ -470,14 +495,15 @@ function initial(name: string): string {
 }
 
 /** One ink letter on a pastel tile; the hue is seeded by the member id, not the name. */
-export function HumanAvatar({ seed, name, size = "md" }: { seed: string; name: string; size?: AvatarSize }) {
+export function HumanAvatar({ seed, name, size = "md", retired = false }: { seed: string; name: string; size?: AvatarSize; retired?: boolean }) {
   const px = SIZES[size];
   const hue = HUES[fnv(seed || name) % HUES.length];
   return (
     <span
       role="img"
-      aria-label={name}
-      className="avatar-tile human-avatar"
+      aria-label={retired ? `${name} (retired)` : name}
+      data-avatar-retired={retired ? "true" : undefined}
+      className={`avatar-tile human-avatar${retired ? " avatar-retired" : ""}`}
       style={{
         width: px,
         height: px,
@@ -544,6 +570,7 @@ export function MemberAvatar({
   state,
   ring,
   avatarSeed,
+  retired,
 }: {
   id: string;
   name: string;
@@ -552,11 +579,23 @@ export function MemberAvatar({
   state?: RuntimeState;
   ring?: string;
   avatarSeed?: string;
+  retired?: boolean;
 }) {
-  const seedMap = useContext(AvatarSeedContext);
-  const resolvedSeed = kind === "agent" ? avatarSeed || seedMap.get(id) || id : id;
-  const avatar = kind === "agent" ? <PixelAvatar seed={resolvedSeed} size={size} label={`${name} (agent)`} /> : <HumanAvatar seed={id} name={name} size={size} />;
-  if (kind !== "agent" || state === undefined) return avatar;
+  const { seeds, retiredIDs } = useContext(AvatarSeedContext);
+  const isRetired = retired ?? retiredIDs.has(id);
+  const resolvedSeed = kind === "agent" ? avatarSeed || seeds.get(id) || id : id;
+  const avatar =
+    kind === "agent" ? (
+      <PixelAvatar
+        seed={resolvedSeed}
+        size={size}
+        label={isRetired ? `${name} (retired agent)` : `${name} (agent)`}
+        retired={isRetired}
+      />
+    ) : (
+      <HumanAvatar seed={id} name={name} size={size} retired={isRetired} />
+    );
+  if (kind !== "agent" || state === undefined || isRetired) return avatar;
   const [dot, offset] = DOT_PLACEMENT[size];
   return (
     <span className="relative inline-flex shrink-0">
