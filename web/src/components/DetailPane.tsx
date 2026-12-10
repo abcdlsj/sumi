@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
@@ -2306,7 +2306,10 @@ function AgentDetail({
                 <div className="text-callout font-semibold text-fg">{focus?.label ?? "Unknown conversation"}</div>
               )}
               {activityLabel(ag.activity) && (
-                <div className={`mt-0.5 text-caption font-mono truncate ${ag.activity?.stalled_seconds ? "text-warm" : "text-fg-3"}`}>
+                <div
+                  title={ag.activity?.retry_reason || activityLabel(ag.activity) || undefined}
+                  className={`mt-0.5 text-caption font-mono truncate ${activityIsWarning(ag.activity) ? "text-warm" : "text-fg-3"}`}
+                >
                   {activityLabel(ag.activity)}
                 </div>
               )}

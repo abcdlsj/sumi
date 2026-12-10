@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCheck, MessageSquare, PanelRight, Square } from "lucide-react";
 import {
+  activityIsWarning,
   activityLabel,
   formatClock,
   type AgentReadProgress,
@@ -141,7 +142,7 @@ export function WorkingAgentsPopover({
                 {act && (
                   <div
                     title={act}
-                    className={`mt-0.5 font-mono text-caption truncate ${a.agent?.activity?.stalled_seconds || a.agent?.activity?.retry_attempt ? "text-warm" : "text-busy"}`}
+                    className={`mt-0.5 font-mono text-caption truncate ${activityIsWarning(a.agent?.activity) ? "text-warm" : "text-busy"}`}
                   >
                     {act}
                   </div>

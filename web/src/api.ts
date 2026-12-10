@@ -147,11 +147,23 @@ export interface AgentActivity {
   retry_reason?: string;
 }
 
+/** Strips internal driver error wrappers like "ryn[protocol_error/pi/run_turn]: " for compact UI labels. */
+function compactRetryReason(reason: string): string {
+  return reason.replace(/^ryn\[[^\]]+\]:\s*/i, "").trim();
+}
+
+/** True when in-turn activity should render with warning emphasis (stalled, or retrying before any tool runs). */
+export function activityIsWarning(a?: AgentActivity): boolean {
+  if (!a) return false;
+  if (a.stalled_seconds) return true;
+  return Boolean(a.retry_attempt && !a.tool);
+}
+
 /** Describes in-turn activity, e.g. "Running execute", "execute: no output for 12 min", or "Retrying (2/3): API Error: 500". */
 export function activityLabel(a?: AgentActivity): string | null {
   if (!a?.tool && !a?.stalled_seconds && !a?.retry_attempt) return null;
   const retryPrefix = a.retry_attempt
-    ? a.retry_max
+    ? a.retry_max && a.retry_attempt <= a.retry_max
       ? `Retrying (${a.retry_attempt}/${a.retry_max})`
       : `Retrying #${a.retry_attempt}`
     : "";
@@ -160,11 +172,11 @@ export function activityLabel(a?: AgentActivity): string | null {
     return retryPrefix ? `${retryPrefix} · ${base}` : base;
   }
   if (a.tool) {
-    const base = `Running ${a.tool}`;
-    return retryPrefix ? `${retryPrefix} · ${base}` : base;
+    return `Running ${a.tool}`;
   }
   if (a.retry_reason) {
-    return `${retryPrefix}: ${a.retry_reason}`;
+    const clean = compactRetryReason(a.retry_reason);
+    return clean ? `${retryPrefix}: ${clean}` : retryPrefix;
   }
   return retryPrefix || null;
 }
