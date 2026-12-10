@@ -800,6 +800,7 @@ export function Modal({
   label,
   title,
   description,
+  shouldRestoreFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -808,15 +809,24 @@ export function Modal({
   label: string;
   title?: string;
   description?: ReactNode;
+  shouldRestoreFocus?: () => boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const shouldRestoreFocusRef = useRef(shouldRestoreFocus);
+  shouldRestoreFocusRef.current = shouldRestoreFocus;
+  const prevOpenRef = useRef(false);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  if (open && !prevOpenRef.current) {
+    prevFocusRef.current = typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  prevOpenRef.current = open;
 
   useEffect(() => {
     if (!open) return;
     const token = pushLayer(() => onCloseRef.current());
-    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevFocus = prevFocusRef.current;
 
     const onKey = (e: KeyboardEvent) => {
       if (!isTopLayer(token)) return;
@@ -843,7 +853,15 @@ export function Modal({
     return () => {
       window.removeEventListener("keydown", onKey);
       releaseLayer(token);
-      if (prevFocus && document.contains(prevFocus)) prevFocus.focus();
+      const allowRestore = shouldRestoreFocusRef.current ? shouldRestoreFocusRef.current() : true;
+      const active = document.activeElement;
+      const focusMovedElsewhere =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        (!dialogRef.current || !dialogRef.current.contains(active));
+      if (allowRestore && !focusMovedElsewhere && prevFocus && document.contains(prevFocus)) {
+        prevFocus.focus();
+      }
     };
   }, [open]);
 

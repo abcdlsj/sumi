@@ -279,9 +279,11 @@ export function JumpDialog({
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pickedRef = useRef(false);
 
   useEffect(() => {
     if (open) {
+      pickedRef.current = false;
       setQ("");
       setSel(0);
       setHits([]);
@@ -347,18 +349,20 @@ export function JumpDialog({
     if (i < filtered.length) {
       const it = filtered[i];
       if (!it) return;
+      pickedRef.current = true;
       onClose();
       it.run();
       return;
     }
     const hit = hits[i - filtered.length];
     if (!hit) return;
+    pickedRef.current = true;
     onClose();
     onSelectMessageHit?.(hit);
   };
 
   return (
-    <Modal open={open} onClose={onClose} label="Command palette" width={580}>
+    <Modal open={open} onClose={onClose} label="Command palette" width={580} shouldRestoreFocus={() => !pickedRef.current}>
       <div className="border-b border-line flex items-center gap-3 px-4 h-14">
         {searching ? <Loader2 className="size-4.5 text-fg-3 shrink-0 animate-spin" /> : <Search className="size-4.5 text-fg-3 shrink-0" />}
         <input

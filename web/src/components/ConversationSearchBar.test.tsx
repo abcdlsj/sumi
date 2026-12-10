@@ -177,10 +177,17 @@ describe("ConversationView in-conversation search integration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close search (Esc)" }));
     expect(screen.queryByRole("search", { name: "Search in conversation" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message #engineering" }));
 
     act(() => {
       window.dispatchEvent(new CustomEvent("sumi:open-conv-search"));
     });
     expect(screen.getByRole("search", { name: "Search in conversation" })).toBeTruthy();
+    const searchInput = screen.getByRole("textbox", { name: "Search messages in conversation" });
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(screen.queryByRole("search", { name: "Search in conversation" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message #engineering" }));
   });
 });

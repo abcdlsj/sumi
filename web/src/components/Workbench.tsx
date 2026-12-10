@@ -321,6 +321,7 @@ export function Workbench({
     initialViewRef.current = (!initialPeerID ? readLastSpaceView(spaceSlug) : null) ?? { kind: "inbox" };
   }
   const [mainView, setMainViewState] = useState<MainView>(initialViewRef.current);
+  const [composerFocusNonce, setComposerFocusNonce] = useState(0);
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>("needs_me");
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("active");
@@ -430,7 +431,10 @@ export function Workbench({
       }
       if (next.kind === "conversation") {
         setRecentConvIDs(recordRecentConv(spaceSlug, next.convID));
-        if (!opts?.replace) setMobileChatOpen(true);
+        if (!opts?.replace) {
+          setMobileChatOpen(true);
+          setComposerFocusNonce((n) => n + 1);
+        }
       } else if (next.kind === "inbox") {
         setMobileChatOpen(false);
         setMobileTab("inbox");
@@ -460,6 +464,13 @@ export function Workbench({
     },
     [spaceSlug],
   );
+
+  const closeDetail = useCallback(() => {
+    setDetail(null);
+    if (mainView.kind === "conversation") {
+      setComposerFocusNonce((n) => n + 1);
+    }
+  }, [mainView.kind]);
 
   const stepHistory = useCallback(
     (delta: -1 | 1) => {
@@ -851,7 +862,7 @@ export function Workbench({
       if (e.key === "Escape" && !dialog && detail) {
         const tag = (document.activeElement as HTMLElement | null)?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || document.querySelector('[role="dialog"],[role="listbox"],[role="menu"]')) return;
-        setDetail(null);
+        closeDetail();
       }
     };
     const onOpenSearch = (e: Event) => {
@@ -868,7 +879,7 @@ export function Workbench({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("sumi:open-search", onOpenSearch);
     };
-  }, [dialog, detail, setSidebarCollapsed, stepHistory, spaces, spaceSlug, onSwitchSpace, unreadConvIDs, mainView, setMainView]);
+  }, [dialog, detail, closeDetail, setSidebarCollapsed, stepHistory, spaces, spaceSlug, onSwitchSpace, unreadConvIDs, mainView, setMainView]);
 
   const activeConvID = mainView.kind === "conversation" ? mainView.convID : "";
   const activeConv = useMemo(
@@ -1466,7 +1477,7 @@ export function Workbench({
                   spaceSlug={spaceSlug}
                   boot={boot}
                   target={detail}
-                  onClose={() => setDetail(null)}
+                  onClose={closeDetail}
                   onSelectTarget={setDetail}
                   onOpenConversation={(id) => {
                     setDetail(null);
@@ -2034,6 +2045,7 @@ export function Workbench({
                 boot={boot}
                 conv={activeConv}
                 focusMessageID={mainView.focusMessageID}
+                composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
                 onOpenDetail={setDetail}
                 onOpenConversation={handleOpenConversation}
@@ -2142,7 +2154,7 @@ export function Workbench({
                 target={detail}
                 expanded={detailIsCompact ? false : detailExpanded}
                 onToggleExpand={detailIsCompact ? undefined : toggleDetailExpanded}
-                onClose={() => setDetail(null)}
+                onClose={closeDetail}
                 onSelectTarget={setDetail}
                 onOpenConversation={handleOpenConversation}
                 onOpenDM={handleOpenDM}

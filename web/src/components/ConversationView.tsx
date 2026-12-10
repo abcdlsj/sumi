@@ -38,7 +38,7 @@ import {
 import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
-import { useIsMobile } from "../mobile";
+import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
@@ -402,6 +402,7 @@ function MessageComposer({
   onSent,
   focusRef,
   quoteRef,
+  focusNonce,
 }: {
   spaceSlug: string;
   boot: BootstrapData;
@@ -413,6 +414,7 @@ function MessageComposer({
   onSent: () => void;
   focusRef: React.MutableRefObject<(() => void) | null>;
   quoteRef: React.MutableRefObject<((selectedText: string) => void) | null>;
+  focusNonce?: number;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -504,19 +506,19 @@ function MessageComposer({
         el.setSelectionRange(next.length, next.length);
       });
     };
-    // Avoid popping the software keyboard when opening/switching conversations on touch/mobile devices.
-    const isTouchOrMobile =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      (window.matchMedia("(max-width: 767px)").matches || window.matchMedia("(pointer: coarse)").matches);
-    if (!isTouchOrMobile) {
-      textRef.current?.focus();
-    }
     return () => {
       focusRef.current = null;
       quoteRef.current = null;
     };
   }, [conv.id, focusRef, quoteRef, setComposerValue]);
+
+  useEffect(() => {
+    if (!shouldAutoFocusComposer()) return;
+    const el = textRef.current;
+    if (el && document.activeElement !== el) {
+      el.focus();
+    }
+  }, [conv.id, focusNonce]);
 
   useEffect(() => {
     writeDraft(conv.id, { text: composer, replyTo: replyingTo, attachments: draft.pending });
@@ -1246,6 +1248,7 @@ export function ConversationView({
   boot,
   conv,
   focusMessageID,
+  composerFocusNonce,
   activeDetail,
   onOpenDetail,
   onOpenConversation,
@@ -1260,6 +1263,7 @@ export function ConversationView({
   boot: BootstrapData;
   conv: Conversation;
   focusMessageID?: string;
+  composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
   onOpenDetail: (t: DetailTarget) => void;
   onOpenConversation?: (convID: string) => void;
@@ -2075,7 +2079,12 @@ export function ConversationView({
         open={searchOpen}
         focusNonce={searchFocusNonce}
         compact={Boolean(onMobileBack)}
-        onClose={() => setSearchOpen(false)}
+        onClose={() => {
+          setSearchOpen(false);
+          if (shouldAutoFocusComposer()) {
+            composerFocusRef.current?.();
+          }
+        }}
         onJumpToHit={handleJumpToSearchHit}
       />
 
@@ -2253,6 +2262,7 @@ export function ConversationView({
           onSent={jumpToEnd}
           focusRef={composerFocusRef}
           quoteRef={composerQuoteRef}
+          focusNonce={composerFocusNonce}
         />
       </div>
       )}

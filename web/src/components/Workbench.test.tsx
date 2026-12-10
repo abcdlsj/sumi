@@ -728,4 +728,107 @@ describe("Workbench", () => {
       .filter((t) => t === "ops" || t === "engineering");
     expect(channelBtns).toEqual(["ops", "engineering"]);
   });
+
+  it("focuses the channel composer after switching or re-selecting via JumpDialog search", async () => {
+    const bootWithTwo: BootstrapData = {
+      ...sampleBoot,
+      conversations: [
+        sampleBoot.conversations[0],
+        {
+          id: "conv-ops",
+          space_id: "sp-1",
+          kind: "public",
+          slug: "ops",
+          topic: "Operations",
+          next_seq: 1,
+          read_seq: 1,
+          unread_count: 0,
+          mention_count: 0,
+          notify_level: "mentions",
+          following: false,
+        },
+      ],
+    };
+    vi.spyOn(api, "bootstrap").mockResolvedValue(bootWithTwo);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" spaces={[sampleBoot.space]} onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    const jumpBtn = within(sidebar).getByRole("button", { name: /Jump to/i });
+
+    // Open JumpDialog from sidebar button (prevFocus = jumpBtn), search for #ops, select with Enter.
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    const searchInput = within(palette).getByPlaceholderText(/Search channels/i);
+    fireEvent.change(searchInput, { target: { value: "ops" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    const opsComposer = await screen.findByRole("textbox", { name: "Message #ops" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opsComposer);
+    });
+
+    // Re-open JumpDialog from sidebar button and select the SAME channel (#ops) — focus should still move to composer.
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+    const palette2 = await screen.findByRole("dialog", { name: "Command palette" });
+    const searchInput2 = within(palette2).getByPlaceholderText(/Search channels/i);
+    fireEvent.change(searchInput2, { target: { value: "ops" } });
+    fireEvent.keyDown(searchInput2, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opsComposer);
+    });
+
+    // Open JumpDialog and cancel with Escape — focus should restore to the previous trigger (jumpBtn).
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+    await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(jumpBtn);
+    });
+  });
+
+  it("auto-focuses TaskDetail reply box when opened from search and returns focus to channel composer on Escape", async () => {
+    vi.spyOn(api, "bootstrap").mockResolvedValue(sampleBoot);
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [], read_seq: 1, following: false, has_more: false });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" spaces={[sampleBoot.space]} onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    const engComposer = await screen.findByRole("textbox", { name: "Message #engineering" });
+    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
+    const jumpBtn = within(sidebar).getByRole("button", { name: /Jump to/i });
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    const searchInput = within(palette).getByPlaceholderText(/Search channels/i);
+    fireEvent.change(searchInput, { target: { value: "Unified read watermark" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    const taskReply = await screen.findByRole("textbox", { name: "Reply in #14…" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(taskReply);
+    });
+
+    // Pressing Escape in an empty ReplyBox closes DetailPane and returns focus to the channel composer.
+    fireEvent.keyDown(taskReply, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox", { name: "Reply in #14…" })).toBeNull();
+      expect(document.activeElement).toBe(engComposer);
+    });
+  });
 });

@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Bra
 import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
-import { useIsMobile } from "../mobile";
+import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
@@ -314,6 +314,8 @@ export function ReplyBox({
   members,
   selfID,
   quoteInsert,
+  autoFocus = false,
+  onEscapeEmpty,
   onSend,
 }: {
   spaceSlug: string;
@@ -322,6 +324,8 @@ export function ReplyBox({
   members: Member[];
   selfID: string;
   quoteInsert?: { text: string; nonce: number } | null;
+  autoFocus?: boolean;
+  onEscapeEmpty?: () => void;
   onSend: (body: string, attachmentIDs: string[]) => Promise<void>;
 }) {
   const [reply, setReply] = useState(() => {
@@ -372,6 +376,14 @@ export function ReplyBox({
   const pendingAttachmentsRef = useRef(draft.pending);
   pendingAttachmentsRef.current = draft.pending;
   const mentions = useMentionPicker({ members, allowAll: true, selfID, value: reply, onChange: setReplyValue, inputRef: textRef });
+
+  useEffect(() => {
+    if (!autoFocus || !shouldAutoFocusComposer()) return;
+    const el = textRef.current;
+    if (el && document.activeElement !== el) {
+      el.focus();
+    }
+  }, [autoFocus, draftKey]);
 
   useEffect(() => {
     if (!draftKey) return;
@@ -478,6 +490,11 @@ export function ReplyBox({
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
               if (mentions.handleKeyDown(e)) return;
+              if (e.key === "Escape" && onEscapeEmpty && !(textRef.current?.value ?? reply).trim() && draft.pending.length === 0) {
+                e.preventDefault();
+                onEscapeEmpty();
+                return;
+              }
               if (!mobile && isComposerSendEvent(e, sendKey)) {
                 e.preventDefault();
                 void submit();
@@ -1628,6 +1645,8 @@ function TaskDetail({
         placeholder={`Reply in #${task.number}…`}
         members={members}
         selfID={boot.current_member.id}
+        autoFocus
+        onEscapeEmpty={onClose}
         onSend={async (body, ids) => {
           let convID = task.conversation_id;
           if (!convID) convID = (await api.ensureTaskConv(spaceSlug, task.id)).task.conversation_id;
@@ -1796,6 +1815,8 @@ function ThreadDetail({
         placeholder="Reply in thread…"
         members={members}
         selfID={boot.current_member.id}
+        autoFocus
+        onEscapeEmpty={onClose}
         onSend={async (body, ids) => {
           const res = await api.sendMessage(spaceSlug, threadConvID, body, undefined, ids);
           if (res.message) mergeMessageIntoCache(qc, spaceSlug, threadConvID, res.message);
