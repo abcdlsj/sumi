@@ -366,7 +366,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		`SELECT c.id, c.space_id, c.kind, COALESCE(c.slug, ''), COALESCE(c.previous_slug, ''), c.topic, c.next_seq, c.created_at,
 		        COALESCE(cs.read_seq, 0), COALESCE(cs.notify_level, ''), COALESCE(cs.following, 0), COALESCE(cs.pinned, 0),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0),
-		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0),
+		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL AND (m.mention_all = 1 OR EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.member_id = ?))), 0),
 		        COALESCE(peer.id, ''), COALESCE(peer.display_name, ''), COALESCE(peer.kind, ''), COALESCE(pa.runtime_state, '')
 		 FROM conversations c
 		 LEFT JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.member_id = ?
@@ -385,7 +385,7 @@ func (s *Service) ListConversations(ctx context.Context, viewer domain.Member) (
 		          COALESCE(cs.pinned_at, '') ASC,
 		          CASE c.kind WHEN 'public' THEN 0 WHEN 'private' THEN 1 ELSE 2 END,
 		          lower(COALESCE(c.slug, peer.display_name, '')) ASC`,
-		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list conversations", err)

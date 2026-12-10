@@ -422,3 +422,49 @@ func TestSendMessageReportsWokenCount(t *testing.T) {
 		t.Fatalf("expected woken_count=1 with @Lin, got %d", mentioned.WokenCount)
 	}
 }
+
+func TestListConversationsMentionCountIncludesMentionAll(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Lin",
+		RoleText:     "Engineer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatalf("list conversations: %v", err)
+	}
+	convID := convs[0].ID
+
+	// Owner sends @all: author should not see self-mention in MentionCount.
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: convID, BodyMarkdown: "heads up @all"}); err != nil {
+		t.Fatalf("owner @all: %v", err)
+	}
+	// Agent sends @all, direct @Lisi, and combined @all + @Lisi (must not double count).
+	if _, err := svc.SendMessage(ctx, lin, SendMessageInput{ConversationID: convID, BodyMarkdown: "announcement @all"}); err != nil {
+		t.Fatalf("agent @all: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, lin, SendMessageInput{ConversationID: convID, BodyMarkdown: "ping @Lisi"}); err != nil {
+		t.Fatalf("agent @Lisi: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, lin, SendMessageInput{ConversationID: convID, BodyMarkdown: "both @all and @Lisi"}); err != nil {
+		t.Fatalf("agent @all + @Lisi: %v", err)
+	}
+
+	convs, err = svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatalf("list conversations after send: %v", err)
+	}
+	if convs[0].UnreadCount != 3 {
+		t.Fatalf("expected unread_count=3, got %d", convs[0].UnreadCount)
+	}
+	if convs[0].MentionCount != 3 {
+		t.Fatalf("expected mention_count=3 (including @all without double count), got %d", convs[0].MentionCount)
+	}
+}

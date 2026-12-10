@@ -8,7 +8,7 @@ import { ErrorBoundary, ErrorState } from "./components/ui";
 import { Workbench } from "./components/Workbench";
 import { clearLastLocation, readLastSpace, writeLastSpace } from "./preferences";
 import { isDesktopShell } from "./shell";
-import { subscribeStartupHandoff } from "./updateHandoff";
+import { clearStartupHandoff, subscribeStartupHandoff } from "./updateHandoff";
 
 type Setup = { slug: string; step: "computer" | "agent" } | null;
 
@@ -112,9 +112,11 @@ export function App() {
           spaceSlug={activeSlug}
           spaces={spaces}
           onSwitchSpace={(slug) => {
+            clearStartupHandoff();
             setOpenPeer("");
             setSelectedSlug(slug);
             writeLastSpace(slug);
+            void qc.invalidateQueries({ queryKey: ["me"] });
           }}
           onSpaceCreated={(slug) => {
             setOpenPeer("");

@@ -54,7 +54,7 @@ import { useIsMobile } from "../mobile";
 import { useEdgeSwipeBack } from "../mobileGestures";
 import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
-import { subscribeStartupHandoff } from "../updateHandoff";
+import { clearStartupHandoff, subscribeStartupHandoff } from "../updateHandoff";
 import { AgentForm } from "./AgentForm";
 import { ArtifactDetail, ArtifactsView, type ArtifactFilter } from "./Artifacts";
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
@@ -306,7 +306,11 @@ export function Workbench({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const bootQ = useQuery({ queryKey: ["bootstrap", spaceSlug], queryFn: () => api.bootstrap(spaceSlug) });
+  const bootQ = useQuery({
+    queryKey: ["bootstrap", spaceSlug],
+    queryFn: () => api.bootstrap(spaceSlug),
+    refetchOnMount: "always",
+  });
   const [theme, setTheme] = useTheme();
   const isMobileViewport = useIsMobile();
   const [mobileTab, setMobileTab] = useState<"home" | "inbox" | "tasks" | "manage">("home");
@@ -406,6 +410,7 @@ export function Workbench({
       if (handoffAppliedRef.current) return;
       if (h.space_slug && h.space_slug !== spaceSlug) return;
       handoffAppliedRef.current = true;
+      clearStartupHandoff();
       if (h.main_view) {
         setMainViewState(h.main_view);
       }
@@ -507,9 +512,9 @@ export function Workbench({
     }
     const firstChannel = firstVisibleChannel(boot, channelSort);
     if (firstChannel) {
-      setMainView({ kind: "conversation", convID: firstChannel.id }, { replace: true, persist: false });
+      setMainView({ kind: "conversation", convID: firstChannel.id }, { replace: true });
     } else if (saved) {
-      setMainView({ kind: "inbox" }, { replace: true, persist: false });
+      setMainView({ kind: "inbox" }, { replace: true });
     }
   }, [boot, initialPeerID, spaceSlug, channelSort, setMainView]);
 
@@ -525,6 +530,7 @@ export function Workbench({
       for (const k of ["bootstrap", "inbox", "tasks", "messages", "task", "conv-members", "archived-channels"]) {
         void qc.invalidateQueries({ queryKey: [k, spaceSlug] });
       }
+      void qc.invalidateQueries({ queryKey: ["me"] });
     };
 
     const parsePayload = (raw: Event): Record<string, unknown> => {
@@ -621,6 +627,7 @@ export function Workbench({
           else void qc.invalidateQueries({ queryKey: ["messages", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
           void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+          void qc.invalidateQueries({ queryKey: ["me"] });
           return;
         case "task.created":
         case "task.updated":

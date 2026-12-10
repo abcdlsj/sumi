@@ -110,6 +110,11 @@ export function readStartupHandoff(): SumiHandoffAppState | null {
   return startupHandoff;
 }
 
+/** Clears the buffered one-shot startup handoff once applied so remounting a Space never replays it. */
+export function clearStartupHandoff(): void {
+  startupHandoff = null;
+}
+
 export function subscribeStartupHandoff(fn: (state: SumiHandoffAppState) => void): () => void {
   listeners.add(fn);
   if (startupHandoff) {

@@ -1219,6 +1219,28 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
+function isWindowActive(): boolean {
+  if (typeof document === "undefined") return true;
+  if (document.visibilityState !== "visible") return false;
+  return typeof document.hasFocus === "function" ? document.hasFocus() : true;
+}
+
+function useWindowActive(): boolean {
+  const [active, setActive] = useState<boolean>(isWindowActive);
+  useEffect(() => {
+    const sync = () => setActive(isWindowActive());
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  return active;
+}
+
 export function ConversationView({
   spaceSlug,
   boot,
@@ -1278,9 +1300,13 @@ export function ConversationView({
   const canGovern = boot.current_member.access_level !== "member";
   const isChannel = conv.kind === "public" || conv.kind === "private";
 
+  const windowActive = useWindowActive();
+  const prevWindowActiveRef = useRef(windowActive);
+  const lastMarkedSeqRef = useRef(0);
+
   const msgsQ = useQuery({
     queryKey: ["messages", spaceSlug, conv.id],
-    queryFn: () => api.listMessages(spaceSlug, conv.id, true),
+    queryFn: () => api.listMessages(spaceSlug, conv.id, isWindowActive()),
   });
   const tailMessages = msgsQ.data?.messages;
   const isNew = useArrivals(conv.id, tailMessages);
@@ -1378,15 +1404,36 @@ export function ConversationView({
 
   useEffect(() => {
     setUnreadBase(null);
+    lastMarkedSeqRef.current = 0;
   }, [conv.id]);
   useEffect(() => {
     if (settled && unreadBase === null && msgsQ.data) setUnreadBase(msgsQ.data.read_seq);
   }, [settled, msgsQ.data, unreadBase]);
 
-  // Clear sidebar unread badge & inbox entry immediately on open and advance server read_seq if served from hover-prefetch.
+  const hasUnreadTail = Boolean(
+    msgsQ.data &&
+      msgsQ.data.messages.some(
+        (m) => m.seq > msgsQ.data.read_seq && m.author_member_id !== boot.current_member.id,
+      ),
+  );
+  const latestTailSeq = lastTailMsg?.seq ?? 0;
+
+  // When returning to an already-open conversation after the window was hidden/blurred,
+  // anchor the New divider at the pre-read watermark before marking messages read.
+  useEffect(() => {
+    const becameActive = windowActive && !prevWindowActiveRef.current;
+    prevWindowActiveRef.current = windowActive;
+    if (becameActive && msgsQ.data && (hasUnreadTail || conv.unread_count > 0)) {
+      setUnreadBase(msgsQ.data.read_seq);
+    }
+  }, [windowActive, msgsQ.data, hasUnreadTail, conv.unread_count]);
+
+  // Clear sidebar unread badge & inbox entry on open/focus and advance server read_seq if needed.
+  // Never mark read while the window is hidden or unfocused so background messages keep their badge.
   const inBootInbox = boot.inbox.some((i) => i.conversation_id === conv.id);
   useEffect(() => {
-    if (conv.unread_count <= 0 && conv.mention_count <= 0 && !inBootInbox) return;
+    if (!windowActive) return;
+    if (conv.unread_count <= 0 && conv.mention_count <= 0 && !inBootInbox && !hasUnreadTail) return;
     qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
       if (!prev) return prev;
       return {
@@ -1398,14 +1445,37 @@ export function ConversationView({
       };
     });
     if (msgsQ.data && !msgsQ.isFetching) {
-      void api
-        .markRead(spaceSlug, conv.id)
-        .then(() => qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] }))
-        .catch(() => {});
+      const targetSeq = Math.max(latestTailSeq, msgsQ.data.read_seq);
+      if (targetSeq > lastMarkedSeqRef.current || conv.unread_count > 0 || conv.mention_count > 0 || inBootInbox) {
+        lastMarkedSeqRef.current = targetSeq;
+        void api
+          .markRead(spaceSlug, conv.id)
+          .then(() => {
+            qc.setQueryData<typeof msgsQ.data>(["messages", spaceSlug, conv.id], (prev) =>
+              prev ? { ...prev, read_seq: Math.max(prev.read_seq, targetSeq) } : prev,
+            );
+            void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+            void qc.invalidateQueries({ queryKey: ["me"] });
+          })
+          .catch(() => {});
+      }
     } else {
       void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["me"] });
     }
-  }, [conv.id, conv.unread_count, conv.mention_count, inBootInbox, msgsQ.data, msgsQ.isFetching, qc, spaceSlug]);
+  }, [
+    windowActive,
+    conv.id,
+    conv.unread_count,
+    conv.mention_count,
+    inBootInbox,
+    hasUnreadTail,
+    latestTailSeq,
+    msgsQ.data,
+    msgsQ.isFetching,
+    qc,
+    spaceSlug,
+  ]);
 
   const membersQ = useQuery({
     queryKey: ["conv-members", spaceSlug, conv.id],

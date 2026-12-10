@@ -4,9 +4,11 @@ import { clearAllDraftsForTests, readAllDrafts, readDraft } from "../drafts";
 import { clearPreferencesForTests, readLastSpace, readLastSpaceView } from "../preferences";
 import { type DesktopUpdateStatus } from "../shell";
 import {
+  clearStartupHandoff,
   clearUpdateHandoffForTests,
   consumeStartupHandoff,
   FlushRegistry,
+  subscribeStartupHandoff,
   takePendingReplyDraft,
   takePendingScrollRestore,
 } from "../updateHandoff";
@@ -174,6 +176,17 @@ describe("updateHandoff and Smart Restart Gate", () => {
     expect(readAllDrafts()["conv-42"]).toEqual({ text: "unsent-draft-token", replyTo: "msg-1" });
     expect(takePendingReplyDraft("thread:th-7")).toBe("thread-draft-token");
     expect(takePendingReplyDraft("thread:th-7")).toBeNull();
+
+    const firstSubscriber = vi.fn();
+    const unsub1 = subscribeStartupHandoff(firstSubscriber);
+    expect(firstSubscriber).toHaveBeenCalledTimes(1);
+    clearStartupHandoff();
+    unsub1();
+
+    const remountSubscriber = vi.fn();
+    const unsub2 = subscribeStartupHandoff(remountSubscriber);
+    expect(remountSubscriber).not.toHaveBeenCalled();
+    unsub2();
   });
 
   it("defers auto-restart when a participant blocks, then flushes and commits on click", async () => {
