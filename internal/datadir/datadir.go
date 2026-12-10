@@ -45,6 +45,10 @@ func AdminConfigPath(root string) string { return filepath.Join(root, "admin.jso
 // ComputerDir is the Computer daemon's state directory inside root.
 func ComputerDir(root string) string { return filepath.Join(root, "computer") }
 
+// SharedDir is the host-local shared directory (~/.sumi/shared) for cross-member
+// local files and assets that do not belong in chat attachments or the user's home root.
+func SharedDir(root string) string { return filepath.Join(root, "shared") }
+
 // RunDir holds live PID files and local control sockets for background services.
 func RunDir(root string) string { return filepath.Join(root, "run") }
 

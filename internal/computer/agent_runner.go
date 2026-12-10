@@ -953,7 +953,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			startupCtx = appendPinnedArtifactsContext(startupCtx, pinned)
 		}
 		turnInput := driver.TurnInput{
-			SystemPrompt:   buildSystemPrompt(spec, ag.workDir, ag.memoryDir),
+			SystemPrompt:   buildSystemPrompt(spec, ag.workDir, ag.memoryDir, d.sharedDir()),
 			StartupContext: startupCtx,
 			UserPrompt:     userPrompt,
 			WorkDir:        ag.workDir,

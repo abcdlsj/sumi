@@ -347,9 +347,19 @@ func (d *Daemon) SocketPath() string {
 	return d.socketPath
 }
 
+func (d *Daemon) sharedDir() string {
+	if filepath.Base(d.cfg.DataDir) == "computer" {
+		return datadir.SharedDir(filepath.Dir(d.cfg.DataDir))
+	}
+	return filepath.Join(d.cfg.DataDir, "shared")
+}
+
 func (d *Daemon) Start(ctx context.Context) error {
 	if err := os.MkdirAll(d.cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create daemon data dir: %w", err)
+	}
+	if err := os.MkdirAll(d.sharedDir(), 0o700); err != nil {
+		return fmt.Errorf("create shared dir: %w", err)
 	}
 	if err := d.installCLI(); err != nil {
 		return err

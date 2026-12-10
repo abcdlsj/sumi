@@ -87,7 +87,7 @@ func TestSystemPromptGuidesLongTaskProgressSync(t *testing.T) {
 		MemberID:    "m-lin",
 		RoleText:    "Backend engineer",
 		DriverKind:  domain.DriverACP,
-	}, "/tmp/workspace", "/tmp/memory")
+	}, "/tmp/workspace", "/tmp/memory", "/tmp/shared")
 	for _, want := range []string{
 		"## Critical rules",
 		"only output channel and needs no further permission",
@@ -187,7 +187,7 @@ func TestSystemPromptUsesColleagueIdentityAndNameAddressing(t *testing.T) {
 		DisplayName: "Lin",
 		MemberID:    "m-lin",
 		DriverKind:  domain.DriverACP,
-	}, "/tmp/workspace", "/tmp/memory")
+	}, "/tmp/workspace", "/tmp/memory", "/tmp/shared")
 	for _, want := range []string{
 		"Think of yourself as a colleague who is always available",
 		"These sections are your initialization defaults",
@@ -215,7 +215,7 @@ func TestSystemPromptGuidesParallelBatchAndSingleSpeaker(t *testing.T) {
 		DisplayName: "Lin",
 		MemberID:    "m-lin",
 		DriverKind:  domain.DriverACP,
-	}, "/tmp/workspace", "/tmp/memory")
+	}, "/tmp/workspace", "/tmp/memory", "/tmp/shared")
 	for _, want := range []string{
 		"never chain multiple `sumi` commands",
 		"independent read-only `sumi` queries",
@@ -288,5 +288,31 @@ func TestWakePromptFirstVisitChannelNotifyHint(t *testing.T) {
 	}})
 	if strings.Contains(subsequent, "First time in") {
 		t.Fatalf("subsequent turn must not repeat first-visit notify hint:\n%s", subsequent)
+	}
+}
+
+func TestSystemPromptGuidesFilesAndSharedDir(t *testing.T) {
+	p := buildSystemPrompt(protocol.AssignedAgentSpec{
+		DisplayName: "Lin",
+		MemberID:    "m-lin",
+		DriverKind:  domain.DriverACP,
+	}, "/Users/alice/.sumi/computer/agents/m-lin/workspace", "/Users/alice/.sumi/computer/agents/m-lin/memory", "/Users/alice/.sumi/shared")
+	for _, want := range []string{
+		"Shared dir: /Users/alice/.sumi/shared",
+		"## Files and paths",
+		"Never create files or directories directly under the host home directory (`~/`)",
+		"`/Users/alice/.sumi/computer/agents/m-lin/workspace`",
+		"`/Users/alice/.sumi/shared/<topic>/`",
+		"sumi send --attach <path>",
+		"sumi artifact",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, p)
+		}
+	}
+
+	d := NewDaemon(Config{DataDir: "/Users/alice/.sumi/computer"}, nil)
+	if got := d.sharedDir(); got != "/Users/alice/.sumi/shared" {
+		t.Fatalf("sharedDir() = %q, want /Users/alice/.sumi/shared", got)
 	}
 }
