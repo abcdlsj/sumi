@@ -5,6 +5,7 @@ import {
   formatServerLabel,
   getDesktopBridge,
   switchDesktopServer,
+  updateDesktopProxy,
   type DesktopServerState,
 } from "../shell";
 import { Button, Modal } from "./ui";
@@ -101,7 +102,7 @@ export function useDesktopServer() {
 }
 
 export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "rail" | "pill" | "inline"; surface?: "page" | "nav" }) {
-  const { bridge, setState, defaultLocalUrl, currentUrl, isLocal, label } = useDesktopServer();
+  const { bridge, state, setState, defaultLocalUrl, currentUrl, isLocal, label } = useDesktopServer();
   const [open, setOpen] = useState(false);
   const iosBridge = typeof window !== "undefined" ? window.__SUMI_IOS__ : undefined;
 
@@ -181,6 +182,7 @@ export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "
         currentUrl={currentUrl}
         defaultLocalUrl={defaultLocalUrl}
         isLocal={isLocal}
+        httpProxy={state?.http_proxy ?? ""}
         onSwitch={async (target) => {
           if (!bridge) return;
           const next = await switchDesktopServer(bridge, target);
@@ -189,6 +191,11 @@ export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "
           }
           setState(next);
           setOpen(false);
+        }}
+        onSaveProxy={async (proxy) => {
+          if (!bridge) return;
+          const next = await updateDesktopProxy(bridge, proxy);
+          setState(next);
         }}
       />
     </>
@@ -201,18 +208,25 @@ function DesktopServerDialog({
   currentUrl,
   defaultLocalUrl,
   isLocal,
+  httpProxy,
   onSwitch,
+  onSaveProxy,
 }: {
   open: boolean;
   onClose: () => void;
   currentUrl: string;
   defaultLocalUrl: string;
   isLocal: boolean;
+  httpProxy: string;
   onSwitch: (target: string) => Promise<void>;
+  onSaveProxy: (proxy: string) => Promise<void>;
 }) {
   const [remoteUrl, setRemoteUrl] = useState("");
   const [recentServers, setRecentServers] = useState<string[]>([]);
   const [switchingTarget, setSwitchingTarget] = useState<string | null>(null);
+  const [proxyInput, setProxyInput] = useState(httpProxy);
+  const [savingProxy, setSavingProxy] = useState(false);
+  const [proxySaved, setProxySaved] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -220,13 +234,22 @@ function DesktopServerDialog({
     const recents = isLocal ? readRecentServers(defaultLocalUrl) : rememberRemoteServer(currentUrl, defaultLocalUrl);
     setRecentServers(recents);
     setRemoteUrl("");
+    setProxyInput(httpProxy);
+    setSavingProxy(false);
+    setProxySaved(false);
     setError("");
     setSwitchingTarget(null);
   }, [open, isLocal, currentUrl, defaultLocalUrl]);
 
-  const busy = switchingTarget !== null;
+  useEffect(() => {
+    if (open) setProxyInput(httpProxy);
+  }, [httpProxy, open]);
+
+  const busy = switchingTarget !== null || savingProxy;
   const trimmedInput = remoteUrl.trim();
   const normalizedInput = trimmedInput.replace(/\/+$/, "");
+  const trimmedProxy = proxyInput.trim();
+  const proxyDirty = trimmedProxy !== httpProxy.trim();
 
   async function runSwitch(target: string, displayTarget: string) {
     if (busy) return;
@@ -244,6 +267,22 @@ function DesktopServerDialog({
     e.preventDefault();
     if (!trimmedInput || normalizedInput === currentUrl.replace(/\/+$/, "")) return;
     void runSwitch(trimmedInput, "custom");
+  }
+
+  async function handleProxySubmit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !proxyDirty) return;
+    setSavingProxy(true);
+    setProxySaved(false);
+    setError("");
+    try {
+      await onSaveProxy(trimmedProxy);
+      setProxySaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update HTTP proxy");
+    } finally {
+      setSavingProxy(false);
+    }
   }
 
   function handleRemoveRecent(url: string) {
@@ -407,6 +446,41 @@ function DesktopServerDialog({
             </Button>
           </div>
           <p className="text-caption text-fg-3">Supports HTTPS, Tailscale MagicDNS, or LAN URLs.</p>
+        </form>
+
+        <form onSubmit={(e) => void handleProxySubmit(e)} className="pt-4 border-t border-line space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="desktop-http-proxy" className="block text-caption font-mono uppercase tracking-[0.06em] text-fg-3">
+              HTTP Proxy
+            </label>
+            {proxySaved && !proxyDirty && (
+              <span className="inline-flex items-center gap-1 text-caption font-medium text-online">
+                <Check className="size-3" />
+                Saved
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="desktop-http-proxy"
+              aria-label="HTTP Proxy"
+              type="text"
+              value={proxyInput}
+              onChange={(e) => {
+                setProxyInput(e.target.value);
+                setProxySaved(false);
+                setError("");
+              }}
+              placeholder="http://127.0.0.1:7890"
+              className="flex-1 min-w-0 h-9 px-3 rounded-control border border-line-strong bg-card text-subheadline font-mono text-fg placeholder:text-fg-4 focus:outline-none focus:border-accent focus:shadow-[var(--ring)] transition-colors"
+            />
+            <Button type="submit" loading={savingProxy} disabled={busy || !proxyDirty}>
+              Save
+            </Button>
+          </div>
+          <p className="text-caption text-fg-3">
+            Applied to Agent processes on this machine (loopback bypassed). Leave empty to disable.
+          </p>
         </form>
 
         {error && (

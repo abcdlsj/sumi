@@ -90,7 +90,7 @@ adapters (server / computer / cli / web / desktop) ──▶ app ──▶ domai
 ~/.sumi/
   sumi.db                    # Server SQLite（WAL）
   objects/                   # 内容寻址附件对象
-  desktop.json               # Desktop 壳配置（Server URL 与各 Server 的 Computer token）
+  desktop.json               # Desktop 壳配置（Server URL、各 Server 的 Computer token、可选 http_proxy）
   update-handoff.json        # 桌面壳自更新一次性状态交接文件（120s TTL，启动即原子消费删除）
   bin/sumi                   # 指向当前激活版本的原子 symlink
   releases/<build-id>/sumi   # 不可变版本二进制（绝不原地覆写运行中可执行文件；启动与升级后自动保留运行中及最近 3 份）

@@ -290,6 +290,7 @@ func failureOf(err error, spec protocol.AssignedAgentSpec) (string, string) {
 func (d *Daemon) agentEnv(ag *hostedAgent, kind domain.DriverKind, provider string) []string {
 	d.mu.RLock()
 	binDir := d.binDir
+	httpProxy := d.httpProxy
 	d.mu.RUnlock()
 	env := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
@@ -330,6 +331,7 @@ func (d *Daemon) agentEnv(ag *hostedAgent, kind domain.DriverKind, provider stri
 			}
 		}
 	}
+	env = applyHTTPProxyEnv(env, httpProxy)
 	return env
 }
 
@@ -1366,13 +1368,28 @@ func isSidecarDialError(err error) bool {
 	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
-// replaceStaleSidecar swaps a sidecar flagged staleBuild for one spawned from the current binary.
-// It runs at the top of each agent-loop iteration, so the sidecar's previous turn has ended and
-// AttachOrSpawn retires it through the graceful shutdown path instead of re-attaching.
+// replaceStaleSidecar swaps a driver flagged staleBuild or staleEnv for a fresh instance.
+// It runs at the top of each agent-loop iteration, after the previous turn has ended.
 func (d *Daemon) replaceStaleSidecar(ag *hostedAgent) {
 	ag.mu.Lock()
 	defer ag.mu.Unlock()
-	if !ag.staleBuild || ag.stopRequested || d.isDraining() {
+	if (!ag.staleBuild && !ag.staleEnv) || ag.stopRequested || d.isDraining() {
+		return
+	}
+	if ag.staleEnv {
+		old := ag.drv
+		ag.staleEnv = false
+		ag.staleBuild = false
+		if old != nil {
+			_ = old.Close()
+		}
+		drv, code, detail := d.buildAgentDriver(ag, ag.spec)
+		ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+		if drv == nil {
+			d.logger.Warn("Rebuild agent driver after env update failed", "agent_id", ag.spec.MemberID, "error_code", code)
+			return
+		}
+		d.logger.Info("Rebuilt agent driver after env update", "agent_id", ag.spec.MemberID)
 		return
 	}
 	old, ok := ag.drv.(*agenthost.Client)

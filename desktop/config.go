@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/abcdlsj/sumi/internal/computer"
 	"github.com/abcdlsj/sumi/internal/datadir"
 )
 
@@ -36,6 +37,7 @@ type Config struct {
 	ServerURL     string                   `json:"server_url"`
 	ComputerToken string                   `json:"computer_token"`
 	DataDir       string                   `json:"data_dir"`
+	HTTPProxy     string                   `json:"http_proxy,omitempty"`
 	Servers       map[string]ServerProfile `json:"servers,omitempty"`
 	WindowBounds  *WindowBounds            `json:"window_bounds,omitempty"`
 }
@@ -98,6 +100,11 @@ func loadConfig() (Config, error) {
 	if cfg.ServerURL == "" {
 		cfg.ServerURL = defaultServerURL
 	}
+	if normalizedProxy, proxyErr := computer.NormalizeHTTPProxy(cfg.HTTPProxy); proxyErr == nil {
+		cfg.HTTPProxy = normalizedProxy
+	} else {
+		cfg.HTTPProxy = ""
+	}
 	if cfg.DataDir == "" {
 		root, homeErr := datadir.Root()
 		if homeErr != nil {
@@ -145,6 +152,12 @@ func (c Config) withServer(serverURL string) Config {
 	}
 	out.ServerURL = serverURL
 	out.ComputerToken = out.Servers[serverURL].ComputerToken
+	return out
+}
+
+func (c Config) withHTTPProxy(proxy string) Config {
+	out := c.clone()
+	out.HTTPProxy = proxy
 	return out
 }
 

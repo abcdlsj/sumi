@@ -51,6 +51,7 @@ export interface DesktopServerState {
   has_computer_token?: boolean;
   hostname?: string;
   os?: string;
+  http_proxy?: string;
 }
 
 export interface DesktopPairingTicket {
@@ -168,6 +169,22 @@ export async function switchDesktopServer(bridge: DesktopBridge, serverUrl: stri
   const body = (await res.json().catch(() => ({}))) as { message?: string } & Partial<DesktopServerState>;
   if (!res.ok) {
     throw new Error(body.message || "Unable to switch server");
+  }
+  return body as DesktopServerState;
+}
+
+export async function updateDesktopProxy(bridge: DesktopBridge, httpProxy: string): Promise<DesktopServerState> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/proxy`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bridge.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ http_proxy: httpProxy }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string } & Partial<DesktopServerState>;
+  if (!res.ok) {
+    throw new Error(body.message || "Unable to update HTTP proxy");
   }
   return body as DesktopServerState;
 }

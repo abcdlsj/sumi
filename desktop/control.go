@@ -26,6 +26,7 @@ type desktopServerState struct {
 	HasComputerToken bool   `json:"has_computer_token"`
 	Hostname         string `json:"hostname"`
 	OS               string `json:"os"`
+	HTTPProxy        string `json:"http_proxy,omitempty"`
 }
 
 type desktopPairingTicket struct {
@@ -45,6 +46,7 @@ type controlServer struct {
 	httpSrv        *http.Server
 	rt             *runtime
 	onSwitch       func(ctx context.Context, rawURL string) (desktopServerState, error)
+	onSetProxy     func(ctx context.Context, rawProxy string) (desktopServerState, error)
 	onReconnect    func(ctx context.Context) error
 	onPair         func(ctx context.Context) (desktopPairingTicket, error)
 	onOpenURL      func(rawURL string) error
@@ -86,6 +88,7 @@ func startControlServer(
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/desktop/server", cs.handleServer)
+	mux.HandleFunc("/desktop/proxy", cs.handleProxy)
 	mux.HandleFunc("/desktop/offline", cs.handleOfflinePage)
 	mux.HandleFunc("/desktop/reconnect", cs.handleReconnect)
 	mux.HandleFunc("/desktop/computer/pair", cs.handleComputerPair)
@@ -132,6 +135,13 @@ func (c *controlServer) attachBridge(rawURL string) string {
 	return rawURL + "#" + frag.Encode()
 }
 
+func (c *controlServer) setProxyHandler(fn func(ctx context.Context, rawProxy string) (desktopServerState, error)) {
+	if c == nil {
+		return
+	}
+	c.onSetProxy = fn
+}
+
 func (c *controlServer) setPairHandler(fn func(ctx context.Context) (desktopPairingTicket, error)) {
 	if c == nil {
 		return
@@ -174,6 +184,7 @@ func (c *controlServer) currentState() desktopServerState {
 		HasComputerToken: c.rt.hasComputerToken(),
 		Hostname:         host,
 		OS:               detectOS(),
+		HTTPProxy:        c.rt.httpProxy(),
 	}
 }
 
@@ -259,6 +270,33 @@ func (c *controlServer) handleServer(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (c *controlServer) handleProxy(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if c.onSetProxy == nil {
+		writeControlJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Proxy handler unavailable"})
+		return
+	}
+	var req struct {
+		HTTPProxy string `json:"http_proxy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Invalid JSON body"})
+		return
+	}
+	state, err := c.onSetProxy(r.Context(), req.HTTPProxy)
+	if err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": err.Error()})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, state)
 }
 
 func (c *controlServer) handleReconnect(w http.ResponseWriter, r *http.Request) {

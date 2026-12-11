@@ -283,10 +283,22 @@ func main() {
 		return true, nil
 	}
 
+	onSetProxy := func(ctx context.Context, rawProxy string) (desktopServerState, error) {
+		nextCfg, err := rt.setHTTPProxy(ctx, rawProxy)
+		if err != nil {
+			return desktopServerState{}, err
+		}
+		if err := writeConfigAtomic(configPath(), nextCfg); err != nil {
+			logger.Error("Cannot write desktop config", "error", err.Error())
+		}
+		return ctrl.currentState(), nil
+	}
+
 	ctrl, err = startControlServer(rt, onSwitch, onOpenURL, onHideWindow, onRevealWindow, upd, logger)
 	if err != nil {
 		logger.Warn("Desktop control server unavailable", "error", err.Error())
 	} else {
+		ctrl.setProxyHandler(onSetProxy)
 		ctrl.setPairHandler(onPair)
 		ctrl.setReconnectHandler(onReconnect)
 		ctrl.setSaveFileHandler(onSaveFile)

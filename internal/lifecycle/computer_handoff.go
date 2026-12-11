@@ -28,6 +28,7 @@ type ComputerRunnerConfig struct {
 	ComputerToken string
 	DataDir       string
 	UseSidecar    bool
+	HTTPProxy     string
 	Logger        *slog.Logger
 }
 
@@ -65,6 +66,7 @@ func NewComputerRunner(cfg ComputerRunnerConfig) (*ComputerRunner, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", r.handleStatus)
+	mux.HandleFunc("/config", r.handleConfig)
 	mux.HandleFunc("/upgrade", r.handleUpgrade)
 	mux.HandleFunc("/stop", r.handleStop)
 	r.ctl = NewControlServer(datadir.ComputerControlSocket(cfg.DataRoot), mux)
@@ -81,6 +83,7 @@ func (r *ComputerRunner) Start(parent context.Context) error {
 		DaemonVersion: r.info.Version,
 		SumiBinary:    r.info.Executable,
 		UseSidecar:    r.cfg.UseSidecar,
+		HTTPProxy:     r.cfg.HTTPProxy,
 	}, r.logger)
 	if err := d.Start(ctx); err != nil {
 		cancel()
@@ -134,6 +137,12 @@ func (r *ComputerRunner) Shutdown(graceful bool) {
 	r.signalExit()
 }
 
+func (r *ComputerRunner) currentHTTPProxy() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cfg.HTTPProxy
+}
+
 func (r *ComputerRunner) handleStatus(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -151,6 +160,49 @@ func (r *ComputerRunner) handleStatus(w http.ResponseWriter, req *http.Request) 
 		ServerURL:  r.cfg.ServerURL,
 		DataDir:    r.cfg.DataDir,
 		DataRoot:   r.cfg.DataRoot,
+		HTTPProxy:  r.currentHTTPProxy(),
+		Daemon:     ds,
+		StartedAt:  r.startedAt,
+	})
+}
+
+func (r *ComputerRunner) handleConfig(w http.ResponseWriter, req *http.Request) {
+	if req.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var body ComputerConfigRequest
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	normalized, err := computer.NormalizeHTTPProxy(body.HTTPProxy)
+	if err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	r.mu.Lock()
+	r.cfg.HTTPProxy = normalized
+	d := r.daemon
+	r.mu.Unlock()
+	if d != nil {
+		if err := d.SetHTTPProxy(normalized); err != nil {
+			writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	var ds computer.DaemonStatus
+	if d != nil {
+		ds = d.Status()
+	}
+	writeControlJSON(w, http.StatusOK, ComputerStatus{
+		PID:        os.Getpid(),
+		Version:    r.info.Version,
+		BinaryHash: r.info.BinaryHash,
+		ServerURL:  r.cfg.ServerURL,
+		DataDir:    r.cfg.DataDir,
+		DataRoot:   r.cfg.DataRoot,
+		HTTPProxy:  normalized,
 		Daemon:     ds,
 		StartedAt:  r.startedAt,
 	})
@@ -273,8 +325,9 @@ func (r *ComputerRunner) Upgrade(ctx context.Context, req ComputerUpgradeRequest
 		args = append(args, "--sidecar=false")
 	}
 	cmd := exec.Command(targetInfo.Executable, args...)
-	// Pass the Computer bearer token via env (never argv) so process listings never expose it.
+	// Pass the Computer bearer token and proxy URL via env (never argv) so process listings never expose them.
 	cmd.Env = setOrReplaceEnv(os.Environ(), "SUMI_COMPUTER_TOKEN", r.cfg.ComputerToken)
+	cmd.Env = setOrReplaceEnv(cmd.Env, "SUMI_HTTP_PROXY", r.currentHTTPProxy())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	_ = os.MkdirAll(r.cfg.DataDir, 0o700)
 	if logFile, err := os.OpenFile(filepath.Join(r.cfg.DataDir, "computer.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
@@ -340,7 +393,7 @@ func (r *ComputerRunner) Upgrade(ctx context.Context, req ComputerUpgradeRequest
 }
 
 // SpawnDetachedComputer starts a detached `sumi computer` process and waits for it to pass /status.
-func SpawnDetachedComputer(ctx context.Context, binaryPath, dataRoot, serverURL, token, dataDir string) (ComputerStatus, error) {
+func SpawnDetachedComputer(ctx context.Context, binaryPath, dataRoot, serverURL, token, dataDir, httpProxy string) (ComputerStatus, error) {
 	args := []string{
 		"computer",
 		"--server", serverURL,
@@ -349,6 +402,7 @@ func SpawnDetachedComputer(ctx context.Context, binaryPath, dataRoot, serverURL,
 	}
 	cmd := exec.Command(binaryPath, args...)
 	cmd.Env = setOrReplaceEnv(os.Environ(), "SUMI_COMPUTER_TOKEN", token)
+	cmd.Env = setOrReplaceEnv(cmd.Env, "SUMI_HTTP_PROXY", httpProxy)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	_ = os.MkdirAll(dataDir, 0o700)
 	if logFile, err := os.OpenFile(filepath.Join(dataDir, "computer.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {

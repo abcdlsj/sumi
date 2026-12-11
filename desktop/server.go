@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abcdlsj/sumi/internal/computer"
 	"github.com/abcdlsj/sumi/internal/datadir"
 	"github.com/abcdlsj/sumi/internal/lifecycle"
 )
@@ -195,6 +196,7 @@ func (r *runtime) startDaemon(parent context.Context) {
 	serverURL := r.cfg.ServerURL
 	token := r.cfg.ComputerToken
 	dataDir := r.cfg.DataDir
+	httpProxy := r.cfg.HTTPProxy
 	r.mu.Unlock()
 
 	stagedPath, info, err := r.ensureStaged(parent)
@@ -227,6 +229,13 @@ func (r *runtime) startDaemon(parent context.Context) {
 					r.logger.Info("Computer daemon hot-upgraded", "old_pid", resp.OldPID, "new_pid", resp.NewPID)
 				}
 			}
+			if st.HTTPProxy != httpProxy {
+				cfgCtx, cfgCancel := context.WithTimeout(parent, 5*time.Second)
+				if cfgErr := cmpCtl.PostJSON(cfgCtx, "/config", lifecycle.ComputerConfigRequest{HTTPProxy: httpProxy}, nil); cfgErr != nil {
+					r.logger.Warn("Sync HTTP proxy to computer daemon failed", "error", cfgErr.Error())
+				}
+				cfgCancel()
+			}
 			r.setStatus("online")
 			return
 		}
@@ -234,7 +243,7 @@ func (r *runtime) startDaemon(parent context.Context) {
 		_ = r.stopComputer(parent, dataDir)
 	}
 
-	launched, err := lifecycle.SpawnDetachedComputer(parent, stagedPath, dataDir, serverURL, token, datadir.ComputerDir(dataDir))
+	launched, err := lifecycle.SpawnDetachedComputer(parent, stagedPath, dataDir, serverURL, token, datadir.ComputerDir(dataDir), httpProxy)
 	if err != nil {
 		r.setStatus("error")
 		r.logger.Error("Detached computer daemon failed to start", "error", err.Error())
@@ -312,6 +321,33 @@ func (r *runtime) hasComputerToken() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cfg.ComputerToken != ""
+}
+
+func (r *runtime) httpProxy() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cfg.HTTPProxy
+}
+
+func (r *runtime) setHTTPProxy(ctx context.Context, raw string) (Config, error) {
+	normalized, err := computer.NormalizeHTTPProxy(raw)
+	if err != nil {
+		return Config{}, err
+	}
+	r.mu.Lock()
+	r.cfg = r.cfg.withHTTPProxy(normalized)
+	next := r.cfg.clone()
+	dataDir := r.cfg.DataDir
+	r.mu.Unlock()
+
+	// Sync live computer daemon if running; ignore dial errors when daemon is not started yet.
+	cmpCtl := lifecycle.NewControlClient(datadir.ComputerControlSocket(dataDir))
+	cfgCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if syncErr := cmpCtl.PostJSON(cfgCtx, "/config", lifecycle.ComputerConfigRequest{HTTPProxy: normalized}, nil); syncErr != nil {
+		r.logger.Debug("Live computer proxy sync skipped", "error", syncErr.Error())
+	}
+	return next, nil
 }
 
 func (r *runtime) setComputerToken(serverURL, token string) Config {

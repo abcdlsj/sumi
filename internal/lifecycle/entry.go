@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/abcdlsj/sumi/internal/agenthost"
+	"github.com/abcdlsj/sumi/internal/computer"
 	"github.com/abcdlsj/sumi/internal/datadir"
 	"github.com/abcdlsj/sumi/internal/server"
 	"github.com/abcdlsj/sumi/internal/version"
@@ -139,11 +140,17 @@ func RunComputer(args []string) int {
 	token := fs.String("token", os.Getenv("SUMI_COMPUTER_TOKEN"), "Computer bearer token")
 	dataDir := fs.String("data-dir", "", "Daemon local state directory (defaults to <data-root>/computer)")
 	useSidecar := fs.Bool("sidecar", true, "Run each agent driver in a detached agent-host sidecar")
+	httpProxy := fs.String("http-proxy", os.Getenv("SUMI_HTTP_PROXY"), "Optional HTTP/SOCKS proxy URL injected into agent subprocesses")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *token == "" {
 		fmt.Fprintln(os.Stderr, "computer token is required (--token or SUMI_COMPUTER_TOKEN)")
+		return 2
+	}
+	normalizedProxy, err := computer.NormalizeHTTPProxy(*httpProxy)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid --http-proxy:", err)
 		return 2
 	}
 	root, err := resolveDataRoot(*dataRoot)
@@ -163,6 +170,7 @@ func RunComputer(args []string) int {
 		ComputerToken: *token,
 		DataDir:       compDir,
 		UseSidecar:    *useSidecar,
+		HTTPProxy:     normalizedProxy,
 		Logger:        logger,
 	})
 	if err != nil {

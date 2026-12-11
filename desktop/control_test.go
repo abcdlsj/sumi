@@ -688,3 +688,81 @@ func TestControlServerSaveFileAndCopyImage(t *testing.T) {
 		t.Fatalf("unexpected copy-image response: status=%d body=%q", resp.StatusCode, string(copiedBody))
 	}
 }
+
+func TestControlServerHTTPProxy(t *testing.T) {
+	rt := newRuntime(Config{
+		ServerURL: "http://127.0.0.1:8087",
+		DataDir:   t.TempDir(),
+	}, slog.New(slog.DiscardHandler))
+	defer rt.detach()
+
+	cs, err := startControlServer(
+		rt,
+		func(context.Context, string) (desktopServerState, error) { return desktopServerState{}, nil },
+		func(string) error { return nil },
+		func() error { return nil },
+		func() error { return nil },
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	if err != nil {
+		t.Fatalf("start control server: %v", err)
+	}
+	defer cs.shutdown()
+
+	cs.setProxyHandler(func(ctx context.Context, rawProxy string) (desktopServerState, error) {
+		if _, err := rt.setHTTPProxy(ctx, rawProxy); err != nil {
+			return desktopServerState{}, err
+		}
+		return cs.currentState(), nil
+	})
+
+	// Invalid scheme is rejected with 400.
+	req, _ := http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/proxy", strings.NewReader(`{"http_proxy":"ftp://127.0.0.1:21"}`))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/proxy invalid: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid proxy, got %d", resp.StatusCode)
+	}
+
+	// Valid proxy updates state and is reflected in GET /desktop/server.
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/proxy", strings.NewReader(`{"http_proxy":"http://127.0.0.1:7890/"}`))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/proxy valid: %v", err)
+	}
+	var st desktopServerState
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode proxy state: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || st.HTTPProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("unexpected proxy state: status=%d state=%+v", resp.StatusCode, st)
+	}
+
+	// Clearing proxy resets it to empty.
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/proxy", strings.NewReader(`{"http_proxy":""}`))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/proxy clear: %v", err)
+	}
+	var cleared desktopServerState
+	if err := json.NewDecoder(resp.Body).Decode(&cleared); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode cleared proxy state: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || cleared.HTTPProxy != "" {
+		t.Fatalf("expected cleared proxy, got status=%d state=%+v", resp.StatusCode, cleared)
+	}
+}

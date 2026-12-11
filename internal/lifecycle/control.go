@@ -52,8 +52,14 @@ type ComputerStatus struct {
 	ServerURL  string                `json:"server_url"`
 	DataDir    string                `json:"data_dir"`
 	DataRoot   string                `json:"data_root"`
+	HTTPProxy  string                `json:"http_proxy,omitempty"`
 	Daemon     computer.DaemonStatus `json:"daemon"`
 	StartedAt  time.Time             `json:"started_at"`
+}
+
+// ComputerConfigRequest updates live Computer daemon settings over computer.ctl.sock POST /config.
+type ComputerConfigRequest struct {
+	HTTPProxy string `json:"http_proxy"`
 }
 
 // ComputerUpgradeRequest triggers a hot (sidecar-preserving) or drained Computer daemon upgrade.

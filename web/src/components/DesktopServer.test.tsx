@@ -83,4 +83,85 @@ describe("DesktopServer", () => {
       expect(JSON.parse(localStorage.getItem("sumi.desktop.recent_servers") || "[]")).toEqual(["https://sumi.team"]);
     }
   });
+
+  it("saves and clears HTTP proxy via desktop control bridge", async () => {
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:55123");
+    sessionStorage.setItem("sumi.desktop.token", "tok123");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            server_url: "http://127.0.0.1:8087",
+            default_local_url: "http://127.0.0.1:8087",
+            is_local: true,
+            computer_status: "online",
+            http_proxy: "",
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            server_url: "http://127.0.0.1:8087",
+            default_local_url: "http://127.0.0.1:8087",
+            is_local: true,
+            computer_status: "online",
+            http_proxy: "http://127.0.0.1:7890",
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            server_url: "http://127.0.0.1:8087",
+            default_local_url: "http://127.0.0.1:8087",
+            is_local: true,
+            computer_status: "online",
+            http_proxy: "",
+          }),
+          { status: 200 },
+        ),
+      );
+
+    render(<DesktopServerTrigger variant="rail" />);
+    const trigger = await screen.findByRole("button", { name: "Server: Local" });
+    fireEvent.click(trigger);
+
+    const proxyInput = screen.getByLabelText("HTTP Proxy") as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    fireEvent.change(proxyInput, { target: { value: "http://127.0.0.1:7890" } });
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
+
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:55123/desktop/proxy",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ http_proxy: "http://127.0.0.1:7890" }),
+      }),
+    );
+
+    fireEvent.change(proxyInput, { target: { value: "" } });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "http://127.0.0.1:55123/desktop/proxy",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ http_proxy: "" }),
+      }),
+    );
+  });
 });

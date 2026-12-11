@@ -224,7 +224,7 @@ func TestComputerHotUpgradePreservesAgentHostSidecar(t *testing.T) {
 	t.Cleanup(func() { requireGone(t, hostSt1.PID) })
 
 	// Launch detached `sumi computer` v1.
-	st1, err := SpawnDetachedComputer(ctx, staged1, root, "http://127.0.0.1:1", "tok-test", compDir)
+	st1, err := SpawnDetachedComputer(ctx, staged1, root, "http://127.0.0.1:1", "tok-test", compDir, "")
 	if err != nil {
 		t.Fatalf("spawn computer v1: %v", err)
 	}

@@ -39,6 +39,8 @@ type Config struct {
 	// UseSidecar hosts each agent's SessionDriver in a detached `sumi agent-host` process so
 	// restarting `sumi computer` does not interrupt in-flight turns.
 	UseSidecar bool
+	// HTTPProxy is an optional HTTP/SOCKS proxy URL injected into agent subprocess environments.
+	HTTPProxy string
 	// Optional factory override for deterministic scenario tests.
 	DriverFactory func(spec protocol.AssignedAgentSpec, agentHome string) (driver.SessionDriver, error)
 }
@@ -68,7 +70,10 @@ type hostedAgent struct {
 	lastSteerFP    string
 	// staleBuild marks a sidecar that was re-attached while busy although it runs an older
 	// build than the one we would spawn; the agent loop replaces it once that turn has ended.
-	staleBuild    bool
+	staleBuild bool
+	// staleEnv marks a driver whose environment (such as HTTP proxy) changed while busy;
+	// the agent loop closes and rebuilds it once that turn has ended.
+	staleEnv      bool
 	cancelTurn    context.CancelCauseFunc
 	stopRequested bool
 	lastReason    string
@@ -280,6 +285,7 @@ type Daemon struct {
 	socketLn        net.Listener
 	socketFile      os.FileInfo // the socket inode this daemon bound; only that one is unlinked
 	binDir          string
+	httpProxy       string
 	draining        bool
 	drainRequestID  string
 	drainDeadlineAt time.Time
@@ -325,6 +331,7 @@ func NewDaemon(cfg Config, logger *slog.Logger) *Daemon {
 	if cfg.DataDir == "" {
 		cfg.DataDir = datadir.ComputerDir(datadir.RootOrHome())
 	}
+	httpProxy, _ := NormalizeHTTPProxy(cfg.HTTPProxy)
 	return &Daemon{
 		cfg:             cfg,
 		breaker:         defaultBreakerPolicy,
@@ -335,11 +342,61 @@ func NewDaemon(cfg Config, logger *slog.Logger) *Daemon {
 		httpClient:      &http.Client{Timeout: 30 * time.Second},
 		agents:          make(map[string]*hostedAgent),
 		tokenToAgent:    make(map[string]string),
+		httpProxy:       httpProxy,
 		drainCheckCh:    make(chan struct{}, 1),
 		drainHoldGrace:  defaultDrainHoldGrace,
 		detachCh:        make(chan struct{}),
 		stopCh:          make(chan struct{}),
 	}
+}
+
+func (d *Daemon) HTTPProxy() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.httpProxy
+}
+
+// SetHTTPProxy updates the proxy URL injected into agent subprocesses.
+// Idle agents recycle their driver immediately; busy agents recycle after their in-flight turn ends.
+func (d *Daemon) SetHTTPProxy(raw string) error {
+	normalized, err := NormalizeHTTPProxy(raw)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	if d.httpProxy == normalized {
+		d.mu.Unlock()
+		return nil
+	}
+	d.httpProxy = normalized
+	agents := make([]*hostedAgent, 0, len(d.agents))
+	for _, ag := range d.agents {
+		agents = append(agents, ag)
+	}
+	d.mu.Unlock()
+
+	for _, ag := range agents {
+		ag.mu.Lock()
+		if ag.drv == nil {
+			ag.staleEnv = false
+			ag.mu.Unlock()
+			continue
+		}
+		if ag.busy {
+			ag.staleEnv = true
+			ag.mu.Unlock()
+			continue
+		}
+		old := ag.drv
+		spec := ag.spec
+		ag.staleEnv = false
+		_ = old.Close()
+		drv, code, detail := d.buildAgentDriver(ag, spec)
+		ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+		ag.mu.Unlock()
+	}
+	d.logger.Info("Updated computer HTTP proxy", "configured", normalized != "")
+	return nil
 }
 
 func (d *Daemon) SocketPath() string {
