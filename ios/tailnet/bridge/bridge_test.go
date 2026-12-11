@@ -260,17 +260,18 @@ func TestStaticAssetCacheServesOfflineAndNeverCachesAPI(t *testing.T) {
 		t.Fatalf("SetTarget: %+v", res)
 	}
 
-	// First GET / and /assets/app-abc123.js -> MISS, populates disk cache.
+	// First GET / is never cached (always served fresh so hashed Vite asset refs stay in sync).
 	resp, err := http.Get(proxyURL + "/")
 	if err != nil {
 		t.Fatalf("get /: %v", err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if string(body) != "<html>v1</html>" || resp.Header.Get("X-Sumi-Cache") != "MISS" {
+	if string(body) != "<html>v1</html>" || resp.Header.Get("X-Sumi-Cache") != "" {
 		t.Fatalf("unexpected first /: body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
 	}
 
+	// Immutable /assets/* populates disk cache.
 	resp, err = http.Get(proxyURL + "/assets/app-abc123.js")
 	if err != nil {
 		t.Fatalf("get asset: %v", err)
@@ -294,39 +295,20 @@ func TestStaticAssetCacheServesOfflineAndNeverCachesAPI(t *testing.T) {
 		}
 	}
 
-	// Update upstream index to v2, then request / -> immediate stale HIT (v1), background revalidate updates to v2.
+	// Update upstream index to v2, then request / -> must immediately return fresh v2 (never stale v1).
 	indexVersion.Store(2)
 	resp, err = http.Get(proxyURL + "/")
 	if err != nil {
-		t.Fatalf("get / stale: %v", err)
+		t.Fatalf("get / v2: %v", err)
 	}
 	body, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if string(body) != "<html>v1</html>" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
-		t.Fatalf("expected stale HIT v1, got body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
+	if string(body) != "<html>v2</html>" || resp.Header.Get("X-Sumi-Cache") != "" {
+		t.Fatalf("expected fresh v2, got body=%q cache=%q", string(body), resp.Header.Get("X-Sumi-Cache"))
 	}
 
-	// Wait for background revalidation to store v2.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if asset, ok := cache.Get(upstream.URL, "/"); ok && string(asset.Body) == "<html>v2</html>" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	// Shut down upstream completely: cached static assets must still serve with 200 HIT!
+	// Shut down upstream completely: cached immutable /assets/* must still serve with 200 HIT!
 	upstream.Close()
-
-	resp, err = http.Get(proxyURL + "/")
-	if err != nil {
-		t.Fatalf("get / offline: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(body) != "<html>v2</html>" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
-		t.Fatalf("expected offline HIT v2, got %d %q cache=%q", resp.StatusCode, string(body), resp.Header.Get("X-Sumi-Cache"))
-	}
 
 	resp, err = http.Get(proxyURL + "/assets/app-abc123.js")
 	if err != nil {
@@ -336,6 +318,14 @@ func TestStaticAssetCacheServesOfflineAndNeverCachesAPI(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || string(body) != "console.log('sumi');" || resp.Header.Get("X-Sumi-Cache") != "HIT" {
 		t.Fatalf("expected offline asset HIT, got %d %q", resp.StatusCode, string(body))
+	}
+
+	// Guard against SPA text/html fallback poisoning /assets/* cache entries.
+	if isSafeToCacheResponse("/assets/missing.js", "text/html; charset=utf-8", "") {
+		t.Fatal("expected text/html response under /assets/ to be rejected from cache")
+	}
+	if isSafeToCacheResponse("/assets/app.js", "application/javascript", "gzip") {
+		t.Fatal("expected Content-Encoding: gzip response to be rejected from cache")
 	}
 }
 

@@ -1148,6 +1148,9 @@ func (m *Manager) revalidateAsset(target *url.URL, reqPath, etag string) {
 	if resp.StatusCode != http.StatusOK || len(resp.Header.Values("Set-Cookie")) > 0 {
 		return
 	}
+	if !isSafeToCacheResponse(reqPath, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Encoding")) {
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCacheEntryBytes+1))
 	if err != nil || len(body) == 0 || len(body) > maxCacheEntryBytes {
 		return
@@ -1233,6 +1236,9 @@ func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) 
 				if cacheable, immutable := isCacheablePath(origPath); cacheable {
 					targetOrigin := target.Scheme + "://" + target.Host
 					contentType := resp.Header.Get("Content-Type")
+					if !isSafeToCacheResponse(origPath, contentType, resp.Header.Get("Content-Encoding")) {
+						return nil
+					}
 					etag := resp.Header.Get("ETag")
 					cacheControl := resp.Header.Get("Cache-Control")
 					resp.Body = newCachingReadCloser(resp.Body, maxCacheEntryBytes, func(body []byte) {

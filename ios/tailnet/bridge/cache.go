@@ -64,10 +64,13 @@ func newAssetCache(dir string) (*assetCache, error) {
 
 // isCacheablePath reports whether a GET request path is a static frontend asset
 // eligible for disk caching, and whether it is content-hashed (immutable).
+// HTML entrypoints ("/" and "/index.html") are intentionally excluded so that
+// a server upgrade with new Vite asset hashes can never leave WKWebView booting
+// a stale index.html against missing or mismatched JS/CSS bundles.
 func isCacheablePath(rawPath string) (cacheable bool, immutable bool) {
 	p := strings.TrimSpace(rawPath)
 	if p == "" || p == "/" || p == "/index.html" {
-		return true, false
+		return false, false
 	}
 	if strings.HasPrefix(p, "/api/") || p == "/api" || strings.HasPrefix(p, "/ws") || strings.HasPrefix(p, "/events") {
 		return false, false
@@ -84,6 +87,23 @@ func isCacheablePath(rawPath string) (cacheable bool, immutable bool) {
 	default:
 		return false, false
 	}
+}
+
+// isSafeToCacheResponse guards against caching compressed bodies (stored without
+// Content-Encoding) or SPA index.html fallbacks returned with HTTP 200 for missing
+// /assets/* or /fonts/* paths.
+func isSafeToCacheResponse(reqPath, contentType, contentEncoding string) bool {
+	if strings.TrimSpace(contentEncoding) != "" {
+		return false
+	}
+	p := strings.TrimSpace(reqPath)
+	if strings.HasPrefix(p, "/assets/") || strings.HasPrefix(p, "/fonts/") {
+		ct := strings.ToLower(strings.TrimSpace(contentType))
+		if strings.HasPrefix(ct, "text/html") {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeCachePath(rawPath string) string {
@@ -118,6 +138,11 @@ func (c *assetCache) Get(targetOrigin, reqPath string) (*cachedAsset, bool) {
 		return nil, false
 	}
 	if meta.TargetOrigin != targetOrigin || meta.Path != normalizeCachePath(reqPath) {
+		return nil, false
+	}
+	if !isSafeToCacheResponse(meta.Path, meta.ContentType, "") {
+		_ = os.Remove(metaPath)
+		_ = os.Remove(bodyPath)
 		return nil, false
 	}
 	body, err := os.ReadFile(bodyPath)

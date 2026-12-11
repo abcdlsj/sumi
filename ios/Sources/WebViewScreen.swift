@@ -234,6 +234,24 @@ private struct SumiWebView: UIViewRepresentable {
             loadError = error.localizedDescription
         }
 
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            if navigationResponse.isForMainFrame,
+               let http = navigationResponse.response as? HTTPURLResponse,
+               http.statusCode >= 500 {
+                DispatchQueue.main.async {
+                    self.isReady = false
+                    self.loadError = "Server returned HTTP \(http.statusCode)"
+                }
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             // iOS jetsams backgrounded WKWebView content processes under memory pressure;
             // recover automatically instead of showing a blank page on return.

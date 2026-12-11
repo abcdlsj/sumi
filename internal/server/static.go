@@ -23,6 +23,11 @@ func SPAHandler(assets fs.FS) http.Handler {
 				files.ServeHTTP(w, r)
 				return
 			}
+			// Never fall back to index.html for missing hashed static assets or fonts.
+			if strings.HasPrefix(name, "assets/") || strings.HasPrefix(name, "fonts/") {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		http.ServeFileFS(w, r, assets, "index.html")
 	})
