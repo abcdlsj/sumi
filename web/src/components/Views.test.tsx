@@ -190,6 +190,18 @@ describe("AdminPanel", () => {
     expect(props.onCopyAgent).toHaveBeenCalledWith(expect.objectContaining({ id: "m-lin" }));
   });
 
+  it("retries all failed agents from the Agents toolbar", async () => {
+    const controlSpy = vi.spyOn(api, "controlAgent").mockResolvedValue({ ok: true });
+    renderAdmin("agents");
+
+    const retryBtn = screen.getByRole("button", { name: "Retry failed (1)" });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(controlSpy).toHaveBeenCalledWith("studio", "m-ops", "restart");
+    });
+  });
+
   it("renders Settings General section with theme, typography, long messages, space accent, and sign out", async () => {
     vi.spyOn(api, "listArchivedChannels").mockResolvedValue({ conversations: [] });
     const updateSpace = vi.spyOn(api, "updateSpace").mockResolvedValue({

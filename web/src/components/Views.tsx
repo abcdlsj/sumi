@@ -706,18 +706,44 @@ function AgentList({
   onOpenDM?: (memberID: string) => void;
   onCopyAgent?: (agent: Member) => void;
 }) {
+  const qc = useQueryClient();
+  const toast = useToast();
   const [q, setQ] = useState("");
   const spellCheck = useSpellCheckAttr();
   const [stateFilter, setStateFilter] = useState<AgentStateFilter>("all");
   const [group, setGroup] = useState<"none" | "computer">("none");
+  const [retryingFailed, setRetryingFailed] = useState(false);
   const allAgents = boot.members.filter((m) => m.kind === "agent");
+  const errorAgents = allAgents.filter((m) => m.agent?.runtime_state === "error");
   const counts = {
     all: allAgents.length,
     working: allAgents.filter((m) => m.agent?.runtime_state === "working").length,
     idle: allAgents.filter((m) => m.agent?.runtime_state === "idle").length,
     offline: allAgents.filter((m) => (m.agent?.runtime_state ?? "offline") === "offline").length,
-    error: allAgents.filter((m) => m.agent?.runtime_state === "error").length,
+    error: errorAgents.length,
   };
+
+  async function handleRetryFailed() {
+    if (retryingFailed || errorAgents.length === 0) return;
+    setRetryingFailed(true);
+    try {
+      const results = await Promise.allSettled(
+        errorAgents.map((m) => api.controlAgent(boot.space.slug, m.id, "restart")),
+      );
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      const failCount = results.length - okCount;
+      void qc.invalidateQueries({ queryKey: ["bootstrap", boot.space.slug] });
+      if (failCount === 0) {
+        toast(`Restarted ${okCount} failed ${okCount === 1 ? "agent" : "agents"}`, "success");
+      } else if (okCount > 0) {
+        toast(`Restarted ${okCount} agents; ${failCount} failed`, "error");
+      } else {
+        toast("Failed to restart agents", "error");
+      }
+    } finally {
+      setRetryingFailed(false);
+    }
+  }
   const query = q.trim().toLowerCase();
   const agents = allAgents.filter((m) => {
     const st = m.agent?.runtime_state ?? "offline";
@@ -803,6 +829,17 @@ function AgentList({
           })}
         </div>
         <span className="flex-1" />
+        {errorAgents.length > 0 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<RefreshCw />}
+            loading={retryingFailed}
+            onClick={() => void handleRetryFailed()}
+          >
+            Retry failed ({errorAgents.length})
+          </Button>
+        )}
         <Segmented
           value={group}
           onChange={setGroup}

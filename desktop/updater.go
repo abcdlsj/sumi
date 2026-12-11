@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -93,6 +94,7 @@ type updaterConfig struct {
 	CheckInterval  time.Duration
 	InitialDelay   time.Duration
 	ClientFactory  func(timeout time.Duration) *http.Client
+	ProxyURL       func() string
 	DataDir        string
 	CacheDir       string
 	Logger         *slog.Logger
@@ -226,8 +228,12 @@ func newUpdaterManager(cfg updaterConfig) *updaterManager {
 	}
 	clientFactory := cfg.ClientFactory
 	if clientFactory == nil {
+		proxyFn := cfg.ProxyURL
 		clientFactory = func(timeout time.Duration) *http.Client {
-			return &http.Client{Timeout: timeout}
+			return &http.Client{
+				Timeout:   timeout,
+				Transport: updaterHTTPTransport(proxyFn),
+			}
 		}
 	}
 	logger := cfg.Logger
@@ -751,6 +757,29 @@ func (m *updaterManager) commitRestart(appState map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func updaterHTTPTransport(proxyFn func() string) http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	tr := base.Clone()
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		if proxyFn != nil {
+			if raw := strings.TrimSpace(proxyFn()); raw != "" {
+				if isLoopbackHost(req.URL.Hostname()) {
+					return nil, nil
+				}
+				parsed, err := url.Parse(raw)
+				if err == nil && parsed.Host != "" {
+					return parsed, nil
+				}
+			}
+		}
+		return http.ProxyFromEnvironment(req)
+	}
+	return tr
 }
 
 func (m *updaterManager) httpClient(timeout time.Duration) *http.Client {

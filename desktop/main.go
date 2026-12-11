@@ -220,6 +220,7 @@ func main() {
 	upd := newUpdaterManager(updaterConfig{
 		CurrentVersion: version.Value(),
 		DataDir:        cfg.DataDir,
+		ProxyURL:       rt.httpProxy,
 		Logger:         logger,
 		EnableApply:    true,
 		OnQuit: func() {

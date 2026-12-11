@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestControlServerSecurityAndSwitching(t *testing.T) {
@@ -764,5 +766,85 @@ func TestControlServerHTTPProxy(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || cleared.HTTPProxy != "" {
 		t.Fatalf("expected cleared proxy, got status=%d state=%+v", resp.StatusCode, cleared)
+	}
+}
+
+func TestControlServerProxyTestAndSystemProxy(t *testing.T) {
+	rt := newRuntime(Config{ServerURL: "http://127.0.0.1:8087", DataDir: t.TempDir()}, slog.New(slog.DiscardHandler))
+	cs, err := startControlServer(rt, func(context.Context, string) (desktopServerState, error) {
+		return desktopServerState{}, nil
+	}, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("startControlServer: %v", err)
+	}
+	defer cs.shutdown()
+
+	cs.detectSystemProxy = func(context.Context) string { return "http://127.0.0.1:7890" }
+	cs.probeProxy = func(_ context.Context, raw string) (time.Duration, error) {
+		if raw == "http://127.0.0.1:7890" {
+			return 5 * time.Millisecond, nil
+		}
+		return 0, errors.New("cannot reach proxy 127.0.0.1:9999: connection refused")
+	}
+
+	// GET /desktop/server exposes detected system_http_proxy.
+	req, _ := http.NewRequest(http.MethodGet, cs.baseURL+"/desktop/server", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /desktop/server: %v", err)
+	}
+	var st desktopServerState
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode server state: %v", err)
+	}
+	_ = resp.Body.Close()
+	if st.SystemHTTPProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("SystemHTTPProxy = %q, want http://127.0.0.1:7890", st.SystemHTTPProxy)
+	}
+
+	// POST /desktop/proxy/test reachable
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/proxy/test", strings.NewReader(`{"http_proxy":"http://127.0.0.1:7890"}`))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/proxy/test reachable: %v", err)
+	}
+	var okBody struct {
+		OK        bool   `json:"ok"`
+		LatencyMS int64  `json:"latency_ms"`
+		Message   string `json:"message"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&okBody); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode ok proxy test: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !okBody.OK || okBody.LatencyMS < 1 {
+		t.Fatalf("unexpected ok proxy test response: status=%d body=%+v", resp.StatusCode, okBody)
+	}
+
+	// POST /desktop/proxy/test unreachable
+	req, _ = http.NewRequest(http.MethodPost, cs.baseURL+"/desktop/proxy/test", strings.NewReader(`{"http_proxy":"http://127.0.0.1:9999"}`))
+	req.Header.Set("Origin", "http://127.0.0.1:8087")
+	req.Header.Set("Authorization", "Bearer "+cs.token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /desktop/proxy/test unreachable: %v", err)
+	}
+	var failBody struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&failBody); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("decode fail proxy test: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || failBody.OK || !strings.Contains(failBody.Message, "connection refused") {
+		t.Fatalf("unexpected fail proxy test response: status=%d body=%+v", resp.StatusCode, failBody)
 	}
 }

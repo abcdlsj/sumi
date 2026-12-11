@@ -5,7 +5,9 @@ import {
   formatServerLabel,
   getDesktopBridge,
   switchDesktopServer,
+  testDesktopProxy,
   updateDesktopProxy,
+  type DesktopProxyTestResult,
   type DesktopServerState,
 } from "../shell";
 import { Button, Modal } from "./ui";
@@ -183,6 +185,7 @@ export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "
         defaultLocalUrl={defaultLocalUrl}
         isLocal={isLocal}
         httpProxy={state?.http_proxy ?? ""}
+        systemHttpProxy={state?.system_http_proxy ?? ""}
         onSwitch={async (target) => {
           if (!bridge) return;
           const next = await switchDesktopServer(bridge, target);
@@ -197,6 +200,10 @@ export function DesktopServerTrigger({ variant, surface = "page" }: { variant: "
           const next = await updateDesktopProxy(bridge, proxy);
           setState(next);
         }}
+        onTestProxy={async (proxy) => {
+          if (!bridge) return { ok: false, message: "Desktop bridge unavailable" };
+          return testDesktopProxy(bridge, proxy);
+        }}
       />
     </>
   );
@@ -209,8 +216,10 @@ function DesktopServerDialog({
   defaultLocalUrl,
   isLocal,
   httpProxy,
+  systemHttpProxy,
   onSwitch,
   onSaveProxy,
+  onTestProxy,
 }: {
   open: boolean;
   onClose: () => void;
@@ -218,15 +227,19 @@ function DesktopServerDialog({
   defaultLocalUrl: string;
   isLocal: boolean;
   httpProxy: string;
+  systemHttpProxy: string;
   onSwitch: (target: string) => Promise<void>;
   onSaveProxy: (proxy: string) => Promise<void>;
+  onTestProxy: (proxy: string) => Promise<DesktopProxyTestResult>;
 }) {
   const [remoteUrl, setRemoteUrl] = useState("");
   const [recentServers, setRecentServers] = useState<string[]>([]);
   const [switchingTarget, setSwitchingTarget] = useState<string | null>(null);
   const [proxyInput, setProxyInput] = useState(httpProxy);
   const [savingProxy, setSavingProxy] = useState(false);
+  const [testingProxy, setTestingProxy] = useState(false);
   const [proxySaved, setProxySaved] = useState(false);
+  const [proxyTest, setProxyTest] = useState<DesktopProxyTestResult | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -236,7 +249,9 @@ function DesktopServerDialog({
     setRemoteUrl("");
     setProxyInput(httpProxy);
     setSavingProxy(false);
+    setTestingProxy(false);
     setProxySaved(false);
+    setProxyTest(null);
     setError("");
     setSwitchingTarget(null);
   }, [open, isLocal, currentUrl, defaultLocalUrl]);
@@ -245,11 +260,12 @@ function DesktopServerDialog({
     if (open) setProxyInput(httpProxy);
   }, [httpProxy, open]);
 
-  const busy = switchingTarget !== null || savingProxy;
+  const busy = switchingTarget !== null || savingProxy || testingProxy;
   const trimmedInput = remoteUrl.trim();
   const normalizedInput = trimmedInput.replace(/\/+$/, "");
   const trimmedProxy = proxyInput.trim();
   const proxyDirty = trimmedProxy !== httpProxy.trim();
+  const trimmedSystemProxy = systemHttpProxy.trim();
 
   async function runSwitch(target: string, displayTarget: string) {
     if (busy) return;
@@ -274,6 +290,7 @@ function DesktopServerDialog({
     if (busy || !proxyDirty) return;
     setSavingProxy(true);
     setProxySaved(false);
+    setProxyTest(null);
     setError("");
     try {
       await onSaveProxy(trimmedProxy);
@@ -282,6 +299,25 @@ function DesktopServerDialog({
       setError(err instanceof Error ? err.message : "Unable to update HTTP proxy");
     } finally {
       setSavingProxy(false);
+    }
+  }
+
+  async function handleProxyTest() {
+    if (busy || !trimmedProxy) return;
+    setTestingProxy(true);
+    setProxySaved(false);
+    setProxyTest(null);
+    setError("");
+    try {
+      const res = await onTestProxy(trimmedProxy);
+      setProxyTest(res);
+      if (!res.ok && res.message) {
+        setError(res.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to test HTTP proxy");
+    } finally {
+      setTestingProxy(false);
     }
   }
 
@@ -453,12 +489,21 @@ function DesktopServerDialog({
             <label htmlFor="desktop-http-proxy" className="block text-caption font-mono uppercase tracking-[0.06em] text-fg-3">
               HTTP Proxy
             </label>
-            {proxySaved && !proxyDirty && (
+            {proxyTest?.ok ? (
+              <span className="inline-flex items-center gap-1 text-caption font-medium text-online tabular">
+                <Check className="size-3" />
+                Reachable{proxyTest.latency_ms ? ` (${proxyTest.latency_ms}ms)` : ""}
+              </span>
+            ) : proxyTest && !proxyTest.ok ? (
+              <span className="inline-flex items-center gap-1 text-caption font-medium text-danger">
+                Unreachable
+              </span>
+            ) : proxySaved && !proxyDirty ? (
               <span className="inline-flex items-center gap-1 text-caption font-medium text-online">
                 <Check className="size-3" />
                 Saved
               </span>
-            )}
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -469,17 +514,41 @@ function DesktopServerDialog({
               onChange={(e) => {
                 setProxyInput(e.target.value);
                 setProxySaved(false);
+                setProxyTest(null);
                 setError("");
               }}
               placeholder="http://127.0.0.1:7890"
               className="flex-1 min-w-0 h-9 px-3 rounded-control border border-line-strong bg-card text-subheadline font-mono text-fg placeholder:text-fg-4 focus:outline-none focus:border-accent focus:shadow-[var(--ring)] transition-colors"
             />
+            <Button
+              type="button"
+              variant="secondary"
+              loading={testingProxy}
+              disabled={busy || !trimmedProxy}
+              onClick={() => void handleProxyTest()}
+            >
+              Test
+            </Button>
             <Button type="submit" loading={savingProxy} disabled={busy || !proxyDirty}>
               Save
             </Button>
           </div>
+          {trimmedSystemProxy && trimmedProxy !== trimmedSystemProxy && (
+            <button
+              type="button"
+              onClick={() => {
+                setProxyInput(trimmedSystemProxy);
+                setProxySaved(false);
+                setProxyTest(null);
+                setError("");
+              }}
+              className="text-caption text-accent hover:underline font-mono text-left"
+            >
+              Use system proxy ({trimmedSystemProxy})
+            </button>
+          )}
           <p className="text-caption text-fg-3">
-            Applied to Agent processes on this machine (loopback bypassed). Leave empty to disable.
+            Applied to Agent processes and app updates on this machine (loopback bypassed). Leave empty to disable.
           </p>
         </form>
 

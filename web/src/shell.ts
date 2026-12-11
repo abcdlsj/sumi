@@ -52,6 +52,14 @@ export interface DesktopServerState {
   hostname?: string;
   os?: string;
   http_proxy?: string;
+  system_http_proxy?: string;
+}
+
+export interface DesktopProxyTestResult {
+  ok: boolean;
+  http_proxy?: string;
+  latency_ms?: number;
+  message?: string;
 }
 
 export interface DesktopPairingTicket {
@@ -187,6 +195,27 @@ export async function updateDesktopProxy(bridge: DesktopBridge, httpProxy: strin
     throw new Error(body.message || "Unable to update HTTP proxy");
   }
   return body as DesktopServerState;
+}
+
+export async function testDesktopProxy(bridge: DesktopBridge, httpProxy: string): Promise<DesktopProxyTestResult> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/proxy/test`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bridge.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ http_proxy: httpProxy }),
+  });
+  const body = (await res.json().catch(() => ({}))) as Partial<DesktopProxyTestResult>;
+  if (!res.ok) {
+    throw new Error(body.message || "Unable to test HTTP proxy");
+  }
+  return {
+    ok: Boolean(body.ok),
+    http_proxy: body.http_proxy,
+    latency_ms: body.latency_ms,
+    message: body.message,
+  };
 }
 
 export async function requestDesktopPairing(bridge: DesktopBridge): Promise<DesktopPairingTicket> {

@@ -2,8 +2,11 @@ package computer
 
 import (
 	"context"
+	"errors"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/driver"
@@ -161,5 +164,123 @@ func TestDaemonSetHTTPProxyRecyclesIdleAndFlagsBusy(t *testing.T) {
 	}
 	if rebuilds != 2 {
 		t.Fatalf("expected 2 total rebuilds, got %d", rebuilds)
+	}
+}
+
+func TestDaemonSetHTTPProxyResetsBreakerAndWakesPausedAgent(t *testing.T) {
+	d := NewDaemon(Config{
+		DataDir: t.TempDir(),
+		DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) {
+			return &stubProxyDriver{}, nil
+		},
+	}, nil)
+
+	pausedAg := &hostedAgent{
+		homeDir:        t.TempDir(),
+		workDir:        t.TempDir(),
+		memoryDir:      t.TempDir(),
+		spec:           protocol.AssignedAgentSpec{MemberID: "paused-1"},
+		drv:            &stubProxyDriver{},
+		paused:         true,
+		failStreak:     3,
+		lastFailDetail: "context deadline exceeded",
+		probeDelay:     10 * time.Minute,
+		probeTimer:     time.AfterFunc(time.Hour, func() {}),
+	}
+	retryingAg := &hostedAgent{
+		homeDir:    t.TempDir(),
+		workDir:    t.TempDir(),
+		memoryDir:  t.TempDir(),
+		spec:       protocol.AssignedAgentSpec{MemberID: "retry-1"},
+		drv:        &stubProxyDriver{},
+		failStreak: 1,
+		retryTimer: time.AfterFunc(time.Hour, func() {}),
+	}
+	d.agents["paused-1"] = pausedAg
+	d.agents["retry-1"] = retryingAg
+	defer func() {
+		if pausedAg.probeTimer != nil {
+			pausedAg.probeTimer.Stop()
+		}
+		if retryingAg.retryTimer != nil {
+			retryingAg.retryTimer.Stop()
+		}
+	}()
+
+	wsCh := make(chan protocol.Envelope, 8)
+	d.wsSendCh = wsCh
+
+	if err := d.SetHTTPProxy("http://127.0.0.1:7890"); err != nil {
+		t.Fatalf("SetHTTPProxy: %v", err)
+	}
+	if pausedAg.paused || pausedAg.failStreak != 0 || pausedAg.probeTimer != nil {
+		t.Fatalf("expected paused agent breaker reset, got paused=%v failStreak=%d timer=%v", pausedAg.paused, pausedAg.failStreak, pausedAg.probeTimer)
+	}
+	if retryingAg.failStreak != 0 || retryingAg.retryTimer != nil {
+		t.Fatalf("expected retrying agent breaker reset, got failStreak=%d timer=%v", retryingAg.failStreak, retryingAg.retryTimer)
+	}
+
+	seenIdle := map[string]bool{}
+	for len(wsCh) > 0 {
+		env := <-wsCh
+		if env.AgentState != nil && env.AgentState.RuntimeState == domain.RuntimeIdle {
+			seenIdle[env.AgentState.AgentMemberID] = true
+		}
+	}
+	if !seenIdle["paused-1"] || !seenIdle["retry-1"] {
+		t.Fatalf("expected idle state reported for recovered agents, got %+v", seenIdle)
+	}
+}
+
+func TestProbeHTTPProxy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	if _, err := ProbeHTTPProxy(context.Background(), "http://"+ln.Addr().String()); err != nil {
+		t.Fatalf("ProbeHTTPProxy reachable: %v", err)
+	}
+
+	// Closed port should fail cleanly.
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen dead: %v", err)
+	}
+	deadAddr := deadLn.Addr().String()
+	_ = deadLn.Close()
+	if _, err := ProbeHTTPProxy(context.Background(), "http://"+deadAddr); err == nil {
+		t.Fatal("expected ProbeHTTPProxy to fail on closed port")
+	}
+
+	if _, err := ProbeHTTPProxy(context.Background(), ""); err == nil {
+		t.Fatal("expected ProbeHTTPProxy to reject empty URL")
+	}
+}
+
+func TestAnnotateNetworkFailure(t *testing.T) {
+	ctx := context.Background()
+	if got := annotateNetworkFailure(ctx, "invalid api key", "http://127.0.0.1:7890", nil); got != "invalid api key" {
+		t.Fatalf("non-network error should stay unchanged, got %q", got)
+	}
+
+	gotNoProxy := annotateNetworkFailure(ctx, "agy session/new failed: context deadline exceeded", "", nil)
+	if !strings.HasPrefix(gotNoProxy, "network timeout (check network or HTTP Proxy):") {
+		t.Fatalf("unexpected no-proxy annotation: %q", gotNoProxy)
+	}
+
+	gotDeadProxy := annotateNetworkFailure(ctx, "agy session/new failed: context deadline exceeded", "http://127.0.0.1:7890", func(context.Context, string) (time.Duration, error) {
+		return 0, errors.New("connection refused")
+	})
+	if !strings.HasPrefix(gotDeadProxy, "proxy unreachable (127.0.0.1:7890):") {
+		t.Fatalf("unexpected unreachable proxy annotation: %q", gotDeadProxy)
+	}
+
+	gotLiveProxy := annotateNetworkFailure(ctx, "agy session/new failed: context deadline exceeded", "http://127.0.0.1:7890", func(context.Context, string) (time.Duration, error) {
+		return time.Millisecond, nil
+	})
+	if !strings.HasPrefix(gotLiveProxy, "network/proxy timeout via 127.0.0.1:7890:") {
+		t.Fatalf("unexpected live proxy annotation: %q", gotLiveProxy)
 	}
 }

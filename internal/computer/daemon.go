@@ -271,8 +271,10 @@ type Daemon struct {
 	logger           *slog.Logger
 	daemonSessionID  string
 	httpClient       *http.Client
+	proxyProbeFn     func(context.Context, string) (time.Duration, error)
 
 	mu              sync.RWMutex
+	runCtx          context.Context
 	agents          map[string]*hostedAgent
 	tokenToAgent    map[string]string
 	wsSendCh        chan protocol.Envelope
@@ -340,6 +342,7 @@ func NewDaemon(cfg Config, logger *slog.Logger) *Daemon {
 		logger:          logger,
 		daemonSessionID: uuid.NewString(),
 		httpClient:      &http.Client{Timeout: 30 * time.Second},
+		proxyProbeFn:    ProbeHTTPProxy,
 		agents:          make(map[string]*hostedAgent),
 		tokenToAgent:    make(map[string]string),
 		httpProxy:       httpProxy,
@@ -358,6 +361,7 @@ func (d *Daemon) HTTPProxy() string {
 
 // SetHTTPProxy updates the proxy URL injected into agent subprocesses.
 // Idle agents recycle their driver immediately; busy agents recycle after their in-flight turn ends.
+// Agents that were paused or backing off after prior failures have their breaker reset and are woken.
 func (d *Daemon) SetHTTPProxy(raw string) error {
 	normalized, err := NormalizeHTTPProxy(raw)
 	if err != nil {
@@ -369,11 +373,20 @@ func (d *Daemon) SetHTTPProxy(raw string) error {
 		return nil
 	}
 	d.httpProxy = normalized
+	runCtx := d.runCtx
 	agents := make([]*hostedAgent, 0, len(d.agents))
 	for _, ag := range d.agents {
 		agents = append(agents, ag)
 	}
 	d.mu.Unlock()
+
+	type failedRebuild struct {
+		agentID string
+		code    string
+		detail  string
+	}
+	var wakeIDs []string
+	var failed []failedRebuild
 
 	for _, ag := range agents {
 		ag.mu.Lock()
@@ -389,14 +402,36 @@ func (d *Daemon) SetHTTPProxy(raw string) error {
 		}
 		old := ag.drv
 		spec := ag.spec
+		shouldWake := ag.paused || ag.failStreak > 0 || ag.pendingRetry != nil
 		ag.staleEnv = false
 		_ = old.Close()
 		drv, code, detail := d.buildAgentDriver(ag, spec)
 		ag.drv, ag.failCode, ag.failDetail = drv, code, detail
+		if drv != nil && shouldWake {
+			ag.resetBreakerLocked()
+			ag.resetWakeGuardLocked()
+			wakeIDs = append(wakeIDs, spec.MemberID)
+		} else if drv == nil && shouldWake {
+			failed = append(failed, failedRebuild{agentID: spec.MemberID, code: code, detail: detail})
+		}
 		ag.mu.Unlock()
 	}
-	d.logger.Info("Updated computer HTTP proxy", "configured", normalized != "")
+
+	for _, f := range failed {
+		d.reportAgentState(f.agentID, domain.RuntimeError, "", f.code, f.detail)
+	}
+	for _, id := range wakeIDs {
+		d.reportAgentState(id, domain.RuntimeIdle, "", "", "")
+		if runCtx != nil && runCtx.Err() == nil {
+			d.scheduleWake(runCtx, id, "", "proxy_updated")
+		}
+	}
+	d.logger.Info("Updated computer HTTP proxy", "configured", normalized != "", "woken_agents", len(wakeIDs))
 	return nil
+}
+
+func (d *Daemon) annotateFailureDetail(ctx context.Context, detail string) string {
+	return domain.BoundErrorDetail(annotateNetworkFailure(ctx, detail, d.HTTPProxy(), d.proxyProbeFn))
 }
 
 func (d *Daemon) SocketPath() string {
@@ -413,6 +448,9 @@ func (d *Daemon) sharedDir() string {
 }
 
 func (d *Daemon) Start(ctx context.Context) error {
+	d.mu.Lock()
+	d.runCtx = ctx
+	d.mu.Unlock()
 	if err := os.MkdirAll(d.cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create daemon data dir: %w", err)
 	}

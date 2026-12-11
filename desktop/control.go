@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/abcdlsj/sumi/internal/computer"
 )
 
 type desktopServerState struct {
@@ -27,6 +29,7 @@ type desktopServerState struct {
 	Hostname         string `json:"hostname"`
 	OS               string `json:"os"`
 	HTTPProxy        string `json:"http_proxy,omitempty"`
+	SystemHTTPProxy  string `json:"system_http_proxy,omitempty"`
 }
 
 type desktopPairingTicket struct {
@@ -41,21 +44,23 @@ type desktopPairingTicket struct {
 // window can read and switch the active Server URL or open external links in the
 // system browser without touching remote servers.
 type controlServer struct {
-	baseURL        string
-	token          string
-	httpSrv        *http.Server
-	rt             *runtime
-	onSwitch       func(ctx context.Context, rawURL string) (desktopServerState, error)
-	onSetProxy     func(ctx context.Context, rawProxy string) (desktopServerState, error)
-	onReconnect    func(ctx context.Context) error
-	onPair         func(ctx context.Context) (desktopPairingTicket, error)
-	onOpenURL      func(rawURL string) error
-	onHideWindow   func() error
-	onRevealWindow func() error
-	onSaveFile     func(ctx context.Context, filename string, data []byte) (bool, error)
-	onCopyImage    func(data []byte) error
-	updater        *updaterManager
-	logger         *slog.Logger
+	baseURL           string
+	token             string
+	httpSrv           *http.Server
+	rt                *runtime
+	onSwitch          func(ctx context.Context, rawURL string) (desktopServerState, error)
+	onSetProxy        func(ctx context.Context, rawProxy string) (desktopServerState, error)
+	detectSystemProxy func(ctx context.Context) string
+	probeProxy        func(ctx context.Context, rawProxy string) (time.Duration, error)
+	onReconnect       func(ctx context.Context) error
+	onPair            func(ctx context.Context) (desktopPairingTicket, error)
+	onOpenURL         func(rawURL string) error
+	onHideWindow      func() error
+	onRevealWindow    func() error
+	onSaveFile        func(ctx context.Context, filename string, data []byte) (bool, error)
+	onCopyImage       func(data []byte) error
+	updater           *updaterManager
+	logger            *slog.Logger
 }
 
 func startControlServer(
@@ -76,19 +81,22 @@ func startControlServer(
 		return nil, fmt.Errorf("listen control server: %w", err)
 	}
 	cs := &controlServer{
-		baseURL:        "http://" + ln.Addr().String(),
-		token:          hex.EncodeToString(rawToken),
-		rt:             rt,
-		onSwitch:       onSwitch,
-		onOpenURL:      onOpenURL,
-		onHideWindow:   onHideWindow,
-		onRevealWindow: onRevealWindow,
-		updater:        updater,
-		logger:         logger,
+		baseURL:           "http://" + ln.Addr().String(),
+		token:             hex.EncodeToString(rawToken),
+		rt:                rt,
+		onSwitch:          onSwitch,
+		detectSystemProxy: detectSystemHTTPProxy,
+		probeProxy:        computer.ProbeHTTPProxy,
+		onOpenURL:         onOpenURL,
+		onHideWindow:      onHideWindow,
+		onRevealWindow:    onRevealWindow,
+		updater:           updater,
+		logger:            logger,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/desktop/server", cs.handleServer)
 	mux.HandleFunc("/desktop/proxy", cs.handleProxy)
+	mux.HandleFunc("/desktop/proxy/test", cs.handleProxyTest)
 	mux.HandleFunc("/desktop/offline", cs.handleOfflinePage)
 	mux.HandleFunc("/desktop/reconnect", cs.handleReconnect)
 	mux.HandleFunc("/desktop/computer/pair", cs.handleComputerPair)
@@ -176,6 +184,10 @@ func (c *controlServer) currentState() desktopServerState {
 	if err != nil || host == "" {
 		host = "sumi-desktop"
 	}
+	var sysProxy string
+	if c.detectSystemProxy != nil {
+		sysProxy = c.detectSystemProxy(context.Background())
+	}
 	return desktopServerState{
 		ServerURL:        cur,
 		DefaultLocalURL:  defaultServerURL,
@@ -185,6 +197,7 @@ func (c *controlServer) currentState() desktopServerState {
 		Hostname:         host,
 		OS:               detectOS(),
 		HTTPProxy:        c.rt.httpProxy(),
+		SystemHTTPProxy:  sysProxy,
 	}
 }
 
@@ -297,6 +310,50 @@ func (c *controlServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeControlJSON(w, http.StatusOK, state)
+}
+
+func (c *controlServer) handleProxyTest(w http.ResponseWriter, r *http.Request) {
+	if !c.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		HTTPProxy string `json:"http_proxy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Invalid JSON body"})
+		return
+	}
+	normalized, err := computer.NormalizeHTTPProxy(req.HTTPProxy)
+	if err != nil {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": err.Error()})
+		return
+	}
+	if normalized == "" {
+		writeControlJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_argument", "message": "Enter a proxy URL to test"})
+		return
+	}
+	probe := c.probeProxy
+	if probe == nil {
+		probe = computer.ProbeHTTPProxy
+	}
+	latency, err := probe(r.Context(), normalized)
+	if err != nil {
+		writeControlJSON(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"http_proxy": normalized,
+			"message":    err.Error(),
+		})
+		return
+	}
+	writeControlJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"http_proxy": normalized,
+		"latency_ms": max(int64(1), latency.Milliseconds()),
+	})
 }
 
 func (c *controlServer) handleReconnect(w http.ResponseWriter, r *http.Request) {

@@ -1,13 +1,21 @@
 package computer
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
+	"time"
 )
 
 var defaultNoProxyHosts = []string{"127.0.0.1", "localhost", "::1"}
+
+const (
+	proxyProbeTimeout      = 2 * time.Second
+	failureProxyProbeLimit = 500 * time.Millisecond
+)
 
 // NormalizeHTTPProxy validates and canonicalizes a user-configured HTTP/SOCKS proxy URL.
 // Empty input returns ("", nil) to disable proxy injection.
@@ -93,4 +101,117 @@ func mergeNoProxy(existing string, required []string) string {
 		add(host)
 	}
 	return strings.Join(out, ",")
+}
+
+// proxyHostPort extracts host:port from a normalized proxy URL, filling scheme default ports.
+func proxyHostPort(proxyURL string) (string, error) {
+	parsed, err := url.Parse(proxyURL)
+	if err != nil {
+		return "", err
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return "", errors.New("proxy URL must include a host")
+	}
+	port := parsed.Port()
+	if port == "" {
+		switch strings.ToLower(parsed.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		case "socks5", "socks5h":
+			port = "1080"
+		default:
+			return "", fmt.Errorf("unsupported proxy scheme %q", parsed.Scheme)
+		}
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
+// ProbeHTTPProxy verifies that the configured proxy's TCP endpoint is reachable and returns the
+// round-trip dial latency.
+func ProbeHTTPProxy(ctx context.Context, raw string) (time.Duration, error) {
+	normalized, err := NormalizeHTTPProxy(raw)
+	if err != nil {
+		return 0, err
+	}
+	if normalized == "" {
+		return 0, errors.New("enter a proxy URL to test")
+	}
+	addr, err := proxyHostPort(normalized)
+	if err != nil {
+		return 0, err
+	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, proxyProbeTimeout)
+		defer cancel()
+	}
+	start := time.Now()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return 0, fmt.Errorf("cannot reach proxy %s: %w", addr, err)
+	}
+	_ = conn.Close()
+	return time.Since(start), nil
+}
+
+type networkErrorKind int
+
+const (
+	networkErrorNone networkErrorKind = iota
+	networkErrorTimeout
+	networkErrorTransport
+)
+
+func classifyNetworkError(detail string) networkErrorKind {
+	lower := strings.ToLower(detail)
+	switch {
+	case strings.Contains(lower, "context deadline exceeded"),
+		strings.Contains(lower, "i/o timeout"),
+		strings.Contains(lower, "tls handshake timeout"),
+		strings.Contains(lower, "client.timeout"):
+		return networkErrorTimeout
+	case strings.Contains(lower, "connection refused"),
+		strings.Contains(lower, "no such host"),
+		strings.Contains(lower, "network is unreachable"),
+		strings.Contains(lower, "connection reset by peer"),
+		strings.Contains(lower, "unexpected eof"),
+		strings.Contains(lower, "proxyconnect"):
+		return networkErrorTransport
+	default:
+		return networkErrorNone
+	}
+}
+
+// annotateNetworkFailure enriches opaque transport/timeout failures with proxy/network attribution
+// so operators can immediately tell a dead proxy or network blip apart from a CLI/auth failure.
+func annotateNetworkFailure(ctx context.Context, detail, httpProxy string, probeFn func(context.Context, string) (time.Duration, error)) string {
+	kind := classifyNetworkError(detail)
+	if kind == networkErrorNone {
+		return detail
+	}
+	if httpProxy == "" {
+		if kind == networkErrorTimeout {
+			return fmt.Sprintf("network timeout (check network or HTTP Proxy): %s", detail)
+		}
+		return fmt.Sprintf("network error (check network or HTTP Proxy): %s", detail)
+	}
+	addr, err := proxyHostPort(httpProxy)
+	if err != nil {
+		addr = httpProxy
+	}
+	if probeFn != nil {
+		pCtx, cancel := context.WithTimeout(ctx, failureProxyProbeLimit)
+		_, probeErr := probeFn(pCtx, httpProxy)
+		cancel()
+		if probeErr != nil {
+			return fmt.Sprintf("proxy unreachable (%s): %s", addr, detail)
+		}
+	}
+	if kind == networkErrorTimeout {
+		return fmt.Sprintf("network/proxy timeout via %s: %s", addr, detail)
+	}
+	return fmt.Sprintf("network/proxy error via %s: %s", addr, detail)
 }

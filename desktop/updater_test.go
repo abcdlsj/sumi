@@ -672,3 +672,40 @@ func TestUpdaterDetectsLocalBundleReplacementAndRelaunches(t *testing.T) {
 		t.Fatalf("expected restored handoff state, got %+v", h)
 	}
 }
+
+func TestUpdaterHTTPTransportUsesConfiguredProxy(t *testing.T) {
+	proxy := "http://127.0.0.1:7890"
+	m := newUpdaterManager(updaterConfig{
+		CurrentVersion: "6.0.0",
+		DataDir:        t.TempDir(),
+		CacheDir:       t.TempDir(),
+		ProxyURL:       func() string { return proxy },
+	})
+	tr, ok := m.httpClient(5 * time.Second).Transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		t.Fatal("expected updater client to use *http.Transport with custom Proxy func")
+	}
+
+	remoteReq, _ := http.NewRequest(http.MethodGet, "https://github.com/abcdlsj/sumi/releases/latest/download/latest.json", nil)
+	gotProxy, err := tr.Proxy(remoteReq)
+	if err != nil || gotProxy == nil || gotProxy.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("remote proxy = (%v, %v), want http://127.0.0.1:7890", gotProxy, err)
+	}
+
+	localReq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:8087/latest.json", nil)
+	gotLocal, err := tr.Proxy(localReq)
+	if err != nil || gotLocal != nil {
+		t.Fatalf("loopback should bypass proxy, got (%v, %v)", gotLocal, err)
+	}
+
+	// Clearing proxy dynamically disables it on subsequent requests.
+	proxy = ""
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("https_proxy", "")
+	gotCleared, err := tr.Proxy(remoteReq)
+	if err != nil || gotCleared != nil {
+		t.Fatalf("cleared proxy should not route through old proxy, got (%v, %v)", gotCleared, err)
+	}
+}

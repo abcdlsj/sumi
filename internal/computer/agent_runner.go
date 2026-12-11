@@ -1046,6 +1046,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		}
 		if runErr != nil {
 			code, detail := failureOf(runErr, spec)
+			detail = d.annotateFailureDetail(ctx, detail)
 			// If `sumi read` already advanced read_seq before the failure, preserve the focus so
 			// retry/probe resumes this conversation instead of seeing an empty inbox — including
 			// long tasks that already sent an early ownership/progress update before failing mid-turn.
@@ -1245,6 +1246,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 
 	if runErr != nil {
 		code, detail := failureOf(runErr, spec)
+		detail = d.annotateFailureDetail(ctx, detail)
 		ag.mu.Lock()
 		ag.lastFailDetail = detail
 		ag.mu.Unlock()

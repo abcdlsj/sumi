@@ -164,4 +164,71 @@ describe("DesktopServer", () => {
       }),
     );
   });
+
+  it("fills detected system proxy and tests proxy reachability", async () => {
+    sessionStorage.setItem("sumi.desktop.control", "http://127.0.0.1:55123");
+    sessionStorage.setItem("sumi.desktop.token", "tok123");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            server_url: "http://127.0.0.1:8087",
+            default_local_url: "http://127.0.0.1:8087",
+            is_local: true,
+            computer_status: "online",
+            http_proxy: "",
+            system_http_proxy: "http://127.0.0.1:7890",
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            http_proxy: "http://127.0.0.1:7890",
+            latency_ms: 4,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            http_proxy: "http://127.0.0.1:9999",
+            message: "cannot reach proxy 127.0.0.1:9999: connection refused",
+          }),
+          { status: 200 },
+        ),
+      );
+
+    render(<DesktopServerTrigger variant="rail" />);
+    const trigger = await screen.findByRole("button", { name: "Server: Local" });
+    fireEvent.click(trigger);
+
+    const useSystemBtn = screen.getByRole("button", { name: "Use system proxy (http://127.0.0.1:7890)" });
+    fireEvent.click(useSystemBtn);
+
+    const proxyInput = screen.getByLabelText("HTTP Proxy") as HTMLInputElement;
+    expect(proxyInput.value).toBe("http://127.0.0.1:7890");
+
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("Reachable (4ms)")).toBeTruthy();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:55123/desktop/proxy/test",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ http_proxy: "http://127.0.0.1:7890" }),
+      }),
+    );
+
+    fireEvent.change(proxyInput, { target: { value: "http://127.0.0.1:9999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("Unreachable")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("connection refused");
+  });
 });
