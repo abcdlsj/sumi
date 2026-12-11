@@ -301,7 +301,7 @@ export function ArtifactsView({
         </span>
         <span className="text-callout font-medium text-fg truncate flex-1 min-w-0">{a.title}</span>
         <span className="font-mono text-caption text-fg-3 w-8 text-right shrink-0">v{a.current_version}</span>
-        <span className="w-10 flex items-center justify-end gap-1 text-caption text-fg-3 shrink-0 tabular">
+        <span className="hidden sm:flex w-10 items-center justify-end gap-1 text-caption text-fg-3 shrink-0 tabular">
           {a.message_count > 0 ? (
             <>
               <MessageSquare className="size-3 text-fg-4" />
@@ -312,7 +312,7 @@ export function ArtifactsView({
         <span className="hidden sm:inline-block w-28 text-right text-caption font-mono text-fg-3 truncate shrink-0">
           {a.channel_slug ? `#${a.channel_slug}` : "Space"}
         </span>
-        <span className="flex items-center gap-2 w-28 justify-end shrink-0">
+        <span className="flex items-center gap-1.5 sm:gap-2 w-20 sm:w-28 justify-end shrink-0">
           <MemberAvatar
             id={editorID}
             name={editorName}
@@ -335,7 +335,7 @@ export function ArtifactsView({
         icon={<FileText />}
         actions={
           <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setNewOpen(true)}>
-            New artifact
+            New<span className="hidden sm:inline"> artifact</span>
           </Button>
         }
       >
@@ -361,7 +361,7 @@ export function ArtifactsView({
             className="w-full h-8 pl-8 pr-3 rounded-control bg-panel border border-line-strong text-callout text-fg placeholder:text-fg-4 focus:outline-none focus:border-fg-3"
           />
         </div>
-        <div className="w-40 shrink-0">
+        <div className="w-32 sm:w-40 shrink-0">
           <Select value={channelID} onChange={setChannelID} options={channelOptions} />
         </div>
       </div>
@@ -369,9 +369,9 @@ export function ArtifactsView({
       <div className="px-4 md:px-6 h-8 border-b border-line bg-subtle/40 flex items-center gap-3 text-micro uppercase tracking-wider font-medium text-fg-4 shrink-0 select-none">
         <span className="flex-1 min-w-0 pl-6">Artifact</span>
         <span className="w-8 text-right shrink-0">Ver</span>
-        <span className="w-10 text-right shrink-0" />
+        <span className="hidden sm:inline-block w-10 text-right shrink-0" />
         <span className="hidden sm:inline-block w-28 text-right shrink-0">Channel</span>
-        <span className="w-28 text-right shrink-0">Updated</span>
+        <span className="w-20 sm:w-28 text-right shrink-0">Updated</span>
       </div>
 
       <div className="flex-1 overflow-y-auto scroll-thin">

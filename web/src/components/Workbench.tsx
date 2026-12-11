@@ -313,7 +313,7 @@ export function Workbench({
   });
   const [theme, setTheme] = useTheme();
   const isMobileViewport = useIsMobile();
-  const [mobileTab, setMobileTab] = useState<"home" | "inbox" | "tasks" | "manage">("home");
+  const [mobileTab, setMobileTab] = useState<"home" | "inbox" | "tasks" | "artifacts" | "manage">("home");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileAdminTab, setMobileAdminTab] = useState<AdminTab>("agents");
   const initialViewRef = useRef<MainView | null>(null);
@@ -441,6 +441,9 @@ export function Workbench({
       } else if (next.kind === "tasks") {
         setMobileChatOpen(false);
         setMobileTab("tasks");
+      } else if (next.kind === "artifacts") {
+        setMobileChatOpen(false);
+        setMobileTab("artifacts");
       } else if (next.kind === "admin") {
         setMobileChatOpen(false);
         setMobileTab("manage");
@@ -1361,6 +1364,19 @@ export function Workbench({
                   </ErrorBoundary>
                 )}
 
+                {mobileTab === "artifacts" && (
+                  <ErrorBoundary resetKey="m:artifacts" label="artifacts view">
+                    <ArtifactsView
+                      spaceSlug={spaceSlug}
+                      boot={boot}
+                      filter={artifactFilter}
+                      onFilter={setArtifactFilter}
+                      selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
+                      onOpenDetail={setDetail}
+                    />
+                  </ErrorBoundary>
+                )}
+
                 {mobileTab === "manage" && (
                   <ErrorBoundary resetKey={`m:admin:${mobileAdminTab}`} label="manage view">
                     <AdminPanel
@@ -1393,13 +1409,14 @@ export function Workbench({
 
               <nav
                 aria-label="Mobile navigation"
-                className="shrink-0 bg-nav border-t border-nav-line pb-safe grid grid-cols-4"
+                className="shrink-0 bg-nav border-t border-nav-line pb-safe grid grid-cols-5"
               >
                 {(
                   [
                     { id: "home", label: "Home", icon: <Home className="size-5" /> },
                     { id: "inbox", label: "Inbox", icon: <Inbox className="size-5" />, badge: needsMe, dot: needsMe === 0 && boot.inbox.length > 0 },
                     { id: "tasks", label: "Tasks", icon: <CheckCircle2 className="size-5" /> },
+                    { id: "artifacts", label: "Artifacts", icon: <FileText className="size-5" /> },
                     { id: "manage", label: "Manage", icon: <SlidersHorizontal className="size-5" />, dangerDot: errorAgents.length > 0 },
                   ] as const
                 ).map((item) => {

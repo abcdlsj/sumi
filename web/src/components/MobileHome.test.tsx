@@ -234,4 +234,64 @@ describe("MobileHomeView", () => {
     expect(screen.queryByText("channel-8")).toBeNull();
     expect(screen.queryByText("Operations")).toBeNull();
   });
+
+  it("opens the space switcher bottom sheet, switches spaces, and triggers New space", () => {
+    const boot = makeBoot([], []);
+    const secondSpace = {
+      ...boot.space,
+      id: "sp-2",
+      slug: "research",
+      name: "Research Lab",
+      accent: "sky" as const,
+      needs_attention: true,
+    };
+    const onSwitchSpace = vi.fn();
+    const onNewSpace = vi.fn();
+
+    render(
+      <MobileHomeView
+        boot={boot}
+        spaces={[boot.space, secondSpace]}
+        spaceSlug="main"
+        onSwitchSpace={onSwitchSpace}
+        onNewSpace={onNewSpace}
+        theme="light"
+        themeMeta={{ label: "Light", nextLabel: "Dark" }}
+        onToggleTheme={vi.fn()}
+        ungroupedChannels={[]}
+        channelGroups={[]}
+        channelByID={new Map()}
+        channelSort="default"
+        onChannelSort={vi.fn()}
+        sortChannels={(list) => list}
+        onToggleGroupCollapse={vi.fn()}
+        agents={[]}
+        people={[]}
+        dms={[]}
+        draftConvIDs={new Set()}
+        canGovern
+        reconnecting={false}
+        onOpenConversation={vi.fn()}
+        onOpenDM={vi.fn()}
+        onOpenJump={vi.fn()}
+        onNewChannel={vi.fn()}
+        onNewAgent={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Switch space" });
+    fireEvent.click(trigger);
+
+    expect(screen.getByRole("dialog", { name: "Switch space" })).toBeTruthy();
+    expect(screen.getByText("Research Lab")).toBeTruthy();
+    expect(screen.getByText("research")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Research Lab"));
+    expect(onSwitchSpace).toHaveBeenCalledWith("research");
+    expect(screen.queryByRole("dialog", { name: "Switch space" })).toBeNull();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByText("New space"));
+    expect(onNewSpace).toHaveBeenCalledTimes(1);
+  });
 });

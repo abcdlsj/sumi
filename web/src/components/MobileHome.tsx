@@ -1,7 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDownUp,
   BellOff,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -14,6 +16,7 @@ import {
   Search,
   Sun,
   SunMoon,
+  X,
 } from "lucide-react";
 import { accentForeground, accentSwatch } from "../accent";
 import {
@@ -24,6 +27,7 @@ import {
   type Member,
   type Space,
 } from "../api";
+import { isTopLayer, pushLayer, releaseLayer } from "../layers";
 import type { ChannelSortPref } from "../preferences";
 import type { ThemePref } from "../theme";
 import { agentStatusText, MemberAvatar } from "./Avatar";
@@ -207,6 +211,7 @@ export function MobileHomeView({
   const [collapsed, setCollapsed] = useState<Record<BuiltinSectionKey, boolean>>(readCollapsedSections);
   const [localUngroupedCollapsed, setLocalUngroupedCollapsed] = useState(false);
   const [showAllChannels, setShowAllChannels] = useState(false);
+  const [spaceSheetOpen, setSpaceSheetOpen] = useState(false);
   const isUngroupedCollapsed = ungroupedCollapsed ?? localUngroupedCollapsed;
   const toggleUngrouped = onToggleUngroupedCollapse ?? (() => setLocalUngroupedCollapsed((v) => !v));
 
@@ -391,76 +396,53 @@ export function MobileHomeView({
   return (
     <div className="h-full flex flex-col bg-bg min-h-0">
       <header className="h-[52px] px-3.5 bg-panel border-b border-line flex items-center justify-between gap-2 shrink-0">
-        <Menu
-          width={220}
-          className="min-w-0 flex-1"
-          trigger={(open, toggle) => (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-expanded={open}
-              aria-label="Switch space"
-              className="min-w-0 max-w-full flex items-center gap-2 h-9 px-1.5 rounded-control active:bg-hover text-fg"
-            >
-              <span className="relative shrink-0">
-                <span
-                  className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center"
-                  style={{
-                    background: accentSwatch(boot.space.accent),
-                    color: accentForeground(boot.space.accent),
-                  }}
-                >
-                  {(boot.space.name[0] ?? "S").toUpperCase()}
-                </span>
-                {(otherSpaceNeedsAttention || otherSpaceHasUnread) && (
-                  <span
-                    aria-hidden
-                    className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-[2px] ring-2 ring-[var(--panel)] ${
-                      otherSpaceNeedsAttention ? "bg-accent" : "bg-fg-3"
-                    }`}
-                  />
-                )}
-              </span>
-              <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
-              <ChevronDown className="size-4 text-fg-3 shrink-0" />
-            </button>
-          )}
-        >
-          {(close) => (
-            <>
-              {spaces.map((sp) => (
-                <MenuItem
-                  key={sp.id}
-                  active={sp.slug === spaceSlug}
-                  onSelect={() => {
-                    close();
-                    if (sp.slug !== spaceSlug) onSwitchSpace?.(sp.slug);
-                  }}
-                >
-                  <span className="flex items-center justify-between gap-2 w-full">
-                    <span className="truncate">{sp.name}</span>
-                    {sp.slug !== spaceSlug && (sp.needs_attention || sp.has_unread) && (
-                      <span
-                        aria-hidden
-                        className={`size-2 rounded-[2px] shrink-0 ${sp.needs_attention ? "bg-accent" : "bg-fg-3"}`}
-                      />
-                    )}
-                  </span>
-                </MenuItem>
-              ))}
-              <div className="my-1 border-t border-line" />
-              <MenuItem
-                icon={<Plus />}
-                onSelect={() => {
-                  close();
-                  onNewSpace();
+        <div className="min-w-0 flex-1 flex items-center">
+          <button
+            type="button"
+            onClick={() => setSpaceSheetOpen(true)}
+            aria-expanded={spaceSheetOpen}
+            aria-haspopup="dialog"
+            aria-label="Switch space"
+            className="min-w-0 max-w-full flex items-center gap-2 h-9 px-1.5 rounded-control active:bg-hover text-fg"
+          >
+            <span className="relative shrink-0">
+              <span
+                className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center"
+                style={{
+                  background: accentSwatch(boot.space.accent),
+                  color: accentForeground(boot.space.accent),
                 }}
               >
-                New space
-              </MenuItem>
-            </>
-          )}
-        </Menu>
+                {(boot.space.name[0] ?? "S").toUpperCase()}
+              </span>
+              {(otherSpaceNeedsAttention || otherSpaceHasUnread) && (
+                <span
+                  aria-hidden
+                  className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-[2px] ring-2 ring-[var(--panel)] ${
+                    otherSpaceNeedsAttention ? "bg-accent" : "bg-fg-3"
+                  }`}
+                />
+              )}
+            </span>
+            <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
+            <ChevronDown className="size-4 text-fg-3 shrink-0" />
+          </button>
+        </div>
+
+        <MobileSpaceSheet
+          open={spaceSheetOpen}
+          spaces={spaces}
+          activeSlug={spaceSlug}
+          onClose={() => setSpaceSheetOpen(false)}
+          onSelect={(slug) => {
+            setSpaceSheetOpen(false);
+            if (slug !== spaceSlug) onSwitchSpace?.(slug);
+          }}
+          onNewSpace={() => {
+            setSpaceSheetOpen(false);
+            onNewSpace();
+          }}
+        />
 
         <button
           type="button"
@@ -774,5 +756,126 @@ export function MobileHomeView({
         </div>
       )}
     </div>
+  );
+}
+
+function MobileSpaceSheet({
+  open,
+  spaces,
+  activeSlug,
+  onClose,
+  onSelect,
+  onNewSpace,
+}: {
+  open: boolean;
+  spaces: Space[];
+  activeSlug: string;
+  onClose: () => void;
+  onSelect: (slug: string) => void;
+  onNewSpace: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const token = pushLayer(onClose);
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTopLayer(token)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      releaseLayer(token);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Switch space">
+      <div className="absolute inset-0 bg-black/45 dark:bg-black/65 animate-fade-in" onClick={onClose} />
+      <div className="relative w-full max-w-[520px] bg-panel border-t border-line-strong rounded-t-[16px] shadow-xl animate-rise-in pb-[max(12px,env(safe-area-inset-bottom))]">
+        <div className="flex justify-center pt-2.5 pb-1">
+          <span aria-hidden className="w-9 h-1 rounded-full bg-line-strong" />
+        </div>
+
+        <div className="px-4 py-2 flex items-center justify-between gap-3 border-b border-line">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-footnote font-semibold text-fg">Spaces</span>
+            <span className="font-mono text-label text-fg-4 tabular">{spaces.length}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close space switcher"
+            className="size-8 rounded-chip text-fg-3 active:text-fg active:bg-hover flex items-center justify-center shrink-0"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[60vh] overflow-y-auto scroll-thin p-2 space-y-1">
+          {spaces.map((sp) => {
+            const active = sp.slug === activeSlug;
+            const hasAlert = !active && sp.needs_attention;
+            const hasUnread = !active && !sp.needs_attention && sp.has_unread;
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                aria-current={active ? "true" : undefined}
+                onClick={() => onSelect(sp.slug)}
+                className={`w-full min-h-[54px] px-3 py-2 rounded-container border flex items-center gap-3 text-left transition-colors ${
+                  active
+                    ? "bg-subtle border-line-strong"
+                    : "border-transparent active:bg-hover"
+                }`}
+              >
+                <span
+                  className="size-8 rounded-chip border border-[var(--avatar-edge)] text-footnote font-semibold flex items-center justify-center shrink-0"
+                  style={{
+                    background: accentSwatch(sp.accent),
+                    color: accentForeground(sp.accent),
+                  }}
+                >
+                  {(sp.name[0] ?? "S").toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate text-callout ${active ? "font-semibold text-fg" : "font-medium text-fg"}`}>
+                    {sp.name}
+                  </span>
+                  <span className="block truncate font-mono text-caption text-fg-3 mt-0.5">{sp.slug}</span>
+                </span>
+                <span className="shrink-0 flex items-center gap-2">
+                  {active ? (
+                    <Check className="size-4 text-accent" aria-label="Current space" />
+                  ) : hasAlert ? (
+                    <span className="size-2 rounded-[2px] bg-accent" aria-label="Unread notifications" />
+                  ) : hasUnread ? (
+                    <span className="size-2 rounded-[2px] bg-fg-3" aria-label="Unread messages" />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="px-2 pt-1.5 border-t border-line">
+          <button
+            type="button"
+            onClick={onNewSpace}
+            className="w-full min-h-[46px] px-3 rounded-container flex items-center gap-3 text-left text-callout font-medium text-fg-2 active:bg-hover active:text-fg transition-colors"
+          >
+            <span className="size-8 rounded-chip border border-dashed border-line-strong bg-subtle/40 flex items-center justify-center text-fg-3 shrink-0">
+              <Plus className="size-4" />
+            </span>
+            <span>New space</span>
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
