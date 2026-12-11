@@ -193,6 +193,7 @@ func (t *turnTelemetry) hasUnresolvedHeld(convID string) bool {
 type retryContext struct {
 	focus   domain.InboxItem
 	errCode string
+	replied bool
 }
 
 // stopSteerTimerLocked cancels any pending mid-turn steer timer and clears per-turn steer dedup.

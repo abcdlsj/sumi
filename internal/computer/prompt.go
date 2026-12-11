@@ -252,12 +252,17 @@ func buildWakePrompt(items []domain.InboxItem) string {
 }
 
 // buildRetryWakePrompt resumes a conversation whose prior turn failed after `sumi read` already
-// advanced read_seq on the Server before a reply was posted.
-func buildRetryWakePrompt(focus domain.InboxItem, errCode string, queued []domain.InboxItem) string {
+// advanced read_seq on the Server (either before replying or after an interim progress update).
+func buildRetryWakePrompt(focus domain.InboxItem, errCode string, repliedBeforeError bool, queued []domain.InboxItem) string {
 	target := wakeTarget(focus)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Your previous turn for %s (target=%s, reason=%s) was interrupted by an error (%s) before you replied in Sumi.\n", focus.Title, target, focus.Reason, errCode)
-	fmt.Fprintf(&b, "Because `sumi read` already advanced your read position during that turn, run `sumi read %s --limit 10` to check recent context, finish the work or report your progress/blocker, and reply via `sumi send %s` (or `sumi react` if no reply is needed).", target, target)
+	if repliedBeforeError {
+		fmt.Fprintf(&b, "Your previous turn for %s (target=%s, reason=%s) was interrupted by an error (%s) after you had already sent a message in Sumi.\n", focus.Title, target, focus.Reason, errCode)
+		fmt.Fprintf(&b, "Because `sumi read` already advanced your read position during that turn, run `sumi read %s --limit 10` to check what was already posted, finish any remaining work, and reply via `sumi send %s` (or stop without sending if your final reply was already posted).", target, target)
+	} else {
+		fmt.Fprintf(&b, "Your previous turn for %s (target=%s, reason=%s) was interrupted by an error (%s) before you replied in Sumi.\n", focus.Title, target, focus.Reason, errCode)
+		fmt.Fprintf(&b, "Because `sumi read` already advanced your read position during that turn, run `sumi read %s --limit 10` to check recent context, finish the work or report your progress/blocker, and reply via `sumi send %s` (or `sumi react` if no reply is needed).", target, target)
+	}
 	if len(queued) > 0 {
 		b.WriteString("\n\nOther conversations queued next (do NOT read or reply to them yet — Sumi will wake you for each right after this turn):\n")
 		for _, it := range queued {

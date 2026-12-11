@@ -796,7 +796,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		var focus domain.InboxItem
 		var userPrompt string
 		var inboxCount int
-		var isNudge, isRecovery bool
+		var isNudge, isRecovery, recoveryReplied bool
 
 		if pendingNudge != nil {
 			nudge := pendingNudge
@@ -863,7 +863,8 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 				focus = recovery.focus
 				inboxCount = len(ordered) + 1
 				isRecovery = true
-				userPrompt = buildRetryWakePrompt(focus, recovery.errCode, ordered)
+				recoveryReplied = recovery.replied
+				userPrompt = buildRetryWakePrompt(focus, recovery.errCode, recovery.replied, ordered)
 			} else {
 				if len(ordered) == 0 {
 					// Check dirty and clear busy under the same lock so wakes arriving during fetchAgentInbox are never lost.
@@ -1043,11 +1044,16 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		}
 		if runErr != nil {
 			code, detail := failureOf(runErr, spec)
-			// If `sumi read` already advanced read_seq before the failure and no reply was sent,
-			// preserve the focus so retry/probe resumes this conversation instead of seeing an empty inbox.
-			if (tel.didRead(focus.ConversationID) || isRecovery) && !tel.didReply(focus.ConversationID) {
+			// If `sumi read` already advanced read_seq before the failure, preserve the focus so
+			// retry/probe resumes this conversation instead of seeing an empty inbox — including
+			// long tasks that already sent an early ownership/progress update before failing mid-turn.
+			if tel.didRead(focus.ConversationID) || isRecovery {
 				ag.mu.Lock()
-				ag.pendingRetry = &retryContext{focus: focus, errCode: code}
+				ag.pendingRetry = &retryContext{
+					focus:   focus,
+					errCode: code,
+					replied: tel.didReply(focus.ConversationID) || recoveryReplied,
+				}
 				ag.mu.Unlock()
 			}
 			if errors.Is(cause, errTurnStalled) {
@@ -1123,7 +1129,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		repliedFocus := tel.didReply(focus.ConversationID)
 		heldUnresolved := tel.hasUnresolvedHeld(focus.ConversationID) && !draftDiscarded(ag.homeDir, focus.ConversationID)
 		needsReplyNudge := heldUnresolved || focus.Reason == "dm" || focus.Reason == "mention" || (focus.Reason != "channel" && turnRes.ToolCalls >= 2)
-		if !isNudge && (readFocus || isRecovery) && !repliedFocus && needsReplyNudge {
+		if !isNudge && !(isRecovery && recoveryReplied) && (readFocus || isRecovery) && !repliedFocus && needsReplyNudge {
 			pendingNudge = &silentNudge{focus: focus, held: heldUnresolved}
 			continue
 		}

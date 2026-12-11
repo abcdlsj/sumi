@@ -203,6 +203,66 @@ func TestFailedTurnAfterReadRecoversEvenWhenInboxEmpty(t *testing.T) {
 	}
 }
 
+func TestMidTurnErrorAfterInterimReplyPreservesRetryFocus(t *testing.T) {
+	var mu sync.Mutex
+	readDone := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/inbox"):
+			items := []domain.InboxItem{}
+			if !readDone {
+				items = append(items, domain.InboxItem{ConversationID: "ch-1", Target: "#growth", Title: "#growth", Reason: "mention", UnreadCount: 1, LatestSeq: 42})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/messages"):
+			readDone = true
+			_, _ = w.Write([]byte(`{"messages":[]}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/messages"):
+			_, _ = w.Write([]byte(`{"message":{"id":"m1"}}`))
+		}
+	}))
+	defer srv.Close()
+
+	var d *Daemon
+	var ag *hostedAgent
+	drv := &scriptedDriver{}
+	drv.fn = func(turn int, _ driver.TurnInput) (driver.TurnResult, error) {
+		if turn == 1 {
+			// Agent reads unread messages, posts an interim ownership update, then hits an upstream error mid-turn.
+			proxyHit(d, ag.driverToken, http.MethodGet, "/conversations/ch-1/messages?unread=true")
+			proxyHit(d, ag.driverToken, http.MethodPost, "/conversations/ch-1/messages")
+			return driver.TurnResult{ToolCalls: 6}, driver.Fail(domain.AgentErrModelUnreachable, errors.New("TLS handshake timeout"))
+		}
+		// Recovery turn checks history and finishes without needing another reply (should not trigger silentNudge).
+		proxyHit(d, ag.driverToken, http.MethodGet, "/conversations/ch-1/messages?limit=10")
+		return driver.TurnResult{ToolCalls: 1}, nil
+	}
+
+	d = NewDaemon(Config{
+		ServerURL: srv.URL,
+		DataDir:   t.TempDir(),
+		DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) {
+			return drv, nil
+		},
+	}, nil)
+	d.breaker = breakerPolicy{threshold: 3, firstProbe: time.Hour, maxProbe: time.Hour, firstRetry: 20 * time.Millisecond, maxRetry: 50 * time.Millisecond}
+	defer d.Stop()
+	ag = d.provisionAgent(builtinSpec("m1"))
+
+	d.scheduleWake(context.Background(), "agent-1", "ch-1", "mention")
+	waitFor(t, func() bool {
+		ag.mu.Lock()
+		defer ag.mu.Unlock()
+		return !ag.busy && drv.count() == 2 && ag.pendingRetry == nil
+	})
+
+	if !strings.Contains(drv.promptAt(1), "already sent a message") || !strings.Contains(drv.promptAt(1), "sumi read #growth --limit 10") {
+		t.Fatalf("recovery turn prompt mismatch: %s", drv.promptAt(1))
+	}
+}
+
 func TestSilentReplyNudgeRunsAtMostOnceAndHandlesHeldDrafts(t *testing.T) {
 	t.Run("dm_without_send_nudges_once", func(t *testing.T) {
 		var mu sync.Mutex

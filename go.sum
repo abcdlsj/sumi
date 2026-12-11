@@ -1,5 +1,5 @@
-github.com/abcdlsj/ryn v0.1.2 h1:B7H17HsTBdDThjObZXB/qygPMte8dLQx58xHZ6TGxS8=
-github.com/abcdlsj/ryn v0.1.2/go.mod h1:YU14dU8hOTpyB5cGLZLublyx6snxyKmMLI+PJa42Q38=
+github.com/abcdlsj/ryn v0.1.3-0.20261211101037-647488f3528d h1:LiXxGGXC97Z40/4z25KKi9nC2qoqflw530CooWCBcoU=
+github.com/abcdlsj/ryn v0.1.3-0.20261211101037-647488f3528d/go.mod h1:YU14dU8hOTpyB5cGLZLublyx6snxyKmMLI+PJa42Q38=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
