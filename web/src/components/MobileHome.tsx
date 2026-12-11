@@ -16,7 +16,6 @@ import {
   Search,
   Sun,
   SunMoon,
-  X,
 } from "lucide-react";
 import { accentForeground, accentSwatch } from "../accent";
 import {
@@ -431,11 +430,11 @@ export function MobileHomeView({
               )}
             </span>
             <span className="text-subhead font-semibold truncate">{boot.space.name}</span>
-            <ChevronDown className="size-4 text-fg-3 shrink-0" />
+            <ChevronDown className={`size-4 text-fg-3 shrink-0 transition-transform duration-150 ${spaceSheetOpen ? "rotate-180" : ""}`} />
           </button>
         </div>
 
-        <MobileSpaceSheet
+        <MobileSpacePopover
           open={spaceSheetOpen}
           spaces={spaces}
           activeSlug={spaceSlug}
@@ -765,7 +764,7 @@ export function MobileHomeView({
   );
 }
 
-function MobileSpaceSheet({
+function MobileSpacePopover({
   open,
   spaces,
   activeSlug,
@@ -800,29 +799,15 @@ function MobileSpaceSheet({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Switch space">
-      <div className="absolute inset-0 bg-black/45 dark:bg-black/65 animate-fade-in" onClick={onClose} />
-      <div className="relative w-full max-w-[520px] bg-panel border-t border-line-strong rounded-t-[16px] shadow-xl animate-rise-in pb-[max(12px,env(safe-area-inset-bottom))]">
-        <div className="flex justify-center pt-2.5 pb-1">
-          <span aria-hidden className="w-9 h-1 rounded-full bg-line-strong" />
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Switch space">
+      <div className="absolute inset-0 bg-black/25 dark:bg-black/45 animate-fade-in" onClick={onClose} />
+      <div className="fixed top-[calc(env(safe-area-inset-top,0px)+58px)] left-3.5 w-[min(320px,calc(100vw-28px))] rounded-[14px] bg-panel border border-line-strong shadow-[0_14px_40px_rgba(0,0,0,0.22)] overflow-hidden animate-fade-in">
+        <div className="px-3.5 py-2 flex items-center justify-between gap-2 border-b border-line bg-subtle/40">
+          <span className="text-micro font-semibold uppercase tracking-wider text-fg-3">Spaces</span>
+          <span className="font-mono text-label text-fg-4 tabular">{spaces.length}</span>
         </div>
 
-        <div className="px-4 py-2 flex items-center justify-between gap-3 border-b border-line">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-footnote font-semibold text-fg">Spaces</span>
-            <span className="font-mono text-label text-fg-4 tabular">{spaces.length}</span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close space switcher"
-            className="size-8 rounded-chip text-fg-3 active:text-fg active:bg-hover flex items-center justify-center shrink-0"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <div className="max-h-[60vh] overflow-y-auto scroll-thin p-2 space-y-1">
+        <div className="max-h-[55vh] overflow-y-auto scroll-thin p-1.5 space-y-0.5">
           {spaces.map((sp) => {
             const active = sp.slug === activeSlug;
             const hasAlert = !active && sp.needs_attention;
@@ -833,14 +818,12 @@ function MobileSpaceSheet({
                 type="button"
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelect(sp.slug)}
-                className={`w-full min-h-[54px] px-3 py-2 rounded-container border flex items-center gap-3 text-left transition-colors ${
-                  active
-                    ? "bg-subtle border-line-strong"
-                    : "border-transparent active:bg-hover"
+                className={`w-full min-h-[48px] px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left transition-colors ${
+                  active ? "bg-subtle" : "active:bg-hover"
                 }`}
               >
                 <span
-                  className="size-8 rounded-chip border border-[var(--avatar-edge)] text-footnote font-semibold flex items-center justify-center shrink-0"
+                  className="size-7 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center shrink-0"
                   style={{
                     background: accentSwatch(sp.accent),
                     color: accentForeground(sp.accent),
@@ -849,10 +832,10 @@ function MobileSpaceSheet({
                   {(sp.name[0] ?? "S").toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-callout ${active ? "font-semibold text-fg" : "font-medium text-fg"}`}>
+                  <span className={`block truncate text-callout leading-tight ${active ? "font-semibold text-fg" : "font-medium text-fg"}`}>
                     {sp.name}
                   </span>
-                  <span className="block truncate font-mono text-caption text-fg-3 mt-0.5">{sp.slug}</span>
+                  <span className="block truncate font-mono text-caption text-fg-3 mt-0.5 leading-tight">{sp.slug}</span>
                 </span>
                 <span className="shrink-0 flex items-center gap-2">
                   {active ? (
@@ -868,14 +851,14 @@ function MobileSpaceSheet({
           })}
         </div>
 
-        <div className="px-2 pt-1.5 border-t border-line">
+        <div className="p-1.5 border-t border-line">
           <button
             type="button"
             onClick={onNewSpace}
-            className="w-full min-h-[46px] px-3 rounded-container flex items-center gap-3 text-left text-callout font-medium text-fg-2 active:bg-hover active:text-fg transition-colors"
+            className="w-full min-h-[42px] px-2.5 rounded-[10px] flex items-center gap-2.5 text-left text-footnote font-medium text-fg-2 active:bg-hover active:text-fg transition-colors"
           >
-            <span className="size-8 rounded-chip border border-dashed border-line-strong bg-subtle/40 flex items-center justify-center text-fg-3 shrink-0">
-              <Plus className="size-4" />
+            <span className="size-7 rounded-chip border border-dashed border-line-strong bg-subtle/40 flex items-center justify-center text-fg-3 shrink-0">
+              <Plus className="size-3.5" />
             </span>
             <span>New space</span>
           </button>
