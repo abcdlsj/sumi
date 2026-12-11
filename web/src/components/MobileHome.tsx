@@ -174,6 +174,7 @@ export function MobileHomeView({
   canGovern,
   reconnecting,
   onOpenConversation,
+  onPrefetchConversation,
   onOpenDM,
   onOpenJump,
   onNewChannel,
@@ -203,6 +204,7 @@ export function MobileHomeView({
   canGovern: boolean;
   reconnecting: boolean;
   onOpenConversation: (convID: string) => void;
+  onPrefetchConversation?: (convID: string) => void;
   onOpenDM: (memberID: string) => void;
   onOpenJump: () => void;
   onNewChannel: () => void;
@@ -294,6 +296,7 @@ export function MobileHomeView({
       <button
         key={c.id}
         type="button"
+        onPointerDown={() => onPrefetchConversation?.(c.id)}
         onClick={() => onOpenConversation(c.id)}
         className={`w-full min-h-[46px] ${indented ? "pl-7 pr-3.5" : "px-3.5"} py-2.5 flex items-center gap-2.5 text-left active:bg-hover transition-colors`}
       >
@@ -352,6 +355,9 @@ export function MobileHomeView({
       <button
         key={m.id}
         type="button"
+        onPointerDown={() => {
+          if (conv) onPrefetchConversation?.(conv.id);
+        }}
         onClick={() => onOpenDM(m.id)}
         className="w-full min-h-[50px] px-3.5 py-2.5 flex items-center gap-3 text-left active:bg-hover transition-colors"
       >

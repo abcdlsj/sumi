@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -206,6 +206,7 @@ function NavItem({
   active,
   onClick,
   onPointerEnter,
+  onPointerDown,
   icon,
   children,
   trailing,
@@ -216,6 +217,7 @@ function NavItem({
   active: boolean;
   onClick: () => void;
   onPointerEnter?: () => void;
+  onPointerDown?: () => void;
   icon: ReactNode;
   children: ReactNode;
   trailing?: ReactNode;
@@ -227,6 +229,7 @@ function NavItem({
     <button
       onClick={onClick}
       onPointerEnter={onPointerEnter}
+      onPointerDown={onPointerDown}
       title={title}
       aria-current={active ? "page" : undefined}
       data-active={active || undefined}
@@ -891,6 +894,15 @@ export function Workbench({
       (mainView.kind === "conversation" ? mainView.archivedConv : undefined),
     [boot, activeConvID, mainView],
   );
+  // Defer heavy main-pane remounts so sidebar selection highlights paint immediately on click.
+  const deferredMainView = useDeferredValue(mainView);
+  const deferredConvID = deferredMainView.kind === "conversation" ? deferredMainView.convID : "";
+  const deferredActiveConv = useMemo(
+    () =>
+      boot?.conversations.find((c) => c.id === deferredConvID) ??
+      (deferredMainView.kind === "conversation" ? deferredMainView.archivedConv : undefined),
+    [boot, deferredConvID, deferredMainView],
+  );
 
   const openOrCreateDM = useCallback(
     async (peerMemberID: string) => {
@@ -1172,6 +1184,7 @@ export function Workbench({
           active={active}
           onClick={() => setMainView({ kind: "conversation", convID: c.id })}
           onPointerEnter={() => prefetchConv(c.id)}
+          onPointerDown={() => prefetchConv(c.id)}
           icon={c.kind === "private" ? <Lock /> : <Hash />}
           title={c.topic ? `#${c.slug} — ${c.topic}` : `#${c.slug}`}
           dim={muted}
@@ -1225,6 +1238,7 @@ export function Workbench({
         key={m.id}
         onClick={() => void openOrCreateDM(m.id)}
         onPointerEnter={conv ? () => prefetchConv(conv.id) : undefined}
+        onPointerDown={conv ? () => prefetchConv(conv.id) : undefined}
         onContextMenu={m.kind === "agent" ? (e) => openAgentContextMenu(e, m) : undefined}
         aria-current={active ? "page" : undefined}
         data-active={active || undefined}
@@ -1339,6 +1353,7 @@ export function Workbench({
                     canGovern={canGovern}
                     reconnecting={reconnecting}
                     onOpenConversation={(id) => setMainView({ kind: "conversation", convID: id })}
+                    onPrefetchConversation={prefetchConv}
                     onOpenDM={(memberID) => void openOrCreateDM(memberID)}
                     onOpenJump={() => setDialog("jump")}
                     onNewChannel={() => setDialog("channel")}
@@ -2031,7 +2046,7 @@ export function Workbench({
       >
         <div className="h-full min-h-0">
           <ErrorBoundary
-            resetKey={mainView.kind === "conversation" ? `c:${mainView.convID}` : mainView.kind === "admin" ? `a:${mainView.tab}` : mainView.kind}
+            resetKey={deferredMainView.kind === "conversation" ? `c:${deferredMainView.convID}` : deferredMainView.kind === "admin" ? `a:${deferredMainView.tab}` : deferredMainView.kind}
             label="main view"
           >
             {expandedArtifactID ? (
@@ -2040,7 +2055,7 @@ export function Workbench({
                 artifactID={expandedArtifactID}
                 boot={boot}
                 mode="expanded"
-                backLabel={mainView.kind === "artifacts" ? "Artifacts" : "Back"}
+                backLabel={deferredMainView.kind === "artifacts" ? "Artifacts" : "Back"}
                 onClose={() => setExpandedArtifactID(null)}
                 onCollapse={() => {
                   const id = expandedArtifactID;
@@ -2055,13 +2070,13 @@ export function Workbench({
               />
             ) : (
               <>
-                {mainView.kind === "conversation" && activeConv && (
+                {deferredMainView.kind === "conversation" && deferredActiveConv && (
               <ConversationView
-                key={activeConv.id}
+                key={deferredActiveConv.id}
                 spaceSlug={spaceSlug}
                 boot={boot}
-                conv={activeConv}
-                focusMessageID={mainView.focusMessageID}
+                conv={deferredActiveConv}
+                focusMessageID={deferredMainView.focusMessageID}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
                 onOpenDetail={setDetail}
@@ -2073,7 +2088,7 @@ export function Workbench({
                 onDeleted={handleDeleted}
               />
             )}
-            {mainView.kind === "inbox" && (
+            {deferredMainView.kind === "inbox" && (
               <InboxView
                 spaceSlug={spaceSlug}
                 filter={inboxFilter}
@@ -2082,8 +2097,8 @@ export function Workbench({
                 onOpenDetail={setDetail}
               />
             )}
-            {mainView.kind === "tasks" && <TasksView spaceSlug={spaceSlug} boot={boot} filter={taskFilter} onFilter={setTaskFilter} onOpenDetail={setDetail} />}
-            {mainView.kind === "artifacts" && (
+            {deferredMainView.kind === "tasks" && <TasksView spaceSlug={spaceSlug} boot={boot} filter={taskFilter} onFilter={setTaskFilter} onOpenDetail={setDetail} />}
+            {deferredMainView.kind === "artifacts" && (
               <ArtifactsView
                 spaceSlug={spaceSlug}
                 boot={boot}
@@ -2093,10 +2108,10 @@ export function Workbench({
                 onOpenDetail={setDetail}
               />
             )}
-            {mainView.kind === "admin" && (
+            {deferredMainView.kind === "admin" && (
               <AdminPanel
                 boot={boot}
-                tab={mainView.tab}
+                tab={deferredMainView.tab}
                 onTab={(tab) => setMainView({ kind: "admin", tab })}
                 onInspectAgent={(id) => setDetail({ kind: "agent", memberID: id })}
                 selectedAgentID={detail?.kind === "agent" ? detail.memberID : undefined}

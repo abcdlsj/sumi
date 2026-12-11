@@ -151,27 +151,80 @@ function AgentStatusLine({
   const qc = useQueryClient();
   const act = useAction();
   const [popOpen, setPopOpen] = useState(false);
-  const [actingID, setActingID] = useState<string | null>(null);
+  const [stoppingIDs, setStoppingIDs] = useState<Set<string>>(() => new Set());
+  const [restartingIDs, setRestartingIDs] = useState<Set<string>>(() => new Set());
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const canGovern = boot.current_member.access_level !== "member";
   const agents = boot.members.filter((m) => m.kind === "agent");
   const peer = conv.kind === "dm" ? agents.find((a) => a.id === conv.peer_member_id) : undefined;
   const busyHere = agents.filter((a) => a.agent?.runtime_state === "working" && a.agent.focus_conversation_id === conv.id);
 
+  // Clear pending stopping/restarting indicators as soon as the agent's runtime state actually transitions.
+  useEffect(() => {
+    setStoppingIDs((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of prev) {
+        const st = agents.find((a) => a.id === id)?.agent?.runtime_state;
+        if (st !== "working") {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setRestartingIDs((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of prev) {
+        const st = agents.find((a) => a.id === id)?.agent?.runtime_state;
+        if (st !== "error") {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [boot.members]);
+
   async function controlAgent(agentID: string, action: "stop_turn" | "restart") {
-    setActingID(agentID);
-    await act.run(() => api.controlAgent(spaceSlug, agentID, action));
-    setActingID(null);
+    const setTarget = action === "stop_turn" ? setStoppingIDs : setRestartingIDs;
+    setTarget((prev) => {
+      const next = new Set(prev);
+      next.add(agentID);
+      return next;
+    });
+    const ok = await act.run(() => api.controlAgent(spaceSlug, agentID, action));
+    if (!ok) {
+      setTarget((prev) => {
+        if (!prev.has(agentID)) return prev;
+        const next = new Set(prev);
+        next.delete(agentID);
+        return next;
+      });
+    } else {
+      window.setTimeout(() => {
+        setTarget((prev) => {
+          if (!prev.has(agentID)) return prev;
+          const next = new Set(prev);
+          next.delete(agentID);
+          return next;
+        });
+      }, 15_000);
+    }
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
   }
 
   let statusContent: React.ReactNode = null;
   if (busyHere.length > 0 && conv.kind !== "dm") {
     const names = busyHere.map((a) => a.display_name);
+    const singleStopping = busyHere.length === 1 && stoppingIDs.has(busyHere[0].id);
     const singleActivity = busyHere.length === 1 ? activityLabel(busyHere[0].agent?.activity) : null;
     const label =
       names.length === 1
-        ? `${names[0]} is working`
+        ? `${names[0]} ${singleStopping ? "is stopping…" : "is working"}`
         : names.length === 2
           ? `${names[0]} and ${names[1]} are working`
           : `${names[0]}, ${names[1]} and ${names.length - 2} ${names.length - 2 === 1 ? "other" : "others"} are working`;
@@ -187,7 +240,7 @@ function AgentStatusLine({
         >
           {busyHere.length === 1 ? (
             <>
-              <span className="font-medium">{names[0]}</span> is working
+              <span className="font-medium">{names[0]}</span> {singleStopping ? "is stopping…" : "is working"}
             </>
           ) : (
             <span className="font-medium">{label}</span>
@@ -196,14 +249,14 @@ function AgentStatusLine({
         {canGovern && busyHere.length === 1 && (
           <button
             type="button"
-            disabled={actingID === busyHere[0].id}
+            disabled={singleStopping}
             onClick={() => void controlAgent(busyHere[0].id, "stop_turn")}
             aria-label={`Stop ${busyHere[0].display_name}`}
             title={`Stop ${busyHere[0].display_name}'s current turn`}
-            className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+            className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-60 shrink-0 transition-colors"
           >
             <Square className="size-2.5 fill-current" />
-            Stop
+            {singleStopping ? "Stopping…" : "Stop"}
           </button>
         )}
         {busyHere.length > 1 && (
@@ -217,6 +270,7 @@ function AgentStatusLine({
             onOpenConversation={onOpenConversation}
             onOpenDetail={onOpenDetail}
             onStopAgent={canGovern ? (id) => void controlAgent(id, "stop_turn") : undefined}
+            stoppingIDs={stoppingIDs}
           />
         )}
       </>
@@ -225,16 +279,19 @@ function AgentStatusLine({
     const subject: Member | undefined = peer ?? busyHere[0];
     if (subject?.agent) {
       const st = subject.agent.runtime_state;
+      const isStopping = stoppingIDs.has(subject.id);
+      const isRestarting = restartingIDs.has(subject.id);
       const focus = agentFocus(boot, subject);
       const elsewhere = st === "working" && subject.agent.focus_conversation_id !== conv.id;
       const liveActivity = st === "working" ? activityLabel(subject.agent.activity) : null;
       const tone = st === "error" ? "text-danger" : st === "working" ? "text-busy" : "text-fg-3";
       let text = agentStatusText(boot, subject);
-      if (st === "working" && !elsewhere) text = "is working";
+      if (st === "working" && isStopping) text = "is stopping…";
+      else if (st === "working" && !elsewhere) text = "is working";
       else if (elsewhere) text = `is busy in ${focus?.label ?? "another conversation"} · your message is queued`;
       else if (st === "idle") text = "is idle · ready for messages";
       else if (st === "offline") text = "is offline · messages wait until its computer reconnects";
-      else if (st === "error") text = `hit an error · ${subject.agent.last_error_code || "see details"}`;
+      else if (st === "error") text = isRestarting ? "is restarting…" : `hit an error · ${subject.agent.last_error_code || "see details"}`;
 
       const statusTitle =
         st === "error" && subject.agent.last_error_detail
@@ -257,27 +314,27 @@ function AgentStatusLine({
           {canGovern && st === "working" && (
             <button
               type="button"
-              disabled={actingID === subject.id}
+              disabled={isStopping}
               onClick={() => void controlAgent(subject.id, "stop_turn")}
               aria-label={`Stop ${subject.display_name}`}
               title={`Stop ${subject.display_name}'s current turn`}
-              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-danger hover:bg-hover disabled:opacity-60 shrink-0 transition-colors"
             >
               <Square className="size-2.5 fill-current" />
-              Stop
+              {isStopping ? "Stopping…" : "Stop"}
             </button>
           )}
           {canGovern && st === "error" && (
             <button
               type="button"
-              disabled={actingID === subject.id}
+              disabled={isRestarting}
               onClick={() => void controlAgent(subject.id, "restart")}
               aria-label={`Restart ${subject.display_name}`}
               title={`Restart ${subject.display_name}`}
-              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-fg hover:bg-hover disabled:opacity-50 shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 h-5 rounded-chip text-caption font-medium text-fg-3 hover:text-fg hover:bg-hover disabled:opacity-60 shrink-0 transition-colors"
             >
-              <RefreshCw className="size-2.5" />
-              Restart
+              <RefreshCw className={`size-2.5 ${isRestarting ? "animate-spin" : ""}`} />
+              {isRestarting ? "Restarting…" : "Restart"}
             </button>
           )}
         </>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckCheck, MessageSquare, PanelRight, Square } from "lucide-react";
+import { CheckCheck, Loader2, MessageSquare, PanelRight, Square } from "lucide-react";
 import {
   activityIsWarning,
   activityLabel,
@@ -29,6 +29,7 @@ export function WorkingAgentsPopover({
   onOpenConversation,
   onOpenDetail,
   onStopAgent,
+  stoppingIDs,
 }: {
   boot: BootstrapData;
   agents: Member[];
@@ -39,7 +40,24 @@ export function WorkingAgentsPopover({
   onOpenConversation?: (convID: string) => void;
   onOpenDetail: (t: DetailTarget) => void;
   onStopAgent?: (agentID: string) => void;
+  stoppingIDs?: ReadonlySet<string>;
 }) {
+  const [localStopping, setLocalStopping] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    setLocalStopping((prev) => {
+      if (prev.size === 0) return prev;
+      const activeIDs = new Set(agents.map((a) => a.id));
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of prev) {
+        if (!activeIDs.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [agents]);
   const popRef = useRef<HTMLDivElement | null>(null);
   const style = useFloatingPosition(open, triggerRef, popRef, { align, width: 300, maxHeight: 340 });
 
@@ -114,12 +132,24 @@ export function WorkingAgentsPopover({
                     {onStopAgent && (
                       <button
                         type="button"
-                        onClick={() => onStopAgent(a.id)}
-                        title={`Stop ${a.display_name}`}
+                        disabled={Boolean(stoppingIDs?.has(a.id) || localStopping.has(a.id))}
+                        onClick={() => {
+                          setLocalStopping((prev) => {
+                            const next = new Set(prev);
+                            next.add(a.id);
+                            return next;
+                          });
+                          onStopAgent(a.id);
+                        }}
+                        title={stoppingIDs?.has(a.id) || localStopping.has(a.id) ? `Stopping ${a.display_name}…` : `Stop ${a.display_name}`}
                         aria-label={`Stop ${a.display_name}`}
-                        className="size-6 rounded-chip text-fg-4 hover:text-danger hover:bg-hover flex items-center justify-center shrink-0"
+                        className="size-6 rounded-chip text-fg-4 hover:text-danger hover:bg-hover disabled:opacity-60 flex items-center justify-center shrink-0"
                       >
-                        <Square className="size-2.5 fill-current" />
+                        {stoppingIDs?.has(a.id) || localStopping.has(a.id) ? (
+                          <Loader2 className="size-3 animate-spin text-danger" />
+                        ) : (
+                          <Square className="size-2.5 fill-current" />
+                        )}
                       </button>
                     )}
                     <button

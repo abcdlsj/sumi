@@ -1973,6 +1973,7 @@ function AgentDetail({
   const toast = useToast();
   const spellCheck = useSpellCheckAttr();
   const [pending, setPending] = useState<"restart" | "reset_session" | "reset_memory" | "stop_turn" | "retire" | null>(null);
+  const [stoppingTurn, setStoppingTurn] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -2044,19 +2045,30 @@ function AgentDetail({
   const st = ag.runtime_state;
   const cfg = ag.driver_config;
 
+  useEffect(() => {
+    if (member?.agent?.runtime_state !== "working") {
+      setStoppingTurn(false);
+    }
+  }, [member?.agent?.runtime_state]);
+
   async function control(action: "restart" | "reset_session" | "reset_memory" | "stop_turn") {
     setPending(action);
+    if (action === "stop_turn") setStoppingTurn(true);
     const ok = await act.run(() => api.controlAgent(spaceSlug, member!.id, action));
     setPending(null);
     if (ok) {
       setConfirmAction(null);
-      if (action === "restart") {
+      if (action === "stop_turn") {
+        window.setTimeout(() => setStoppingTurn(false), 15_000);
+      } else if (action === "restart") {
         toast(`Restarted ${member!.display_name}`, "success");
       } else if (action === "reset_session") {
         toast(`Reset session for ${member!.display_name}`, "success");
       } else if (action === "reset_memory") {
         toast(`Cleared memory and reset session for ${member!.display_name}`, "success");
       }
+    } else if (action === "stop_turn") {
+      setStoppingTurn(false);
     }
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
   }
@@ -2387,10 +2399,11 @@ function AgentDetail({
                 variant="secondary"
                 size="sm"
                 icon={<Square className="size-3 fill-current" />}
-                loading={pending === "stop_turn"}
+                loading={pending === "stop_turn" || stoppingTurn}
+                disabled={stoppingTurn}
                 onClick={() => void control("stop_turn")}
               >
-                Stop
+                {stoppingTurn ? "Stopping…" : "Stop"}
               </Button>
             )}
           </div>
