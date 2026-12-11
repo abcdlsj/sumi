@@ -106,7 +106,7 @@ function FieldShell({
   return (
     <div className="space-y-1.5">
       {label && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
           <label htmlFor={id} className="flex items-center gap-1.5 text-footnote font-medium text-fg-2">
             {label}
             {optional && <span className="text-fg-4 font-normal">Optional</span>}

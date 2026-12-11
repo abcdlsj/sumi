@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Sparkles, Terminal, X } from "lucide-react";
+import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Terminal, X } from "lucide-react";
 import {
   suggestCopyName,
   templateDriverSummary,
@@ -24,7 +24,7 @@ import {
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
 import { AgentExtensionsEditor } from "./AgentExtensions";
-import { MemberAvatar, pickRandomAvatarPreset, PixelAvatar } from "./Avatar";
+import { MemberAvatar, pickRandomAvatarPalette, pickRandomAvatarPreset, PixelAvatar } from "./Avatar";
 import { Button, Field, Modal, Select, TextArea, useToast } from "./ui";
 
 const PROVIDERS: { id: ACPProvider; name: string; desc: string }[] = [
@@ -73,6 +73,44 @@ export const DEFAULT_AGENT_NAMES = [
 function suggestDefaultAgentName(existingNames: string[]): string {
   const taken = new Set(existingNames.map((n) => n.toLowerCase()));
   return DEFAULT_AGENT_NAMES.find((n) => !taken.has(n.toLowerCase())) ?? DEFAULT_AGENT_NAMES[0];
+}
+
+export function pickRandomAgentName(currentName: string, existingNames: string[] = []): string {
+  const cur = currentName.trim().toLowerCase();
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  const fresh = DEFAULT_AGENT_NAMES.filter((n) => n.toLowerCase() !== cur && !taken.has(n.toLowerCase()));
+  const pool = fresh.length > 0 ? fresh : DEFAULT_AGENT_NAMES.filter((n) => n.toLowerCase() !== cur);
+  const candidates = pool.length > 0 ? pool : DEFAULT_AGENT_NAMES;
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+/** Crisp geometric orbit-arrows around a pixel dot, matching Sumi's rounded-square sprite language. */
+function NameRollIcon({ turns }: { turns: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className="size-3.5 transition-transform duration-200 ease-out"
+      style={{ transform: `rotate(${turns * 180}deg)` }}
+    >
+      <path
+        d="M3.5 7V5.25C3.5 4.28 4.28 3.5 5.25 3.5H11.5M9.75 1.85L11.75 3.5L9.75 5.15"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12.5 9V10.75C12.5 11.72 11.72 12.5 10.75 12.5H4.5M6.25 10.85L4.25 12.5L6.25 14.15"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <rect x="6.75" y="6.75" width="2.5" height="2.5" rx="0.5" fill="currentColor" />
+    </svg>
+  );
 }
 
 export const ROLE_PRESETS = [
@@ -776,9 +814,8 @@ export function AgentForm({
     return suggestDefaultAgentName(existingNames);
   });
   const [nameTouched, setNameTouched] = useState(() => Boolean(proposalParams?.display_name));
-  const [avatarMode, setAvatarMode] = useState<"preset" | "name">("preset");
-  const [presetSeed, setPresetSeed] = useState<string>(() => pickRandomAvatarPreset());
-  const avatarSeed = avatarMode === "name" ? name.trim() || "Ink" : presetSeed;
+  const [avatarSeed, setAvatarSeed] = useState<string>(() => pickRandomAvatarPreset());
+  const [nameRollTurns, setNameRollTurns] = useState(0);
   const [role, setRole] = useState(() =>
     proposalParams?.role_text !== undefined
       ? proposalParams.role_text
@@ -1049,10 +1086,7 @@ export function AgentForm({
               type="button"
               title="Shuffle avatar"
               aria-label="Shuffle avatar"
-              onClick={() => {
-                setAvatarMode("preset");
-                setPresetSeed((cur) => pickRandomAvatarPreset(cur));
-              }}
+              onClick={() => setAvatarSeed((cur) => pickRandomAvatarPreset(cur))}
               className="absolute -right-1.5 -bottom-1.5 size-6 rounded-chip bg-card border-[1.5px] border-[var(--avatar-edge)] text-fg-2 hover:text-fg hover:bg-subtle flex items-center justify-center shadow-xs transition-[transform,background-color,color] active:scale-90 cursor-pointer"
             >
               <Dices className="size-3.5" />
@@ -1065,17 +1099,17 @@ export function AgentForm({
             labelAction={
               <button
                 type="button"
-                aria-pressed={avatarMode === "name"}
-                title="Generate avatar from agent name"
-                onClick={() => setAvatarMode((m) => (m === "name" ? "preset" : "name"))}
-                className={`inline-flex items-center gap-1 h-5 px-2 rounded-chip border text-caption font-medium transition-colors cursor-pointer ${
-                  avatarMode === "name"
-                    ? "border-accent bg-accent-soft text-accent-text"
-                    : "border-line bg-subtle/60 text-fg-3 hover:text-fg hover:border-line-strong"
-                }`}
+                aria-label="Random name"
+                title="Random name & palette"
+                onClick={() => {
+                  setNameTouched(true);
+                  setName((cur) => pickRandomAgentName(cur, existingNames));
+                  setAvatarSeed((cur) => pickRandomAvatarPalette(cur));
+                  setNameRollTurns((n) => n + 1);
+                }}
+                className="inline-flex items-center justify-center size-5 rounded-chip border border-line bg-subtle/60 text-fg-3 hover:text-fg hover:border-line-strong hover:bg-subtle active:scale-90 transition-[transform,background-color,border-color,color] cursor-pointer"
               >
-                <Sparkles className="size-3" />
-                <span>Seed</span>
+                <NameRollIcon turns={nameRollTurns} />
               </button>
             }
             value={name}

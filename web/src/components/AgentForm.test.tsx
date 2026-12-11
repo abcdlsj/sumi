@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearAgentTemplatesForTests, listAgentTemplates, saveAgentTemplate, suggestCopyName } from "../agentTemplates";
 import { api, type Computer, type Member } from "../api";
 import { applySpellCheck, clearPreferencesForTests, writeSpellCheck } from "../preferences";
-import { AgentForm } from "./AgentForm";
-import { agentSprite, AVATAR_PRESETS, pickRandomAvatarPreset } from "./Avatar";
+import { AgentForm, DEFAULT_AGENT_NAMES, pickRandomAgentName } from "./AgentForm";
+import { agentSprite, AVATAR_PRESETS, pickRandomAvatarPalette, pickRandomAvatarPreset } from "./Avatar";
 
 const computer: Computer = {
   id: "c1",
@@ -531,7 +531,11 @@ describe("curated avatar presets and dice shuffle", () => {
     }
     for (const p of AVATAR_PRESETS) {
       expect(pickRandomAvatarPreset(p.seed)).not.toBe(p.seed);
+      const recolored = pickRandomAvatarPalette(p.seed);
+      expect(recolored).not.toBe(p.seed);
+      expect(recolored.startsWith(`${p.seed}:`)).toBe(true);
     }
+    expect(pickRandomAgentName("Ink", ["Ink", "Koi"])).not.toBe("Ink");
   });
 
   it("shuffles the preview avatar via the dice button and persists that exact seed on submit", async () => {
@@ -559,25 +563,41 @@ describe("curated avatar presets and dice shuffle", () => {
     );
   });
 
-  it("supports Seed toggle next to Name and derives procedural avatar from typed name", async () => {
+  it("rolls a new name from the pool and randomizes the avatar palette via the button beside Name", async () => {
     const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
-    render(<AgentForm spaceSlug="s" computers={[computer]} onCreated={() => {}} />);
+    render(
+      <AgentForm
+        spaceSlug="s"
+        computers={[computer]}
+        existingMembers={[{ ...existingPiAgent, id: "a-koi", display_name: "Koi" }]}
+        onCreated={() => {}}
+      />,
+    );
 
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ink");
+    const nameInput = screen.getByLabelText("Name") as HTMLInputElement;
+    expect(nameInput.value).toBe("Ink");
+    const initialSeed = screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")!;
+    const initialShape = initialSeed.split(":")[1];
 
-    fireEvent.click(screen.getByRole("button", { name: /^Seed$/ }));
-    expect(screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")).toBe("Ink");
+    fireEvent.click(screen.getByRole("button", { name: "Random name" }));
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mochi" } });
-    expect(screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")).toBe("Mochi");
+    const nextName = nameInput.value;
+    expect(nextName).not.toBe("Ink");
+    expect(nextName).not.toBe("Koi");
+    expect(DEFAULT_AGENT_NAMES).toContain(nextName);
+
+    const nextSeed = screen.getByRole("img", { name: /avatar$/i }).getAttribute("data-avatar-seed")!;
+    expect(nextSeed).toMatch(/^preset:/);
+    expect(nextSeed).not.toBe(initialSeed);
+    expect(nextSeed.split(":")[1]).toBe(initialShape);
 
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
         "s",
         expect.objectContaining({
-          display_name: "Mochi",
-          avatar_seed: "Mochi",
+          display_name: nextName,
+          avatar_seed: nextSeed,
         }),
       ),
     );

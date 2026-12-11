@@ -305,6 +305,26 @@ export function pickRandomAvatarPreset(excludeSeed?: string): string {
   return candidate;
 }
 
+/**
+ * Keeps the current preset shape while switching to a different random palette
+ * from the curated preset pool so every roll visibly changes the color scheme.
+ */
+export function pickRandomAvatarPalette(currentSeed?: string): string {
+  if (!currentSeed || !currentSeed.startsWith("preset:")) {
+    return pickRandomAvatarPreset(currentSeed);
+  }
+  const parts = currentSeed.split(":");
+  const shapeKey = parts[1];
+  const shapeSeed = `preset:${shapeKey}`;
+  if (!AVATAR_PRESET_MAP.has(shapeSeed)) {
+    return pickRandomAvatarPreset(currentSeed);
+  }
+  const currentColorKey = parts.length === 3 ? parts[2] : shapeKey;
+  const colorPool = AVATAR_PRESETS.filter((p) => p.seed !== `preset:${currentColorKey}`);
+  const palette = colorPool[Math.floor(Math.random() * colorPool.length)] ?? AVATAR_PRESETS[0];
+  return palette.seed === shapeSeed ? shapeSeed : `${shapeSeed}:${palette.seed.slice("preset:".length)}`;
+}
+
 interface AvatarIdentityContextValue {
   seeds: ReadonlyMap<string, string>;
   retiredIDs: ReadonlySet<string>;
