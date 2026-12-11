@@ -30,6 +30,7 @@ type Config struct {
 	SecureCookies bool
 	StaticFS      http.Handler // Optional embedded/static web UI handler.
 	AppVersion    string       // Release version reported by /api/v1/health.
+	WebHash       string       // Short content hash of embedded index.html reported by /api/v1/health.
 }
 
 type Server struct {
@@ -381,12 +382,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if appVersion == "" {
 		appVersion = version.Dev
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"status": "ok",
 		// version is the wire protocol revision; app_version is the release build.
 		"version":     protocol.Version,
 		"app_version": appVersion,
-	})
+	}
+	if s.cfg.WebHash != "" {
+		payload["web_hash"] = s.cfg.WebHash
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {

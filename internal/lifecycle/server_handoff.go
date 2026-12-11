@@ -33,6 +33,7 @@ type ServerRunnerConfig struct {
 	WebOrigin string
 	WebDir    string
 	StaticFS  http.Handler
+	WebHash   string
 	Logger    *slog.Logger
 }
 
@@ -145,6 +146,7 @@ func (r *ServerRunner) startServing(ln net.Listener) error {
 		WebOrigin:  r.cfg.WebOrigin,
 		StaticFS:   r.cfg.StaticFS,
 		AppVersion: r.info.Version,
+		WebHash:    r.cfg.WebHash,
 	}, r.logger)
 	httpSrv := &http.Server{
 		Addr:              r.cfg.Addr,

@@ -96,8 +96,10 @@ func RunServer(args []string) int {
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	staticFS := server.SPAHandler(webui.FS())
+	webHash := webui.Hash()
 	if *webDir != "" {
 		staticFS = server.DirSPAHandler(*webDir)
+		webHash = ""
 	}
 
 	runner, err := NewServerRunner(ServerRunnerConfig{
@@ -107,6 +109,7 @@ func RunServer(args []string) int {
 		WebOrigin: *webOrigin,
 		WebDir:    *webDir,
 		StaticFS:  staticFS,
+		WebHash:   webHash,
 		Logger:    logger,
 	})
 	if err != nil {

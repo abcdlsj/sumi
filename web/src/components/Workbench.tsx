@@ -338,6 +338,10 @@ export function Workbench({
   const [dragChannelID, setDragChannelID] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [webUpdateAvailable, setWebUpdateAvailable] = useState(false);
+  const webHashRef = useRef<string | null>(null);
+  const dialogRef = useRef<Dialog>(dialog);
+  dialogRef.current = dialog;
   const [channelSort, setChannelSort] = useChannelSort();
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
   const [detailExpanded, setDetailExpanded] = useState(false);
@@ -544,11 +548,62 @@ export function Workbench({
     let lastResumeAt = 0;
 
     const invalidateAll = () => {
-      for (const k of ["bootstrap", "inbox", "tasks", "messages", "task", "conv-members", "archived-channels"]) {
+      for (const k of [
+        "bootstrap",
+        "inbox",
+        "tasks",
+        "artifacts",
+        "artifact",
+        "artifact-revisions",
+        "messages",
+        "task",
+        "conv-members",
+        "archived-channels",
+      ]) {
         void qc.invalidateQueries({ queryKey: [k, spaceSlug] });
       }
       void qc.invalidateQueries({ queryKey: ["me"] });
     };
+
+    const isEditingNow = () => {
+      if (dialogRef.current !== null) return true;
+      const el = document.activeElement;
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        return el.value.trim().length > 0;
+      }
+      if (el instanceof HTMLElement && el.isContentEditable) {
+        return (el.textContent ?? "").trim().length > 0;
+      }
+      return false;
+    };
+
+    const isDevBuild = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
+
+    const checkWebBundleUpdate = () => {
+      if (isDevBuild) return;
+      void api
+        .health()
+        .then((res) => {
+          const nextHash = typeof res?.web_hash === "string" ? res.web_hash.trim() : "";
+          if (!nextHash) return;
+          if (!webHashRef.current) {
+            webHashRef.current = nextHash;
+            return;
+          }
+          if (nextHash !== webHashRef.current) {
+            if (!isEditingNow()) {
+              window.location.reload();
+            } else {
+              setWebUpdateAvailable(true);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
+    if (!isDevBuild && !webHashRef.current) {
+      checkWebBundleUpdate();
+    }
 
     const parsePayload = (raw: Event): Record<string, unknown> => {
       try {
@@ -726,6 +781,7 @@ export function Workbench({
           dropped = false;
           setReconnecting(false);
           invalidateAll();
+          checkWebBundleUpdate();
         }
       };
       next.onerror = () => {
@@ -750,6 +806,7 @@ export function Workbench({
       dropped = false;
       setReconnecting(false);
       invalidateAll();
+      checkWebBundleUpdate();
       connect();
     };
 
@@ -2718,6 +2775,25 @@ export function Workbench({
             >
               Copy @{agentCtxMenu.member.display_name}
             </MenuItem>
+          </div>,
+          document.body,
+        )}
+
+      {webUpdateAvailable &&
+        createPortal(
+          <div
+            role="status"
+            className="fixed bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] right-4 z-50 flex items-center gap-2.5 pl-3 pr-2 h-9 rounded-container bg-panel border border-line-strong shadow-lg text-footnote text-fg animate-fade-in"
+          >
+            <span className="size-2 rounded-full bg-accent shrink-0" aria-hidden />
+            <span>New UI available</span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="h-6 px-2.5 rounded-chip bg-accent text-accent-fg text-caption font-medium hover:opacity-90 transition-opacity"
+            >
+              Reload
+            </button>
           </div>,
           document.body,
         )}

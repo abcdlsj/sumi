@@ -545,7 +545,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; version: string; app_version?: string }>("/api/v1/health"),
+  health: () => request<{ ok?: boolean; status?: string; version: number | string; app_version?: string; web_hash?: string }>("/api/v1/health", { cache: "no-store" }),
   me: () => request<{ user: User; spaces: Space[] }>("/api/v1/auth/me"),
   register: (email: string, password: string, display_name: string) =>
     request<{ user: User }>("/api/v1/auth/register", {
