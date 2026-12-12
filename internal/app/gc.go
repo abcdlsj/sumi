@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/abcdlsj/sumi/internal/store"
 )
 
 const (
@@ -14,12 +17,52 @@ const (
 	// objects whose DB row may still be in flight or unbound.
 	DefaultOrphanObjectMinAge = 24 * time.Hour
 
+	// DefaultEventsRetentionAge bounds the SSE replay log table so sumi.db stays lean.
+	DefaultEventsRetentionAge = 14 * 24 * time.Hour
+
+	// DefaultIdempotencyRetentionAge cleans up expired idempotency records.
+	DefaultIdempotencyRetentionAge = 24 * time.Hour
+
 	// DefaultOrphanObjectGCInitialDelay keeps startup fast and quiet.
 	DefaultOrphanObjectGCInitialDelay = 10 * time.Minute
 
 	// DefaultOrphanObjectGCInterval runs disk hygiene at low frequency (once per day).
 	DefaultOrphanObjectGCInterval = 24 * time.Hour
 )
+
+type MetadataGCResult struct {
+	EventsRemoved      int64
+	IdempotencyRemoved int64
+}
+
+// GCStaleMetadata prunes expired idempotency records and aged SSE replay events.
+func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempotencyRetention time.Duration) (MetadataGCResult, error) {
+	var res MetadataGCResult
+	if s.store == nil {
+		return res, nil
+	}
+	now := time.Now().UTC()
+	eventsCutoff := store.FormatTime(now.Add(-eventsRetention))
+	idemCutoff := store.FormatTime(now.Add(-idempotencyRetention))
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if eventsRetention > 0 {
+			r, err := tx.ExecContext(ctx, `DELETE FROM events WHERE created_at < ?`, eventsCutoff)
+			if err != nil {
+				return err
+			}
+			res.EventsRemoved, _ = r.RowsAffected()
+		}
+		if idempotencyRetention > 0 {
+			r, err := tx.ExecContext(ctx, `DELETE FROM idempotency_records WHERE created_at < ?`, idemCutoff)
+			if err != nil {
+				return err
+			}
+			res.IdempotencyRemoved, _ = r.RowsAffected()
+		}
+		return nil
+	})
+	return res, err
+}
 
 type ObjectGCResult struct {
 	Removed    int
@@ -154,6 +197,16 @@ func (s *Service) StartObjectGC(ctx context.Context, logger *slog.Logger) {
 			}
 			if res.Removed > 0 {
 				logger.Info("reclaimed orphaned attachment objects", "removed", res.Removed, "bytes_freed", res.BytesFreed)
+			}
+			metaRes, metaErr := s.GCStaleMetadata(ctx, DefaultEventsRetentionAge, DefaultIdempotencyRetentionAge)
+			if metaErr != nil {
+				if ctx.Err() == nil {
+					logger.Warn("stale metadata GC failed", "error", metaErr.Error())
+				}
+				return
+			}
+			if metaRes.EventsRemoved > 0 || metaRes.IdempotencyRemoved > 0 {
+				logger.Info("reclaimed stale metadata rows", "events_removed", metaRes.EventsRemoved, "idempotency_removed", metaRes.IdempotencyRemoved)
 			}
 		}
 

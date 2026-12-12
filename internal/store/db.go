@@ -51,7 +51,7 @@ func Open(path string) (*Store, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, fmt.Errorf("create db dir: %w", err)
 		}
-		dsn = fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", path)
+		dsn = fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-16000)&_pragma=temp_store(MEMORY)", path)
 	}
 
 	writeDB, err := sql.Open("sqlite", dsn)
@@ -110,6 +110,8 @@ func (s *Store) initPragmasAndMigrate() error {
 		"PRAGMA busy_timeout = 5000;",
 		"PRAGMA journal_mode = WAL;",
 		"PRAGMA synchronous = NORMAL;",
+		"PRAGMA cache_size = -16000;",
+		"PRAGMA temp_store = MEMORY;",
 	}
 	for _, p := range pragmas {
 		if _, err := s.writeDB.Exec(p); err != nil {

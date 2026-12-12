@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { DesktopServerTrigger } from "./components/DesktopServer";
-import { Onboarding } from "./components/Onboarding";
 import { WorkbenchSkeleton } from "./components/Skeletons";
 import { ErrorBoundary, ErrorState } from "./components/ui";
 import { Workbench } from "./components/Workbench";
 import { clearLastLocation, readLastSpace, writeLastSpace } from "./preferences";
 import { isDesktopShell } from "./shell";
 import { clearStartupHandoff, subscribeStartupHandoff } from "./updateHandoff";
+
+const Onboarding = lazy(() => import("./components/Onboarding").then((m) => ({ default: m.Onboarding })));
 
 type Setup = { slug: string; step: "computer" | "agent" } | null;
 
@@ -82,7 +83,8 @@ export function App() {
     const step = !user ? "account" : setup ? setup.step : "space";
     return (
       <ErrorBoundary label="onboarding">
-        <Onboarding
+        <Suspense fallback={null}>
+          <Onboarding
           step={step}
           user={user}
           spaceSlug={setup?.slug ?? activeSlug}
@@ -100,6 +102,7 @@ export function App() {
           }}
           onLogout={logout}
         />
+        </Suspense>
       </ErrorBoundary>
     );
   }

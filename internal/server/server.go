@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -55,6 +56,7 @@ func New(svc *app.Service, cfg Config, logger *slog.Logger) *Server {
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+	r.Use(compressNonStreamingMiddleware)
 	if cfg.WebOrigin != "" {
 		r.Use(cors.Handler(cors.Options{
 			AllowedOrigins:   []string{cfg.WebOrigin},
@@ -407,44 +409,53 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	members, err := s.svc.ListMembers(r.Context(), sp.ID)
-	if err != nil {
-		writeError(w, err)
-		return
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	var (
+		members        []domain.Member
+		retiredMembers []domain.RetiredMember
+		convs          []domain.Conversation
+		inbox          []domain.InboxItem
+		tasks          []domain.Task
+		artifacts      []domain.Artifact
+		computers      []domain.Computer
+		groups         []domain.ChannelGroup
+
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+	)
+	run := func(fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := fn(); err != nil {
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				errMu.Unlock()
+			}
+		}()
 	}
-	retiredMembers, err := s.svc.ListRetiredMembers(r.Context(), sp.ID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	convs, err := s.svc.ListConversations(r.Context(), member)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	inbox, err := s.svc.ListInbox(r.Context(), member, "needs_me")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	tasks, err := s.svc.ListTasks(r.Context(), member, "active", "")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	artifacts, err := s.svc.ListArtifacts(r.Context(), member, app.ListArtifactsFilter{})
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	computers, err := s.svc.ListComputers(r.Context(), sp.ID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	groups, err := s.svc.ListChannelGroups(r.Context(), member)
-	if err != nil {
-		writeError(w, err)
+
+	run(func() (err error) { members, err = s.svc.ListMembers(ctx, sp.ID); return err })
+	run(func() (err error) { retiredMembers, err = s.svc.ListRetiredMembers(ctx, sp.ID); return err })
+	run(func() (err error) { convs, err = s.svc.ListConversations(ctx, member); return err })
+	run(func() (err error) { inbox, err = s.svc.ListInbox(ctx, member, "needs_me"); return err })
+	run(func() (err error) { tasks, err = s.svc.ListTasks(ctx, member, "active", ""); return err })
+	run(func() (err error) {
+		artifacts, err = s.svc.ListArtifacts(ctx, member, app.ListArtifactsFilter{})
+		return err
+	})
+	run(func() (err error) { computers, err = s.svc.ListComputers(ctx, sp.ID); return err })
+	run(func() (err error) { groups, err = s.svc.ListChannelGroups(ctx, member); return err })
+	wg.Wait()
+
+	if firstErr != nil {
+		writeError(w, firstErr)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -458,6 +469,25 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"tasks":           tasks,
 		"artifacts":       artifacts,
 		"computers":       computers,
+	})
+}
+
+var chiCompress = middleware.Compress(5)
+
+// compressNonStreamingMiddleware enables gzip for JSON APIs and static assets while
+// bypassing SSE streams, WebSocket upgrades, and binary attachment downloads.
+func compressNonStreamingMiddleware(next http.Handler) http.Handler {
+	compressed := chiCompress(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if r.Header.Get("Upgrade") != "" ||
+			strings.HasSuffix(path, "/events") ||
+			strings.HasPrefix(path, "/ws") ||
+			strings.Contains(path, "/attachments/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		compressed.ServeHTTP(w, r)
 	})
 }
 

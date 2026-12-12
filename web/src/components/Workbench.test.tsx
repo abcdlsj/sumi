@@ -370,7 +370,7 @@ describe("Workbench", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy Lin to new agent" }));
 
     const dialog = await screen.findByRole("dialog", { name: "New agent" });
-    expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("Lin_2");
+    expect(((await within(dialog).findByLabelText("Name")) as HTMLInputElement).value).toBe("Lin_2");
     expect((within(dialog).getByLabelText("Role") as HTMLTextAreaElement).value).toBe("Backend engineer");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Create agent" }));

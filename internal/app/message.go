@@ -227,6 +227,8 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 			"artifact_id":            targetMeta.ArtifactID,
 			"seq":                    msg.Seq,
 			"author_member_id":       actor.ID,
+			"mention_all":            msg.MentionAll,
+			"mentioned_member_ids":   mentionIDs,
 		})
 		if err != nil {
 			return err

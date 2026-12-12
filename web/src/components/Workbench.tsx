@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -56,8 +56,10 @@ import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { clearStartupHandoff, subscribeStartupHandoff } from "../updateHandoff";
 import { type AgentTemplate } from "../agentTemplates";
-import { AgentForm } from "./AgentForm";
-import { ArtifactDetail, ArtifactsView, type ArtifactFilter } from "./Artifacts";
+import type { ArtifactFilter } from "./Artifacts";
+const AgentForm = lazy(() => import("./AgentForm").then((m) => ({ default: m.AgentForm })));
+const ArtifactDetail = lazy(() => import("./Artifacts").then((m) => ({ default: m.ArtifactDetail })));
+const ArtifactsView = lazy(() => import("./Artifacts").then((m) => ({ default: m.ArtifactsView })));
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
@@ -345,6 +347,8 @@ export function Workbench({
   const webHashRef = useRef<string | null>(null);
   const dialogRef = useRef<Dialog>(dialog);
   dialogRef.current = dialog;
+  const activeConvIDRef = useRef<string>("");
+  activeConvIDRef.current = mainView.kind === "conversation" ? mainView.convID : "";
   const [channelSort, setChannelSort] = useChannelSort();
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
   const [detailExpanded, setDetailExpanded] = useState(false);
@@ -546,6 +550,8 @@ export function Workbench({
     let es: EventSource | null = null;
     let dropped = false;
     let stateTimer: number | null = null;
+    let msgSyncTimer: number | null = null;
+    let msgSyncNeedsBoot = false;
     let reconnectTimer: number | null = null;
     let hiddenAt: number | null = null;
     let lastResumeAt = 0;
@@ -697,13 +703,63 @@ export function Workbench({
           if (convID) void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, convID] });
           else void qc.invalidateQueries({ queryKey: ["messages", spaceSlug] });
           return;
-        case "message.created":
+        case "message.created": {
+          const parentConvID = typeof p.parent_conversation_id === "string" ? p.parent_conversation_id : "";
+          const artifactID = typeof p.artifact_id === "string" ? p.artifact_id : "";
+          const seq = typeof p.seq === "number" ? p.seq : 0;
+          const authorID = typeof p.author_member_id === "string" ? p.author_member_id : "";
+          const mentionAll = p.mention_all === true;
+          const mentionedIDs = Array.isArray(p.mentioned_member_ids)
+            ? p.mentioned_member_ids.filter((x): x is string => typeof x === "string")
+            : [];
+
           if (convID) void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, convID] });
           else void qc.invalidateQueries({ queryKey: ["messages", spaceSlug] });
-          void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
-          void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
-          void qc.invalidateQueries({ queryKey: ["me"] });
+          if (parentConvID && parentConvID !== convID) {
+            void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, parentConvID] });
+          }
+
+          // Patch known channel/DM unread counts & next_seq in place instead of refetching the full
+          // 8-query bootstrap payload on every single message.
+          let patchedInPlace = false;
+          if (convID && !taskID && !artifactID && !parentConvID) {
+            qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
+              if (!prev) return prev;
+              const idx = prev.conversations.findIndex((c) => c.id === convID);
+              if (idx < 0) return prev;
+              patchedInPlace = true;
+              const target = prev.conversations[idx];
+              const isSelf = authorID !== "" && authorID === prev.current_member.id;
+              const viewingActive =
+                activeConvIDRef.current === convID &&
+                (typeof document === "undefined" || (document.visibilityState !== "hidden" && (typeof document.hasFocus !== "function" || document.hasFocus())));
+              const shouldBumpUnread = !isSelf && !viewingActive;
+              const isMention = shouldBumpUnread && (mentionAll || mentionedIDs.includes(prev.current_member.id));
+              const nextSeq = seq > 0 ? Math.max(target.next_seq, seq + 1) : target.next_seq;
+              const nextUnread = shouldBumpUnread ? target.unread_count + 1 : target.unread_count;
+              const nextMention = isMention ? target.mention_count + 1 : target.mention_count;
+              if (nextSeq === target.next_seq && nextUnread === target.unread_count && nextMention === target.mention_count) {
+                return prev;
+              }
+              const nextConvs = prev.conversations.slice();
+              nextConvs[idx] = { ...target, next_seq: nextSeq, unread_count: nextUnread, mention_count: nextMention };
+              return { ...prev, conversations: nextConvs };
+            });
+          }
+
+          if (!patchedInPlace) msgSyncNeedsBoot = true;
+          if (msgSyncTimer === null) {
+            msgSyncTimer = window.setTimeout(() => {
+              const needBoot = msgSyncNeedsBoot;
+              msgSyncTimer = null;
+              msgSyncNeedsBoot = false;
+              if (needBoot) void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+              void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+              void qc.invalidateQueries({ queryKey: ["me"] });
+            }, 200);
+          }
           return;
+        }
         case "task.created":
         case "task.updated":
           void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
@@ -838,6 +894,7 @@ export function Workbench({
       window.removeEventListener("online", onOnline);
       window.removeEventListener("sumi:resume", onSumiResume);
       if (stateTimer !== null) window.clearTimeout(stateTimer);
+      if (msgSyncTimer !== null) window.clearTimeout(msgSyncTimer);
       clearReconnectTimer();
       setReconnecting(false);
       if (es) {
@@ -1451,14 +1508,16 @@ export function Workbench({
 
                 {mobileTab === "artifacts" && (
                   <ErrorBoundary resetKey="m:artifacts" label="artifacts view">
-                    <ArtifactsView
-                      spaceSlug={spaceSlug}
-                      boot={boot}
-                      filter={artifactFilter}
-                      onFilter={setArtifactFilter}
-                      selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
-                      onOpenDetail={setDetail}
-                    />
+                    <Suspense fallback={null}>
+                      <ArtifactsView
+                        spaceSlug={spaceSlug}
+                        boot={boot}
+                        filter={artifactFilter}
+                        onFilter={setArtifactFilter}
+                        selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
+                        onOpenDetail={setDetail}
+                      />
+                    </Suspense>
                   </ErrorBoundary>
                 )}
 
@@ -2121,24 +2180,26 @@ export function Workbench({
             label="main view"
           >
             {expandedArtifactID ? (
-              <ArtifactDetail
-                spaceSlug={spaceSlug}
-                artifactID={expandedArtifactID}
-                boot={boot}
-                mode="expanded"
-                backLabel={deferredMainView.kind === "artifacts" ? "Artifacts" : "Back"}
-                onClose={() => setExpandedArtifactID(null)}
-                onCollapse={() => {
-                  const id = expandedArtifactID;
-                  setExpandedArtifactID(null);
-                  setDetail({ kind: "artifact", artifactID: id });
-                }}
-                onSelectTarget={(t) => {
-                  setExpandedArtifactID(null);
-                  setDetail(t);
-                }}
-                onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
-              />
+              <Suspense fallback={null}>
+                <ArtifactDetail
+                  spaceSlug={spaceSlug}
+                  artifactID={expandedArtifactID}
+                  boot={boot}
+                  mode="expanded"
+                  backLabel={deferredMainView.kind === "artifacts" ? "Artifacts" : "Back"}
+                  onClose={() => setExpandedArtifactID(null)}
+                  onCollapse={() => {
+                    const id = expandedArtifactID;
+                    setExpandedArtifactID(null);
+                    setDetail({ kind: "artifact", artifactID: id });
+                  }}
+                  onSelectTarget={(t) => {
+                    setExpandedArtifactID(null);
+                    setDetail(t);
+                  }}
+                  onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}
+                />
+              </Suspense>
             ) : (
               <>
                 {deferredMainView.kind === "conversation" && deferredActiveConv && (
@@ -2170,14 +2231,16 @@ export function Workbench({
             )}
             {deferredMainView.kind === "tasks" && <TasksView spaceSlug={spaceSlug} boot={boot} filter={taskFilter} onFilter={setTaskFilter} onOpenDetail={setDetail} />}
             {deferredMainView.kind === "artifacts" && (
-              <ArtifactsView
-                spaceSlug={spaceSlug}
-                boot={boot}
-                filter={artifactFilter}
-                onFilter={setArtifactFilter}
-                selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
-                onOpenDetail={setDetail}
-              />
+              <Suspense fallback={null}>
+                <ArtifactsView
+                  spaceSlug={spaceSlug}
+                  boot={boot}
+                  filter={artifactFilter}
+                  onFilter={setArtifactFilter}
+                  selectedArtifactID={detail?.kind === "artifact" ? detail.artifactID : undefined}
+                  onOpenDetail={setDetail}
+                />
+              </Suspense>
             )}
             {deferredMainView.kind === "admin" && (
               <AdminPanel
@@ -2344,7 +2407,8 @@ export function Workbench({
         width={540}
       >
         <div className="px-6 pb-6 pt-4">
-          <AgentForm
+          <Suspense fallback={null}>
+            <AgentForm
             key={agentProposal?.message_id ?? copyAgent?.id ?? (copyTemplate ? `tpl:${copyTemplate.id}` : "new")}
             spaceSlug={spaceSlug}
             computers={myComputers}
@@ -2384,6 +2448,7 @@ export function Workbench({
               </div>
             )}
           />
+          </Suspense>
         </div>
       </Modal>
       <JumpDialog

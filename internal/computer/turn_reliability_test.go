@@ -462,6 +462,52 @@ func TestSilentReplyNudgeRunsAtMostOnceAndHandlesHeldDrafts(t *testing.T) {
 			t.Fatalf("quiet channel read must not nudge, turns = %d", drv.count())
 		}
 	})
+
+	t.Run("channel_substantive_work_without_send_nudges_once", func(t *testing.T) {
+		var mu sync.Mutex
+		readDone := false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/inbox"):
+				items := []domain.InboxItem{}
+				if !readDone {
+					items = append(items, domain.InboxItem{ConversationID: "c1", Target: "#dev", Title: "#dev", Reason: "channel", UnreadCount: 1, LatestSeq: 9})
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/messages"):
+				readDone = true
+				_, _ = w.Write([]byte(`{"messages":[]}`))
+			}
+		}))
+		defer srv.Close()
+
+		var d *Daemon
+		var ag *hostedAgent
+		drv := &scriptedDriver{}
+		drv.fn = func(turn int, _ driver.TurnInput) (driver.TurnResult, error) {
+			if turn == 1 {
+				proxyHit(d, ag.driverToken, http.MethodGet, "/conversations/c1/messages?unread=true")
+				return driver.TurnResult{ToolCalls: 5}, nil
+			}
+			return driver.TurnResult{ToolCalls: 1}, nil
+		}
+
+		d = NewDaemon(Config{ServerURL: srv.URL, DataDir: t.TempDir(), DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) { return drv, nil }}, nil)
+		defer d.Stop()
+		ag = d.provisionAgent(builtinSpec("m1"))
+
+		d.scheduleWake(context.Background(), "agent-1", "c1", "channel")
+		waitFor(t, func() bool {
+			ag.mu.Lock()
+			defer ag.mu.Unlock()
+			return !ag.busy
+		})
+		if drv.count() != 2 {
+			t.Fatalf("substantive channel work without send must nudge once, turns = %d", drv.count())
+		}
+	})
 }
 
 func TestUnreadSpinGuardSkipsUnprogressedItemAndContinuesDrain(t *testing.T) {

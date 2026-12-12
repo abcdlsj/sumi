@@ -77,6 +77,17 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		convClause = " AND msg.conversation_id = ?"
 		args = append(args, convFilter)
 	}
+
+	// Trigram FTS5 accelerates 3+ rune CJK/ASCII substring searches by narrowing candidates
+	// before applying exact lower-case substring filtering and visibility checks.
+	ftsJoin := ""
+	ftsClause := ""
+	ftsNeedle := strings.ReplaceAll(query, `"`, "")
+	if len([]rune(ftsNeedle)) >= 3 {
+		ftsJoin = "\n\t\t JOIN messages_fts fts ON fts.rowid = msg.rowid"
+		ftsClause = "\n\t\t   AND fts.body_markdown MATCH ?"
+		args = append(args, `"`+ftsNeedle+`"`)
+	}
 	args = append(args, strings.ToLower(query), limit)
 
 	rows, err := s.store.ReadDB().QueryContext(ctx,
@@ -84,7 +95,7 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		        COALESCE(pc.slug, ''), COALESCE(c.root_message_id, ''), COALESCE(c.task_id, ''), COALESCE(t.number, 0),
 		        COALESCE(t.title, ''), COALESCE(art.id, ''), COALESCE(art.slug, ''), COALESCE(art.title, ''), COALESCE(peer.display_name, ''),
 		        msg.seq, msg.author_member_id, am.display_name, am.kind, msg.body_markdown, msg.created_at
-		 FROM messages msg
+		 FROM messages msg`+ftsJoin+`
 		 JOIN conversations c ON c.id = msg.conversation_id
 		 LEFT JOIN conversations pc ON pc.id = c.parent_conversation_id
 		 LEFT JOIN conversation_members cm ON cm.conversation_id = COALESCE(c.parent_conversation_id, c.id) AND cm.member_id = ?
@@ -101,7 +112,7 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		       (c.kind = 'artifact' AND c.parent_conversation_id IS NULL)
 		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
-		   )`+convClause+`
+		   )`+convClause+ftsClause+`
 		   AND instr(lower(msg.body_markdown), ?) > 0
 		 ORDER BY msg.created_at DESC, msg.seq DESC
 		 LIMIT ?`,
