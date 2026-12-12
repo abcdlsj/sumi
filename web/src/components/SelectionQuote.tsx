@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
-import { Quote } from "lucide-react";
+import { MessageSquare, Pencil, Quote } from "lucide-react";
+
+export interface SelectionCapture {
+  text: string;
+  prefix: string;
+  suffix: string;
+}
 
 /** Formats selected message text as a Markdown blockquote ready to reply under. */
 export function formatQuoteMarkdown(raw: string): string {
@@ -27,24 +33,49 @@ function closestQuoteSource(node: Node | null): HTMLElement | null {
   return el?.closest<HTMLElement>('[data-quote-source="true"]') ?? null;
 }
 
+function extractSelectionContext(source: HTMLElement, range: Range, contextLen = 32): { prefix: string; suffix: string } {
+  try {
+    const beforeRange = document.createRange();
+    beforeRange.selectNodeContents(source);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+    const beforeText = beforeRange.toString();
+
+    const afterRange = document.createRange();
+    afterRange.selectNodeContents(source);
+    afterRange.setStart(range.endContainer, range.endOffset);
+    const afterText = afterRange.toString();
+
+    return {
+      prefix: beforeText.slice(-contextLen),
+      suffix: afterText.slice(0, contextLen),
+    };
+  } catch {
+    return { prefix: "", suffix: "" };
+  }
+}
+
 interface QuoteAnchor {
-  text: string;
+  capture: SelectionCapture;
   x: number;
   y: number;
   below: boolean;
 }
 
 /**
- * Floating "Quote" pill that appears when the user selects text inside any
+ * Floating selection action bar that appears when the user selects text inside any
  * `[data-quote-source="true"]` element within `containerRef`.
  */
 export function SelectionQuotePopover({
   containerRef,
   onQuote,
+  onAnnotate,
+  onEdit,
   disabled = false,
 }: {
   containerRef: RefObject<HTMLElement | null>;
   onQuote: (selectedText: string) => void;
+  onAnnotate?: (selection: SelectionCapture) => void;
+  onEdit?: (selection: SelectionCapture) => void;
   disabled?: boolean;
 }) {
   const [anchor, setAnchor] = useState<QuoteAnchor | null>(null);
@@ -71,16 +102,18 @@ export function SelectionQuotePopover({
       setAnchor(null);
       return;
     }
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) {
       setAnchor(null);
       return;
     }
+    const ctx = extractSelectionContext(startSource, range);
     const vw = window.innerWidth || 1280;
-    const x = Math.max(64, Math.min(vw - 64, rect.left + rect.width / 2));
+    const x = Math.max(88, Math.min(vw - 88, rect.left + rect.width / 2));
     const below = rect.top < 56;
     const y = below ? rect.bottom + 8 : rect.top - 8;
-    setAnchor({ text, x, y, below });
+    setAnchor({ capture: { text, prefix: ctx.prefix, suffix: ctx.suffix }, x, y, below });
   }, [containerRef, disabled]);
 
   useEffect(() => {
@@ -120,6 +153,16 @@ export function SelectionQuotePopover({
 
   if (!anchor) return null;
 
+  const hasExtras = Boolean(onAnnotate || onEdit);
+
+  function trigger(fn: (capture: SelectionCapture) => void) {
+    if (!anchor) return;
+    const cap = anchor.capture;
+    setAnchor(null);
+    window.getSelection()?.removeAllRanges();
+    fn(cap);
+  }
+
   return (
     <div
       style={{
@@ -129,21 +172,42 @@ export function SelectionQuotePopover({
       }}
       className="fixed z-40 pointer-events-auto animate-fade-in"
     >
-      <button
-        type="button"
-        aria-label="Quote selection"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          const text = anchor.text;
-          setAnchor(null);
-          window.getSelection()?.removeAllRanges();
-          onQuote(text);
-        }}
-        className="h-8 px-2.5 rounded-control bg-card hover:bg-subtle border border-line-strong shadow-float text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
-      >
-        <Quote className="size-3.5 text-accent-text" />
-        <span>Quote</span>
-      </button>
+      <div className="h-8 rounded-control bg-card border border-line-strong shadow-float inline-flex items-center overflow-hidden divide-x divide-line">
+        {onAnnotate && (
+          <button
+            type="button"
+            aria-label="Annotate selection"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => trigger(onAnnotate)}
+            className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
+          >
+            <MessageSquare className="size-3.5 text-accent-text" />
+            <span>Annotate</span>
+          </button>
+        )}
+        {onEdit && (
+          <button
+            type="button"
+            aria-label="Edit selection"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => trigger(onEdit)}
+            className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Pencil className="size-3.5 text-fg-2" />
+            <span>Edit</span>
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Quote selection"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => trigger((cap) => onQuote(cap.text))}
+          className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
+        >
+          <Quote className={`size-3.5 ${hasExtras ? "text-fg-3" : "text-accent-text"}`} />
+          <span>Quote</span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -213,6 +213,9 @@ func (s *Server) registerRoutes() {
 		r.Get("/artifacts/{artifactID}/revisions/{version}", s.asHuman(s.handleGetArtifactRevision))
 		r.Post("/artifacts/{artifactID}/conversation", s.asHuman(s.handleEnsureArtifactConv))
 		r.Post("/artifacts/{artifactID}/share", s.asHuman(s.handleShareArtifact))
+		r.Get("/artifacts/{artifactID}/annotations", s.asHuman(s.handleListArtifactAnnotations))
+		r.Post("/artifacts/{artifactID}/annotations", s.asHuman(s.handleCreateArtifactAnnotation))
+		r.Patch("/artifacts/{artifactID}/annotations/{messageID}", s.asHuman(s.handleResolveArtifactAnnotation))
 	})
 
 	// Public incoming channel webhooks (authenticated by high-entropy token)
@@ -261,6 +264,9 @@ func (s *Server) registerRoutes() {
 		r.Get("/artifacts/{artifactID}/revisions/{version}", s.asAgent(s.handleGetArtifactRevision))
 		r.Post("/artifacts/{artifactID}/conversation", s.asAgent(s.handleEnsureArtifactConv))
 		r.Post("/artifacts/{artifactID}/share", s.asAgent(s.handleShareArtifact))
+		r.Get("/artifacts/{artifactID}/annotations", s.asAgent(s.handleListArtifactAnnotations))
+		r.Post("/artifacts/{artifactID}/annotations", s.asAgent(s.handleCreateArtifactAnnotation))
+		r.Patch("/artifacts/{artifactID}/annotations/{messageID}", s.asAgent(s.handleResolveArtifactAnnotation))
 	})
 
 	if s.cfg.StaticFS != nil {

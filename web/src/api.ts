@@ -312,6 +312,35 @@ export interface ArtifactRefPayload {
   pinned?: boolean;
 }
 
+export interface ArtifactEdit {
+  old_text: string;
+  new_text: string;
+  replace_all?: boolean;
+}
+
+export interface ArtifactAnnotationPayload {
+  quote: string;
+  prefix?: string;
+  suffix?: string;
+  version: number;
+  resolved?: boolean;
+  resolved_by_member_id?: string;
+  resolved_by_name?: string;
+  resolved_at?: string;
+}
+
+export interface ArtifactAnnotation {
+  message_id: string;
+  seq: number;
+  author_member_id: string;
+  author_display_name?: string;
+  author_kind?: MemberKind;
+  body_markdown: string;
+  created_at: string;
+  annotation: ArtifactAnnotationPayload;
+  anchored: boolean;
+}
+
 export interface Attachment {
   id: string;
   index?: number;
@@ -889,6 +918,7 @@ export const api = {
       title?: string;
       summary?: string;
       body_markdown?: string;
+      edits?: ArtifactEdit[];
       channel_id?: string;
       pinned?: boolean;
       change_note?: string;
@@ -916,6 +946,32 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ conversation_id, body_markdown }),
     }),
+  listArtifactAnnotations: (spaceSlug: string, idOrSlug: string, status: "open" | "resolved" | "all" = "all") =>
+    request<{
+      artifact_id: string;
+      slug: string;
+      current_version: number;
+      open_count: number;
+      resolved_count: number;
+      annotations: ArtifactAnnotation[];
+    }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/annotations?status=${status}`),
+  createArtifactAnnotation: (
+    spaceSlug: string,
+    idOrSlug: string,
+    input: { quote: string; prefix?: string; suffix?: string; body_markdown: string },
+  ) =>
+    request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/annotations`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  resolveArtifactAnnotation: (spaceSlug: string, idOrSlug: string, messageID: string, resolved: boolean) =>
+    request<{ message: Message }>(
+      `/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/annotations/${encodeURIComponent(messageID)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ resolved }),
+      },
+    ),
 };
 
 /** Computers the viewer may place Agents on: only the ones their own account owns. */

@@ -64,13 +64,14 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request, actor
 
 func (s *Server) handleUpdateArtifact(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
-		Title           *string `json:"title"`
-		Summary         *string `json:"summary"`
-		BodyMarkdown    *string `json:"body_markdown"`
-		ChannelID       *string `json:"channel_id"`
-		Pinned          *bool   `json:"pinned"`
-		ChangeNote      string  `json:"change_note"`
-		ExpectedVersion int64   `json:"expected_version"`
+		Title           *string               `json:"title"`
+		Summary         *string               `json:"summary"`
+		BodyMarkdown    *string               `json:"body_markdown"`
+		Edits           []domain.ArtifactEdit `json:"edits"`
+		ChannelID       *string               `json:"channel_id"`
+		Pinned          *bool                 `json:"pinned"`
+		ChangeNote      string                `json:"change_note"`
+		ExpectedVersion int64                 `json:"expected_version"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
@@ -81,6 +82,7 @@ func (s *Server) handleUpdateArtifact(w http.ResponseWriter, r *http.Request, ac
 		Title:           body.Title,
 		Summary:         body.Summary,
 		BodyMarkdown:    body.BodyMarkdown,
+		Edits:           body.Edits,
 		ChannelID:       body.ChannelID,
 		Pinned:          body.Pinned,
 		ChangeNote:      body.ChangeNote,
@@ -152,4 +154,53 @@ func (s *Server) handleShareArtifact(w http.ResponseWriter, r *http.Request, act
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"message": msg})
+}
+
+func (s *Server) handleListArtifactAnnotations(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	res, err := s.svc.ListArtifactAnnotations(r.Context(), actor, chi.URLParam(r, "artifactID"), r.URL.Query().Get("status"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleCreateArtifactAnnotation(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Quote        string `json:"quote"`
+		Prefix       string `json:"prefix"`
+		Suffix       string `json:"suffix"`
+		BodyMarkdown string `json:"body_markdown"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	msg, err := s.svc.CreateArtifactAnnotation(r.Context(), actor, chi.URLParam(r, "artifactID"), app.CreateArtifactAnnotationInput{
+		Quote:        body.Quote,
+		Prefix:       body.Prefix,
+		Suffix:       body.Suffix,
+		BodyMarkdown: body.BodyMarkdown,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"message": msg})
+}
+
+func (s *Server) handleResolveArtifactAnnotation(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		Resolved bool `json:"resolved"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	msg, err := s.svc.ResolveArtifactAnnotation(r.Context(), actor, chi.URLParam(r, "artifactID"), chi.URLParam(r, "messageID"), body.Resolved)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": msg})
 }

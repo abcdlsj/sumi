@@ -79,6 +79,7 @@ const (
 	ActionActionCard          ActionKind = "action_card"
 	ActionWakePaused          ActionKind = "wake_paused"
 	ActionArtifactRef         ActionKind = "artifact_ref"
+	ActionArtifactAnnotation  ActionKind = "artifact_annotation"
 )
 
 type ActionCardType string
@@ -441,6 +442,38 @@ type ArtifactRefPayload struct {
 	Version     int64  `json:"version"`
 	ChannelSlug string `json:"channel_slug,omitempty"`
 	Pinned      bool   `json:"pinned,omitempty"`
+}
+
+// ArtifactEdit represents a single search-and-replace patch applied to an artifact body.
+type ArtifactEdit struct {
+	OldText    string `json:"old_text"`
+	NewText    string `json:"new_text"`
+	ReplaceAll bool   `json:"replace_all,omitempty"`
+}
+
+// ArtifactAnnotationPayload is stored in payload_json for action_kind="artifact_annotation" messages.
+type ArtifactAnnotationPayload struct {
+	Quote              string     `json:"quote"`
+	Prefix             string     `json:"prefix,omitempty"`
+	Suffix             string     `json:"suffix,omitempty"`
+	Version            int64      `json:"version"`
+	Resolved           bool       `json:"resolved,omitempty"`
+	ResolvedByMemberID string     `json:"resolved_by_member_id,omitempty"`
+	ResolvedByName     string     `json:"resolved_by_name,omitempty"`
+	ResolvedAt         *time.Time `json:"resolved_at,omitempty"`
+}
+
+// ArtifactAnnotation is a structured view of an inline annotation message on an artifact.
+type ArtifactAnnotation struct {
+	MessageID  string                    `json:"message_id"`
+	Seq        int64                     `json:"seq"`
+	AuthorID   string                    `json:"author_member_id"`
+	AuthorName string                    `json:"author_display_name,omitempty"`
+	AuthorKind MemberKind                `json:"author_kind,omitempty"`
+	Body       string                    `json:"body_markdown"`
+	CreatedAt  time.Time                 `json:"created_at"`
+	Annotation ArtifactAnnotationPayload `json:"annotation"`
+	Anchored   bool                      `json:"anchored"`
 }
 
 type ConversationState struct {

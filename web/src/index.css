@@ -1190,6 +1190,20 @@ mark[data-doc-search-match][data-active="true"] {
   color: var(--accent-fg);
 }
 
+mark[data-artifact-annotation] {
+  background: var(--busy-soft);
+  color: inherit;
+  border-bottom: 1.5px solid var(--busy);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+mark[data-artifact-annotation]:hover,
+mark[data-artifact-annotation][data-active="true"] {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

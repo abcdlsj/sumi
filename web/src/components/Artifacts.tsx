@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   Diff,
   FileText,
@@ -12,9 +13,11 @@ import {
   Pencil,
   Pin,
   Plus,
+  RotateCcw,
   Search,
   Send,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -23,6 +26,7 @@ import {
   formatTimestamp,
   type AgentCreateProposal,
   type Artifact,
+  type ArtifactAnnotationPayload,
   type ArtifactRefPayload,
   type ArtifactRevision,
   type BootstrapData,
@@ -32,7 +36,7 @@ import { MemberAvatar } from "./Avatar";
 import { CompactMessage, memberDetailTarget, PaneHeader, ReplyBox, type DetailTarget } from "./DetailPane";
 import { MessageBody } from "./MessageBody";
 import { useReactionToggle } from "./Reactions";
-import { formatQuoteMarkdown, SelectionQuotePopover } from "./SelectionQuote";
+import { formatQuoteMarkdown, SelectionQuotePopover, type SelectionCapture } from "./SelectionQuote";
 import { DetailSkeleton, RowListSkeleton } from "./Skeletons";
 import { Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Menu, MenuItem, Modal, Select, TextArea, useAction, useToast, type SelectOption } from "./ui";
 import { ViewHeader } from "./Views";
@@ -61,6 +65,135 @@ export function parseArtifactRefPayload(raw?: string): ArtifactRefPayload | null
 
 export function isArtifactRefMessage(m: Message): boolean {
   return m.action_kind === "artifact_ref" && parseArtifactRefPayload(m.payload_json) !== null;
+}
+
+export function parseArtifactAnnotationPayload(raw?: string): ArtifactAnnotationPayload | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<ArtifactAnnotationPayload>;
+    if (!parsed || typeof parsed.quote !== "string" || !parsed.quote.trim()) return null;
+    return {
+      quote: parsed.quote,
+      prefix: typeof parsed.prefix === "string" ? parsed.prefix : "",
+      suffix: typeof parsed.suffix === "string" ? parsed.suffix : "",
+      version: typeof parsed.version === "number" && parsed.version > 0 ? parsed.version : 1,
+      resolved: Boolean(parsed.resolved),
+      resolved_by_member_id: typeof parsed.resolved_by_member_id === "string" ? parsed.resolved_by_member_id : "",
+      resolved_by_name: typeof parsed.resolved_by_name === "string" ? parsed.resolved_by_name : "",
+      resolved_at: typeof parsed.resolved_at === "string" ? parsed.resolved_at : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isArtifactAnnotationMessage(m: Message): boolean {
+  return m.action_kind === "artifact_annotation" && parseArtifactAnnotationPayload(m.payload_json) !== null;
+}
+
+function findQuoteRangeInText(fullText: string, quote: string, prefix?: string, suffix?: string): { start: number; end: number } | null {
+  if (!quote) return null;
+  if (prefix && suffix) {
+    const idx = fullText.indexOf(prefix + quote + suffix);
+    if (idx >= 0) return { start: idx + prefix.length, end: idx + prefix.length + quote.length };
+  }
+  if (prefix) {
+    const idx = fullText.indexOf(prefix + quote);
+    if (idx >= 0) return { start: idx + prefix.length, end: idx + prefix.length + quote.length };
+  }
+  if (suffix) {
+    const idx = fullText.indexOf(quote + suffix);
+    if (idx >= 0) return { start: idx, end: idx + quote.length };
+  }
+  const idx = fullText.indexOf(quote);
+  if (idx >= 0) return { start: idx, end: idx + quote.length };
+  return null;
+}
+
+function unwrapArtifactMarks(root: HTMLElement) {
+  const marks = root.querySelectorAll<HTMLElement>("mark[data-artifact-annotation]");
+  const parents = new Set<Node>();
+  marks.forEach((mark) => {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    parents.add(parent);
+    while (mark.firstChild) {
+      parent.insertBefore(mark.firstChild, mark);
+    }
+    parent.removeChild(mark);
+  });
+  parents.forEach((p) => p.normalize());
+}
+
+function applyArtifactHighlights(
+  root: HTMLElement,
+  annotations: Array<{ id: string; quote: string; prefix?: string; suffix?: string }>,
+  activeID: string | null,
+): Set<string> {
+  unwrapArtifactMarks(root);
+  const anchored = new Set<string>();
+  if (annotations.length === 0) return anchored;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const segments: Array<{ node: Text; start: number; end: number }> = [];
+  let fullText = "";
+  let current = walker.nextNode();
+  while (current) {
+    const textNode = current as Text;
+    const val = textNode.nodeValue ?? "";
+    if (val.length > 0) {
+      segments.push({ node: textNode, start: fullText.length, end: fullText.length + val.length });
+      fullText += val;
+    }
+    current = walker.nextNode();
+  }
+  if (!fullText) return anchored;
+
+  const ranges: Array<{ id: string; start: number; end: number }> = [];
+  for (const ann of annotations) {
+    const hit = findQuoteRangeInText(fullText, ann.quote, ann.prefix, ann.suffix);
+    if (!hit) continue;
+    anchored.add(ann.id);
+    const overlaps = ranges.some((r) => !(hit.end <= r.start || hit.start >= r.end));
+    if (!overlaps) {
+      ranges.push({ id: ann.id, start: hit.start, end: hit.end });
+    }
+  }
+
+  // Wrap from end to start so earlier text-node offsets stay valid.
+  ranges.sort((a, b) => b.start - a.start);
+  for (const span of ranges) {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const seg = segments[i];
+      if (seg.end <= span.start || seg.start >= span.end) continue;
+      const localStart = Math.max(0, span.start - seg.start);
+      const localEnd = Math.min(seg.node.length, span.end - seg.start);
+      if (localEnd <= localStart) continue;
+      const targetNode = localStart > 0 ? seg.node.splitText(localStart) : seg.node;
+      if (localEnd - localStart < targetNode.length) {
+        targetNode.splitText(localEnd - localStart);
+      }
+      const mark = document.createElement("mark");
+      mark.dataset.artifactAnnotation = span.id;
+      if (span.id === activeID) mark.dataset.active = "true";
+      targetNode.parentNode?.insertBefore(mark, targetNode);
+      mark.appendChild(targetNode);
+    }
+  }
+  return anchored;
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  if (!needle) return 0;
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx < 0) break;
+    count++;
+    pos = idx + needle.length;
+  }
+  return count;
 }
 
 export function ArtifactRefCard({
@@ -600,7 +733,21 @@ export function ArtifactDetail({
   const [shareIntro, setShareIntro] = useState("");
   const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
   const [quoteInsert, setQuoteInsert] = useState<{ text: string; nonce: number } | null>(null);
+  const [replyFocusNonce, setReplyFocusNonce] = useState(0);
+  const [pendingAnnotation, setPendingAnnotation] = useState<SelectionCapture | null>(null);
+  const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all");
+  const [activeAnnotationID, setActiveAnnotationID] = useState<string | null>(null);
+  const [anchoredAnnotationIDs, setAnchoredAnnotationIDs] = useState<Set<string>>(() => new Set());
+  const [partialEdit, setPartialEdit] = useState<{
+    oldText: string;
+    newText: string;
+    note: string;
+    replaceAll: boolean;
+  } | null>(null);
+  const partialEditAct = useAction();
+  const resolveAct = useAction();
   const bodyContainerRef = useRef<HTMLDivElement | null>(null);
+  const bodyContentRef = useRef<HTMLDivElement | null>(null);
 
   const artQ = useQuery({
     queryKey: ["artifact", spaceSlug, artifactID],
@@ -635,6 +782,10 @@ export function ArtifactDetail({
     setSelectedVersion(null);
     setDiffMode(false);
     setEditing(false);
+    setPendingAnnotation(null);
+    setPartialEdit(null);
+    setActiveAnnotationID(null);
+    setCommentFilter("all");
   }, [artifactID]);
 
   useEffect(() => {
@@ -738,6 +889,24 @@ export function ArtifactDetail({
 
   async function handleSendComment(body: string, attachmentIDs: string[]) {
     if (!art) return;
+    if (pendingAnnotation) {
+      const res = await api.createArtifactAnnotation(spaceSlug, art.id, {
+        quote: pendingAnnotation.text,
+        prefix: pendingAnnotation.prefix,
+        suffix: pendingAnnotation.suffix,
+        body_markdown: body,
+      });
+      setPendingAnnotation(null);
+      if (res.message) {
+        const cid = res.message.conversation_id || art.conversation_id;
+        if (cid) mergeMessageIntoCache(qc, spaceSlug, cid, res.message);
+        setActiveAnnotationID(res.message.id);
+      }
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      return;
+    }
     let cid = art.conversation_id;
     if (!cid) {
       const ensured = await api.ensureArtifactConversation(spaceSlug, art.id);
@@ -754,6 +923,46 @@ export function ArtifactDetail({
     void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
     void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+  }
+
+  async function handleToggleResolve(msg: Message, resolved: boolean) {
+    if (!art) return;
+    const ok = await resolveAct.run(async () => {
+      const res = await api.resolveArtifactAnnotation(spaceSlug, art.id, msg.id, resolved);
+      if (res.message && convID) {
+        mergeMessageIntoCache(qc, spaceSlug, convID, res.message);
+      }
+    });
+    if (ok) {
+      toast(resolved ? "Annotation resolved" : "Annotation reopened", "success");
+    }
+  }
+
+  async function handleSavePartialEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!art || !partialEdit || !partialEdit.oldText) return;
+    const ok = await partialEditAct.run(async () => {
+      await api.updateArtifact(spaceSlug, art.id, {
+        edits: [
+          {
+            old_text: partialEdit.oldText,
+            new_text: partialEdit.newText,
+            replace_all: partialEdit.replaceAll,
+          },
+        ],
+        change_note: partialEdit.note.trim(),
+        expected_version: art.current_version,
+      });
+    });
+    if (ok) {
+      toast(`Saved v${art.current_version + 1}`, "success");
+      setPartialEdit(null);
+      setSelectedVersion(null);
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifact-revisions", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    }
   }
 
   const versionMenu = art && (
@@ -810,7 +1019,95 @@ export function ArtifactDetail({
   const editorMember = boot.members.find((m) => m.id === editorID);
   const displayTitle = activeRev?.title ?? art?.title ?? "";
   const displayBody = activeRev?.body_markdown ?? art?.body_markdown ?? "";
-  const comments = msgsQ.data?.messages ?? [];
+  const isLatestVersion = !art || activeVersion === art.current_version;
+  const comments = useMemo(() => msgsQ.data?.messages ?? [], [msgsQ.data?.messages]);
+
+  const annotationEntries = useMemo(() => {
+    const out: Array<{ msg: Message; payload: ArtifactAnnotationPayload }> = [];
+    for (const m of comments) {
+      const payload = parseArtifactAnnotationPayload(m.payload_json);
+      if (m.action_kind === "artifact_annotation" && payload) {
+        out.push({ msg: m, payload });
+      }
+    }
+    return out;
+  }, [comments]);
+
+  const openAnnotationCount = useMemo(
+    () => annotationEntries.filter((x) => !x.payload.resolved).length,
+    [annotationEntries],
+  );
+  const resolvedAnnotationCount = annotationEntries.length - openAnnotationCount;
+
+  const openHighlights = useMemo(
+    () =>
+      annotationEntries
+        .filter((x) => !x.payload.resolved)
+        .map((x) => ({
+          id: x.msg.id,
+          quote: x.payload.quote,
+          prefix: x.payload.prefix,
+          suffix: x.payload.suffix,
+        })),
+    [annotationEntries],
+  );
+
+  const visibleComments = useMemo(() => {
+    if (commentFilter === "all") return comments;
+    return comments.filter((m) => {
+      if (m.action_kind !== "artifact_annotation") return false;
+      const p = parseArtifactAnnotationPayload(m.payload_json);
+      if (!p) return false;
+      return commentFilter === "open" ? !p.resolved : Boolean(p.resolved);
+    });
+  }, [comments, commentFilter]);
+
+  useLayoutEffect(() => {
+    const root = bodyContentRef.current;
+    const next =
+      !root || editing || diffMode || !displayBody.trim()
+        ? new Set<string>()
+        : applyArtifactHighlights(root, openHighlights, activeAnnotationID);
+    setAnchoredAnnotationIDs((prev) => {
+      if (prev.size === next.size) {
+        let same = true;
+        for (const id of next) {
+          if (!prev.has(id)) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev;
+      }
+      return next;
+    });
+    if (!root || editing || diffMode || !displayBody.trim()) return;
+    return () => {
+      unwrapArtifactMarks(root);
+    };
+  }, [displayBody, editing, diffMode, openHighlights, activeAnnotationID]);
+
+  function focusAnnotationCard(messageID: string) {
+    setActiveAnnotationID(messageID);
+    if (commentFilter === "resolved") setCommentFilter("all");
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-annotation-card="${messageID}"]`);
+      el?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function focusAnnotationMark(messageID: string) {
+    setActiveAnnotationID(messageID);
+    requestAnimationFrame(() => {
+      const mark = bodyContentRef.current?.querySelector<HTMLElement>(`mark[data-artifact-annotation="${messageID}"]`);
+      mark?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    });
+  }
+
+  const partialMatchCount = useMemo(() => {
+    if (!partialEdit?.oldText || !art?.body_markdown) return 0;
+    return countOccurrences(art.body_markdown, partialEdit.oldText);
+  }, [partialEdit?.oldText, art?.body_markdown]);
 
   const header =
     mode === "expanded" ? (
@@ -1030,11 +1327,27 @@ export function ArtifactDetail({
                     </div>
                   </div>
 
-                  <div className="py-4 relative" ref={bodyContainerRef}>
+                  <div
+                    className="py-4 relative"
+                    ref={bodyContainerRef}
+                    onClick={(e) => {
+                      const mark = (e.target as HTMLElement | null)?.closest<HTMLElement>("mark[data-artifact-annotation]");
+                      const id = mark?.dataset.artifactAnnotation;
+                      if (id) {
+                        e.stopPropagation();
+                        focusAnnotationCard(id);
+                      }
+                    }}
+                  >
                     {diffMode && prevRev && activeRev ? (
                       <ArtifactDiffView fromRev={prevRev} toRev={activeRev} />
                     ) : displayBody.trim() ? (
-                      <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
+                      <div
+                        ref={bodyContentRef}
+                        key={`${art.id}:v${activeVersion}:${displayBody.length}`}
+                        data-quote-source="true"
+                        className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md"
+                      >
                         <MessageBody
                           body={displayBody}
                           members={boot.members}
@@ -1047,6 +1360,22 @@ export function ArtifactDetail({
                         />
                         <SelectionQuotePopover
                           containerRef={bodyContainerRef}
+                          onAnnotate={(cap) => {
+                            setPendingAnnotation(cap);
+                            setReplyFocusNonce((n) => n + 1);
+                          }}
+                          onEdit={
+                            isLatestVersion
+                              ? (cap) => {
+                                  setPartialEdit({
+                                    oldText: cap.text,
+                                    newText: cap.text,
+                                    note: "",
+                                    replaceAll: false,
+                                  });
+                                }
+                              : undefined
+                          }
                           onQuote={(selectedText) => {
                             const quoted = formatQuoteMarkdown(selectedText);
                             if (quoted) setQuoteInsert({ text: quoted, nonce: Date.now() });
@@ -1062,28 +1391,140 @@ export function ArtifactDetail({
 
               {/* Comments stream reusing Sumi's standard Conversation primitive */}
               <div className="mt-2 pt-3 border-t border-line">
-                <div className="flex items-center gap-1.5 text-caption font-medium text-fg-3 mb-3">
-                  <MessageSquare className="size-3.5 text-fg-4" />
-                  <span>Comments</span>
-                  <span className="tabular text-fg-4">{comments.length}</span>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-1.5 text-caption font-medium text-fg-3">
+                    <MessageSquare className="size-3.5 text-fg-4" />
+                    <span>Comments</span>
+                    <span className="tabular text-fg-4">{comments.length}</span>
+                  </div>
+                  {annotationEntries.length > 0 && (
+                    <div className="inline-flex items-center gap-1 text-caption">
+                      {(
+                        [
+                          { id: "all", label: `All ${comments.length}` },
+                          { id: "open", label: `Open ${openAnnotationCount}` },
+                          { id: "resolved", label: `Resolved ${resolvedAnnotationCount}` },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCommentFilter(tab.id)}
+                          className={`px-2 py-0.5 rounded-chip transition-colors ${
+                            commentFilter === tab.id
+                              ? "bg-subtle text-fg font-medium border border-line-strong"
+                              : "text-fg-3 hover:text-fg hover:bg-hover/60 border border-transparent"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                {comments.length === 0 ? (
-                  <p className="text-footnote text-fg-4 pb-2">No comments yet. Select any passage above to quote it, or leave a note below.</p>
+                {visibleComments.length === 0 ? (
+                  <p className="text-footnote text-fg-4 pb-2">
+                    {comments.length === 0
+                      ? "No comments yet. Select any passage above to annotate, edit, or quote it."
+                      : `No ${commentFilter} annotations.`}
+                  </p>
                 ) : (
                   <div className="space-y-3 pb-2">
-                    {comments.map((m) => (
-                      <CompactMessage
-                        key={m.id}
-                        m={m}
-                        spaceSlug={spaceSlug}
-                        boot={boot}
-                        onSelectTarget={onSelectTarget}
-                        onReviewAgentProposal={onReviewAgentProposal}
-                        pickerOpen={pickerMsgID === m.id}
-                        onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
-                        onToggleReaction={reaction.toggle}
-                      />
-                    ))}
+                    {visibleComments.map((m) => {
+                      const ann = m.action_kind === "artifact_annotation" ? parseArtifactAnnotationPayload(m.payload_json) : null;
+                      if (!ann) {
+                        return (
+                          <CompactMessage
+                            key={m.id}
+                            m={m}
+                            spaceSlug={spaceSlug}
+                            boot={boot}
+                            onSelectTarget={onSelectTarget}
+                            onReviewAgentProposal={onReviewAgentProposal}
+                            pickerOpen={pickerMsgID === m.id}
+                            onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                            onToggleReaction={reaction.toggle}
+                          />
+                        );
+                      }
+                      const isActive = activeAnnotationID === m.id;
+                      const isAnchored = !ann.resolved && anchoredAnnotationIDs.has(m.id);
+                      const isOutdated = !ann.resolved && isLatestVersion && !diffMode && !editing && !isAnchored;
+                      return (
+                        <div
+                          key={m.id}
+                          data-annotation-card={m.id}
+                          className={`rounded-container border px-3 py-2.5 transition-colors ${
+                            isActive
+                              ? "border-accent/60 bg-accent-soft/40"
+                              : ann.resolved
+                                ? "border-line bg-subtle/25 opacity-75"
+                                : "border-line bg-subtle/40"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2 pb-2 mb-2 border-b border-line/70">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isAnchored) focusAnnotationMark(m.id);
+                                else setActiveAnnotationID(m.id);
+                              }}
+                              className={`min-w-0 flex-1 text-left border-l-2 pl-2 text-footnote leading-snug line-clamp-2 ${
+                                ann.resolved
+                                  ? "border-line-strong text-fg-3 line-through"
+                                  : "border-accent text-fg-2 hover:text-fg"
+                              }`}
+                              title={isAnchored ? "Jump to highlighted passage" : ann.quote}
+                            >
+                              {ann.quote}
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono text-label text-fg-4">v{ann.version}</span>
+                              {isOutdated && (
+                                <span className="text-label font-mono text-fg-3 px-1 py-0.5 rounded-chip border border-line bg-panel">
+                                  Outdated
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                disabled={resolveAct.busy}
+                                onClick={() => void handleToggleResolve(m, !ann.resolved)}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-chip border border-line-strong bg-panel hover:bg-hover text-label text-fg-2 hover:text-fg transition-colors"
+                                title={ann.resolved ? "Reopen annotation" : "Mark resolved"}
+                              >
+                                {ann.resolved ? (
+                                  <>
+                                    <RotateCcw className="size-3" />
+                                    <span>Reopen</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="size-3" />
+                                    <span>Resolve</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                          <CompactMessage
+                            m={m}
+                            spaceSlug={spaceSlug}
+                            boot={boot}
+                            onSelectTarget={onSelectTarget}
+                            onReviewAgentProposal={onReviewAgentProposal}
+                            pickerOpen={pickerMsgID === m.id}
+                            onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                            onToggleReaction={reaction.toggle}
+                          />
+                          {ann.resolved && ann.resolved_by_name && (
+                            <div className="mt-1.5 pl-8 text-caption text-fg-4">
+                              Resolved by {ann.resolved_by_name}
+                              {ann.resolved_at ? ` · ${formatShortTime(ann.resolved_at)}` : ""}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1092,19 +1533,127 @@ export function ArtifactDetail({
 
           <div className={mode === "expanded" ? "border-t border-line bg-panel" : ""}>
             <div className={mode === "expanded" ? "max-w-[740px] mx-auto" : ""}>
+              {pendingAnnotation && (
+                <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-control border border-line-strong bg-subtle/60 flex items-start gap-2">
+                  <MessageSquare className="size-3.5 text-accent-text shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-label font-medium text-fg-3">Annotating passage</div>
+                    <div className="text-footnote text-fg-2 line-clamp-2 border-l-2 border-accent pl-2 mt-0.5">
+                      {pendingAnnotation.text}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Cancel annotation"
+                    onClick={() => setPendingAnnotation(null)}
+                    className="size-5 rounded-chip text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
               <ReplyBox
                 spaceSlug={spaceSlug}
                 draftKey={`artifact:${art.id}`}
-                placeholder="Comment on this artifact..."
+                placeholder={pendingAnnotation ? "Add inline annotation (supports @mentions)..." : "Comment on this artifact..."}
                 members={boot.members}
                 selfID={boot.current_member.id}
                 quoteInsert={quoteInsert}
+                focusNonce={replyFocusNonce}
                 onSend={handleSendComment}
               />
             </div>
           </div>
         </>
       )}
+
+      <Modal
+        open={Boolean(partialEdit)}
+        onClose={() => setPartialEdit(null)}
+        label="Edit selection"
+        title="Edit selection"
+        width={520}
+      >
+        {partialEdit && art && (
+          <form onSubmit={(e) => void handleSavePartialEdit(e)} className="space-y-3.5">
+            <Field label="Find in Markdown">
+              <TextArea
+                value={partialEdit.oldText}
+                onChange={(e) => setPartialEdit({ ...partialEdit, oldText: e.target.value })}
+                rows={3}
+                className="font-mono text-footnote"
+              />
+              <div className="mt-1 flex items-center justify-between gap-2 text-caption">
+                {partialMatchCount === 1 ? (
+                  <span className="text-ok">1 exact match in v{art.current_version}</span>
+                ) : partialMatchCount > 1 ? (
+                  <label className="inline-flex items-center gap-1.5 text-fg-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={partialEdit.replaceAll}
+                      onChange={(e) => setPartialEdit({ ...partialEdit, replaceAll: e.target.checked })}
+                      className="rounded border-line-strong"
+                    />
+                    <span>Matched {partialMatchCount} times — replace all</span>
+                  </label>
+                ) : (
+                  <span className="text-danger">
+                    Not found verbatim (selection may span Markdown syntax)
+                  </span>
+                )}
+                {partialMatchCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPartialEdit(null);
+                      startEdit();
+                    }}
+                    className="text-accent hover:underline underline-offset-2 shrink-0"
+                  >
+                    Full editor
+                  </button>
+                )}
+              </div>
+            </Field>
+            <Field label="Replace with">
+              <TextArea
+                value={partialEdit.newText}
+                onChange={(e) => setPartialEdit({ ...partialEdit, newText: e.target.value })}
+                rows={4}
+                className="font-mono text-footnote"
+                autoFocus
+              />
+            </Field>
+            <Field label="Change note (optional)">
+              <input
+                type="text"
+                value={partialEdit.note}
+                onChange={(e) => setPartialEdit({ ...partialEdit, note: e.target.value })}
+                placeholder="What changed?"
+                className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-panel text-footnote text-fg placeholder:text-fg-4 focus:outline-none focus:border-accent"
+              />
+            </Field>
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setPartialEdit(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={partialEditAct.busy}
+                disabled={
+                  !partialEdit.oldText ||
+                  partialMatchCount === 0 ||
+                  (partialMatchCount > 1 && !partialEdit.replaceAll) ||
+                  partialEdit.oldText === partialEdit.newText
+                }
+              >
+                Save v{art.current_version + 1}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <Modal open={shareOpen} onClose={() => setShareOpen(false)} label="Share artifact card" title="Share artifact card" width={420}>
         <form onSubmit={(e) => void handleShare(e)} className="space-y-4">

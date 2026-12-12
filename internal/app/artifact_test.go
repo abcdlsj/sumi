@@ -222,3 +222,178 @@ func TestArtifactPrivateChannelIsolationAndComments(t *testing.T) {
 		t.Fatalf("expected private channel artifact to be deleted with channel")
 	}
 }
+
+func TestArtifactPartialEdits(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, owner, _ := setupTestService(t)
+
+	art, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Slug:         "chapter-1",
+		Title:        "Chapter 1",
+		BodyMarkdown: "The river ran cold.\nThe wind was sharp.\nThe river ran cold again.",
+	})
+	if err != nil {
+		t.Fatalf("CreateArtifact: %v", err)
+	}
+
+	// Reject combining body_markdown and edits.
+	body := "overwrite"
+	if _, err := svc.UpdateArtifact(ctx, owner, UpdateArtifactInput{
+		ArtifactID:   art.Slug,
+		BodyMarkdown: &body,
+		Edits:        []domain.ArtifactEdit{{OldText: "wind", NewText: "rain"}},
+	}); err == nil {
+		t.Fatalf("expected error when combining body_markdown and edits")
+	}
+
+	// Ambiguous match without replace_all must fail cleanly without modifying the artifact.
+	if _, err := svc.UpdateArtifact(ctx, owner, UpdateArtifactInput{
+		ArtifactID: art.Slug,
+		Edits:      []domain.ArtifactEdit{{OldText: "The river ran cold", NewText: "The river froze"}},
+	}); err == nil {
+		t.Fatalf("expected conflict on ambiguous old_text")
+	}
+
+	// Missing old_text must fail atomically even if an earlier edit in the batch matched.
+	if _, err := svc.UpdateArtifact(ctx, owner, UpdateArtifactInput{
+		ArtifactID: art.Slug,
+		Edits: []domain.ArtifactEdit{
+			{OldText: "wind was sharp", NewText: "wind was calm"},
+			{OldText: "does not exist", NewText: "nope"},
+		},
+	}); err == nil {
+		t.Fatalf("expected conflict when second edit fails")
+	}
+	unchanged, err := svc.GetArtifact(ctx, owner, art.Slug)
+	if err != nil {
+		t.Fatalf("GetArtifact: %v", err)
+	}
+	if unchanged.CurrentVersion != 1 || unchanged.BodyMarkdown != art.BodyMarkdown {
+		t.Fatalf("expected failed batch edit to leave artifact untouched, got v%d", unchanged.CurrentVersion)
+	}
+
+	// Valid multi-hunk edit including replace_all.
+	updated, err := svc.UpdateArtifact(ctx, owner, UpdateArtifactInput{
+		ArtifactID:      art.Slug,
+		ExpectedVersion: 1,
+		ChangeNote:      "tighten prose",
+		Edits: []domain.ArtifactEdit{
+			{OldText: "wind was sharp", NewText: "wind was biting"},
+			{OldText: "The river ran cold", NewText: "The creek ran dark", ReplaceAll: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateArtifact edits: %v", err)
+	}
+	want := "The creek ran dark.\nThe wind was biting.\nThe creek ran dark again."
+	if updated.CurrentVersion != 2 || updated.BodyMarkdown != want {
+		t.Fatalf("unexpected patched artifact: v%d body=%q", updated.CurrentVersion, updated.BodyMarkdown)
+	}
+	revs, err := svc.ListArtifactRevisions(ctx, owner, art.Slug)
+	if err != nil || len(revs) != 2 || revs[0].ChangeNote != "tighten prose" {
+		t.Fatalf("expected 2 revisions with change note, got %d (%v)", len(revs), err)
+	}
+}
+
+func TestArtifactInlineAnnotations(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, owner, comp := setupTestService(t)
+
+	agent, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "EditorBot",
+		RoleText:     "editor",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverACP,
+		DriverConfig: domain.DriverConfig{Provider: "pi"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+
+	art, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Slug:         "draft-v1",
+		Title:        "Draft v1",
+		BodyMarkdown: "Opening paragraph. This phrasing feels stiff and robotic. Closing sentence.",
+	})
+	if err != nil {
+		t.Fatalf("CreateArtifact: %v", err)
+	}
+
+	msg, err := svc.CreateArtifactAnnotation(ctx, owner, art.Slug, CreateArtifactAnnotationInput{
+		Quote:        "This phrasing feels stiff and robotic.",
+		BodyMarkdown: "@" + agent.DisplayName + " please make this more natural",
+	})
+	if err != nil {
+		t.Fatalf("CreateArtifactAnnotation: %v", err)
+	}
+	if msg.ActionKind != domain.ActionArtifactAnnotation {
+		t.Fatalf("expected action_kind=artifact_annotation, got %q", msg.ActionKind)
+	}
+
+	// Mention in annotation wakes the mentioned agent via standard Conversation inbox.
+	inbox, err := svc.ListInbox(ctx, agent, "needs_me")
+	if err != nil {
+		t.Fatalf("ListInbox: %v", err)
+	}
+	woken := false
+	for _, item := range inbox {
+		if item.Kind == domain.ConversationArtifact && item.Target == "artifact:draft-v1" {
+			woken = true
+		}
+	}
+	if !woken {
+		t.Fatalf("expected annotation @mention to wake EditorBot, got %+v", inbox)
+	}
+
+	// List open annotations: auto-derived prefix/suffix and anchored=true.
+	listed, err := svc.ListArtifactAnnotations(ctx, agent, art.Slug, "open")
+	if err != nil {
+		t.Fatalf("ListArtifactAnnotations: %v", err)
+	}
+	if listed.OpenCount != 1 || listed.ResolvedCount != 0 || len(listed.Annotations) != 1 {
+		t.Fatalf("unexpected open annotations: %+v", listed)
+	}
+	ann := listed.Annotations[0]
+	if !ann.Anchored || ann.Annotation.Prefix != "Opening paragraph. " || ann.Annotation.Suffix != " Closing sentence." {
+		t.Fatalf("unexpected anchor metadata: anchored=%v prefix=%q suffix=%q", ann.Anchored, ann.Annotation.Prefix, ann.Annotation.Suffix)
+	}
+
+	// Partial edit changes the annotated passage -> annotation becomes outdated (anchored=false).
+	if _, err := svc.UpdateArtifact(ctx, agent, UpdateArtifactInput{
+		ArtifactID: art.Slug,
+		Edits: []domain.ArtifactEdit{{
+			OldText: "This phrasing feels stiff and robotic.",
+			NewText: "The line lands cleanly.",
+		}},
+		ChangeNote: "address annotation",
+	}); err != nil {
+		t.Fatalf("UpdateArtifact: %v", err)
+	}
+	afterEdit, err := svc.ListArtifactAnnotations(ctx, agent, art.Slug, "open")
+	if err != nil {
+		t.Fatalf("ListArtifactAnnotations after edit: %v", err)
+	}
+	if len(afterEdit.Annotations) != 1 || afterEdit.Annotations[0].Anchored {
+		t.Fatalf("expected annotation to be unanchored after passage edit, got %+v", afterEdit.Annotations)
+	}
+
+	// Resolve and reopen.
+	resolvedMsg, err := svc.ResolveArtifactAnnotation(ctx, agent, art.Slug, msg.ID, true)
+	if err != nil {
+		t.Fatalf("ResolveArtifactAnnotation(true): %v", err)
+	}
+	if resolvedMsg.ActionKind != domain.ActionArtifactAnnotation {
+		t.Fatalf("unexpected action_kind after resolve: %q", resolvedMsg.ActionKind)
+	}
+	openOnly, err := svc.ListArtifactAnnotations(ctx, owner, art.Slug, "open")
+	if err != nil || openOnly.OpenCount != 0 || openOnly.ResolvedCount != 1 || len(openOnly.Annotations) != 0 {
+		t.Fatalf("expected 0 open, 1 resolved, got %+v (%v)", openOnly, err)
+	}
+	if _, err := svc.ResolveArtifactAnnotation(ctx, owner, art.Slug, msg.ID, false); err != nil {
+		t.Fatalf("ResolveArtifactAnnotation(false): %v", err)
+	}
+	reopened, err := svc.ListArtifactAnnotations(ctx, owner, art.Slug, "open")
+	if err != nil || reopened.OpenCount != 1 || len(reopened.Annotations) != 1 {
+		t.Fatalf("expected 1 open after reopen, got %+v (%v)", reopened, err)
+	}
+}

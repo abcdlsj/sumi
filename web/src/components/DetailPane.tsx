@@ -314,6 +314,7 @@ export function ReplyBox({
   members,
   selfID,
   quoteInsert,
+  focusNonce,
   autoFocus = false,
   onEscapeEmpty,
   onSend,
@@ -324,6 +325,7 @@ export function ReplyBox({
   members: Member[];
   selfID: string;
   quoteInsert?: { text: string; nonce: number } | null;
+  focusNonce?: number;
   autoFocus?: boolean;
   onEscapeEmpty?: () => void;
   onSend: (body: string, attachmentIDs: string[]) => Promise<void>;
@@ -389,6 +391,11 @@ export function ReplyBox({
     if (!draftKey) return;
     writeDraft(draftKey, { text: reply, replyTo: null, attachments: draft.pending });
   }, [draftKey, reply, draft.pending]);
+
+  useEffect(() => {
+    if (!focusNonce) return;
+    requestAnimationFrame(() => textRef.current?.focus());
+  }, [focusNonce]);
 
   useEffect(() => {
     if (!quoteInsert?.text) return;

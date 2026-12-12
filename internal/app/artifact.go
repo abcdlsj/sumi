@@ -29,10 +29,27 @@ type UpdateArtifactInput struct {
 	Title           *string
 	Summary         *string
 	BodyMarkdown    *string
+	Edits           []domain.ArtifactEdit
 	ChannelID       *string // Optional; "" clears channel association (Space-wide).
 	Pinned          *bool
 	ChangeNote      string
 	ExpectedVersion int64 // Optional optimistic concurrency guard.
+}
+
+type CreateArtifactAnnotationInput struct {
+	Quote        string
+	Prefix       string
+	Suffix       string
+	BodyMarkdown string
+}
+
+type ListArtifactAnnotationsResult struct {
+	ArtifactID     string                      `json:"artifact_id"`
+	Slug           string                      `json:"slug"`
+	CurrentVersion int64                       `json:"current_version"`
+	OpenCount      int                         `json:"open_count"`
+	ResolvedCount  int                         `json:"resolved_count"`
+	Annotations    []domain.ArtifactAnnotation `json:"annotations"`
 }
 
 type ListArtifactsFilter struct {
@@ -309,9 +326,22 @@ func (s *Service) UpdateArtifact(ctx context.Context, actor domain.Member, in Up
 				contentChanged = true
 			}
 		}
+		if in.BodyMarkdown != nil && len(in.Edits) > 0 {
+			return domain.NewError(domain.CodeInvalidArgument, "cannot provide both body_markdown and edits")
+		}
 		if in.BodyMarkdown != nil && *in.BodyMarkdown != newBody {
 			newBody = *in.BodyMarkdown
 			contentChanged = true
+		}
+		if len(in.Edits) > 0 {
+			patched, err := applyArtifactEdits(newBody, in.Edits, art.CurrentVersion)
+			if err != nil {
+				return err
+			}
+			if patched != newBody {
+				newBody = patched
+				contentChanged = true
+			}
 		}
 		if in.Summary != nil {
 			sum := strings.TrimSpace(*in.Summary)
@@ -820,4 +850,389 @@ func (s *Service) ShareArtifact(ctx context.Context, actor domain.Member, idOrSl
 	}
 	s.dispatchPostCommit(events, wakes)
 	return msg, nil
+}
+
+func applyArtifactEdits(body string, edits []domain.ArtifactEdit, currentVersion int64) (string, error) {
+	out := body
+	for i, ed := range edits {
+		if ed.OldText == "" {
+			return "", domain.NewError(domain.CodeInvalidArgument, fmt.Sprintf("edit[%d]: old_text is required", i))
+		}
+		count := strings.Count(out, ed.OldText)
+		if count == 0 {
+			return "", domain.NewError(domain.CodeConflict, fmt.Sprintf("edit[%d]: old_text not found in artifact v%d", i, currentVersion))
+		}
+		if count > 1 && !ed.ReplaceAll {
+			return "", domain.NewError(domain.CodeConflict, fmt.Sprintf("edit[%d]: old_text matched %d times; include more surrounding context or set replace_all=true", i, count))
+		}
+		if ed.ReplaceAll {
+			out = strings.ReplaceAll(out, ed.OldText, ed.NewText)
+		} else {
+			out = strings.Replace(out, ed.OldText, ed.NewText, 1)
+		}
+	}
+	return out, nil
+}
+
+const annotationContextRunes = 32
+
+func deriveAnnotationContext(body, quote, prefix, suffix string) (string, string) {
+	p := trimRunesLeft(prefix, annotationContextRunes)
+	s := trimRunesRight(suffix, annotationContextRunes)
+	if p != "" || s != "" || quote == "" {
+		return p, s
+	}
+	idx := strings.Index(body, quote)
+	if idx < 0 {
+		return "", ""
+	}
+	before := []rune(body[:idx])
+	if len(before) > annotationContextRunes {
+		before = before[len(before)-annotationContextRunes:]
+	}
+	after := []rune(body[idx+len(quote):])
+	if len(after) > annotationContextRunes {
+		after = after[:annotationContextRunes]
+	}
+	return string(before), string(after)
+}
+
+func trimRunesLeft(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[len(r)-maxRunes:])
+}
+
+func trimRunesRight(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes])
+}
+
+func annotationAnchoredInBody(body string, p domain.ArtifactAnnotationPayload) bool {
+	if strings.TrimSpace(p.Quote) == "" {
+		return false
+	}
+	if strings.Contains(body, p.Quote) {
+		return true
+	}
+	// Tolerate whitespace normalization differences between rendered DOM text and raw Markdown.
+	normBody := collapseWhitespace(body)
+	normQuote := collapseWhitespace(p.Quote)
+	return normQuote != "" && strings.Contains(normBody, normQuote)
+}
+
+func collapseWhitespace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// CreateArtifactAnnotation posts an inline-anchored comment message into the artifact's conversation.
+func (s *Service) CreateArtifactAnnotation(ctx context.Context, actor domain.Member, idOrSlug string, in CreateArtifactAnnotationInput) (domain.Message, error) {
+	quote := strings.TrimSpace(in.Quote)
+	if quote == "" {
+		return domain.Message{}, domain.NewError(domain.CodeInvalidArgument, "annotation quote is required")
+	}
+	if len([]rune(quote)) > 2000 {
+		return domain.Message{}, domain.NewError(domain.CodeInvalidArgument, "annotation quote must be at most 2000 characters")
+	}
+	body := strings.TrimSpace(in.BodyMarkdown)
+	if body == "" {
+		return domain.Message{}, domain.NewError(domain.CodeInvalidArgument, "annotation body_markdown is required")
+	}
+
+	var msg domain.Message
+	var events []domain.SpaceEvent
+	var wakes []wakeTarget
+
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		art, err := loadArtifactTx(ctx, tx, actor.SpaceID, idOrSlug, true)
+		if err != nil {
+			return err
+		}
+		if err := canAccessArtifactTx(ctx, tx, actor, art); err != nil {
+			return err
+		}
+		if art.ChannelID != "" {
+			chMeta, err := loadConvMeta(ctx, tx, art.ChannelID)
+			if err != nil {
+				return err
+			}
+			if err := checkNotArchived(ctx, tx, chMeta); err != nil {
+				return err
+			}
+		}
+
+		conv, created, err := ensureArtifactConversationTx(ctx, tx, &art)
+		if err != nil {
+			return err
+		}
+		if created {
+			ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "conversation.created", map[string]any{
+				"conversation_id":        conv.ID,
+				"kind":                   "artifact",
+				"parent_conversation_id": conv.ParentConversationID,
+				"artifact_id":            art.ID,
+			})
+			if err != nil {
+				return err
+			}
+			events = append(events, ev)
+		}
+
+		prefix, suffix := deriveAnnotationContext(art.BodyMarkdown, quote, in.Prefix, in.Suffix)
+		payloadBytes, err := json.Marshal(domain.ArtifactAnnotationPayload{
+			Quote:   quote,
+			Prefix:  prefix,
+			Suffix:  suffix,
+			Version: art.CurrentVersion,
+		})
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "marshal artifact_annotation payload", err)
+		}
+
+		mentionAll, mentionNames := parseMentionNames(body)
+		mentionIDs, err := resolveMentionTargetsTx(ctx, tx, actor.SpaceID, mentionNames)
+		if err != nil {
+			return err
+		}
+
+		now := s.now()
+		inserted, err := insertMessageAtTx(ctx, tx, conv.ID, actor, domain.MessageKindText, body, domain.ActionArtifactAnnotation, string(payloadBytes), mentionAll, mentionIDs, now)
+		if err != nil {
+			return err
+		}
+		msg = inserted
+
+		_ = setFollowingTx(ctx, tx, conv.ID, actor.ID, true)
+		if err := advanceReadSeqTx(ctx, tx, conv.ID, actor.ID, msg.Seq); err != nil {
+			return err
+		}
+
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "message.created", map[string]any{
+			"message_id":             msg.ID,
+			"conversation_id":        conv.ID,
+			"parent_conversation_id": conv.ParentConversationID,
+			"artifact_id":            art.ID,
+			"seq":                    msg.Seq,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+
+		streak, err := consecutiveAgentTextCount(ctx, tx, conv.ID, DefaultAgentHardChainLimit)
+		if err != nil {
+			return err
+		}
+		policy := wakePolicy{
+			softPaused: streak >= DefaultAgentChainLimit,
+			hardPaused: streak >= DefaultAgentHardChainLimit,
+		}
+		outcome, err := computeAgentWakesTx(ctx, tx, conv, actor.ID, mentionAll, mentionIDs, policy)
+		if err != nil {
+			return err
+		}
+		wakes = append(wakes, outcome.wakes...)
+		return nil
+	})
+	if err != nil {
+		return domain.Message{}, err
+	}
+	s.dispatchPostCommit(events, wakes)
+	return msg, nil
+}
+
+// ResolveArtifactAnnotation marks an inline annotation message as resolved or reopened.
+func (s *Service) ResolveArtifactAnnotation(ctx context.Context, actor domain.Member, idOrSlug, messageID string, resolved bool) (domain.Message, error) {
+	var msg domain.Message
+	var events []domain.SpaceEvent
+
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		art, err := loadArtifactTx(ctx, tx, actor.SpaceID, idOrSlug, false)
+		if err != nil {
+			return err
+		}
+		if err := canAccessArtifactTx(ctx, tx, actor, art); err != nil {
+			return err
+		}
+		if art.ChannelID != "" {
+			chMeta, err := loadConvMeta(ctx, tx, art.ChannelID)
+			if err != nil {
+				return err
+			}
+			if err := checkNotArchived(ctx, tx, chMeta); err != nil {
+				return err
+			}
+		}
+		if art.ConversationID == "" {
+			return domain.NewError(domain.CodeNotFound, "annotation not found")
+		}
+
+		var m domain.Message
+		var authorKind, kind, actionKind, createdAt string
+		var editedAt sql.NullString
+		err = tx.QueryRowContext(ctx,
+			`SELECT m.id, m.space_id, m.conversation_id, m.seq, m.author_member_id,
+			        COALESCE(mem.display_name, ''), COALESCE(mem.kind, ''),
+			        m.kind, m.body_markdown, COALESCE(m.action_kind, ''), m.payload_json,
+			        m.created_at, m.edited_at
+			 FROM messages m
+			 LEFT JOIN members mem ON mem.id = m.author_member_id
+			 WHERE m.id = ? AND m.conversation_id = ? AND m.deleted_at IS NULL`,
+			messageID, art.ConversationID,
+		).Scan(
+			&m.ID, &m.SpaceID, &m.ConversationID, &m.Seq, &m.AuthorMemberID,
+			&m.AuthorName, &authorKind,
+			&kind, &m.BodyMarkdown, &actionKind, &m.PayloadJSON,
+			&createdAt, &editedAt,
+		)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.NewError(domain.CodeNotFound, "annotation not found")
+		}
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "query annotation message", err)
+		}
+		if domain.ActionKind(actionKind) != domain.ActionArtifactAnnotation {
+			return domain.NewError(domain.CodeInvalidArgument, "message is not an artifact annotation")
+		}
+
+		var payload domain.ArtifactAnnotationPayload
+		if err := json.Unmarshal([]byte(m.PayloadJSON), &payload); err != nil {
+			return domain.WrapError(domain.CodeInternal, "decode annotation payload", err)
+		}
+
+		now := s.now()
+		payload.Resolved = resolved
+		if resolved {
+			payload.ResolvedByMemberID = actor.ID
+			payload.ResolvedByName = actor.DisplayName
+			payload.ResolvedAt = &now
+		} else {
+			payload.ResolvedByMemberID = ""
+			payload.ResolvedByName = ""
+			payload.ResolvedAt = nil
+		}
+
+		payloadBytes, err := json.Marshal(payload)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "marshal annotation payload", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE messages SET payload_json = ? WHERE id = ?`,
+			string(payloadBytes), m.ID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "update annotation payload", err)
+		}
+
+		m.AuthorKind = domain.MemberKind(authorKind)
+		m.Kind = domain.MessageKind(kind)
+		m.ActionKind = domain.ActionKind(actionKind)
+		m.PayloadJSON = string(payloadBytes)
+		m.CreatedAt = store.ParseTime(createdAt)
+		if editedAt.Valid && editedAt.String != "" {
+			t := store.ParseTime(editedAt.String)
+			m.EditedAt = &t
+		}
+		msg = m
+
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "message.updated", map[string]any{
+			"message_id":      m.ID,
+			"conversation_id": art.ConversationID,
+			"artifact_id":     art.ID,
+			"seq":             m.Seq,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil {
+		return domain.Message{}, err
+	}
+	s.dispatchPostCommit(events, nil)
+	return msg, nil
+}
+
+// ListArtifactAnnotations returns structured inline annotations on an artifact, filtered by status ("open", "resolved", or "all").
+func (s *Service) ListArtifactAnnotations(ctx context.Context, viewer domain.Member, idOrSlug, status string) (ListArtifactAnnotationsResult, error) {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "" {
+		status = "all"
+	}
+	if status != "all" && status != "open" && status != "resolved" {
+		return ListArtifactAnnotationsResult{}, domain.NewError(domain.CodeInvalidArgument, "status must be open, resolved, or all")
+	}
+
+	art, err := loadArtifactTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, true)
+	if err != nil {
+		return ListArtifactAnnotationsResult{}, err
+	}
+	if err := canAccessArtifactTx(ctx, s.store.ReadDB(), viewer, art); err != nil {
+		return ListArtifactAnnotationsResult{}, err
+	}
+
+	res := ListArtifactAnnotationsResult{
+		ArtifactID:     art.ID,
+		Slug:           art.Slug,
+		CurrentVersion: art.CurrentVersion,
+		Annotations:    make([]domain.ArtifactAnnotation, 0),
+	}
+	if art.ConversationID == "" {
+		return res, nil
+	}
+
+	rows, err := s.store.ReadDB().QueryContext(ctx,
+		`SELECT m.id, m.seq, m.author_member_id, COALESCE(mem.display_name, ''), COALESCE(mem.kind, ''),
+		        m.body_markdown, m.payload_json, m.created_at
+		 FROM messages m
+		 LEFT JOIN members mem ON mem.id = m.author_member_id
+		 WHERE m.conversation_id = ? AND m.action_kind = ? AND m.deleted_at IS NULL
+		 ORDER BY m.seq ASC`,
+		art.ConversationID, string(domain.ActionArtifactAnnotation),
+	)
+	if err != nil {
+		return ListArtifactAnnotationsResult{}, domain.WrapError(domain.CodeInternal, "list artifact annotations", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item domain.ArtifactAnnotation
+		var authorKind, payloadJSON, createdAt string
+		if err := rows.Scan(
+			&item.MessageID, &item.Seq, &item.AuthorID, &item.AuthorName, &authorKind,
+			&item.Body, &payloadJSON, &createdAt,
+		); err != nil {
+			return ListArtifactAnnotationsResult{}, domain.WrapError(domain.CodeInternal, "scan artifact annotation", err)
+		}
+		var payload domain.ArtifactAnnotationPayload
+		if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
+			continue
+		}
+		item.AuthorKind = domain.MemberKind(authorKind)
+		item.CreatedAt = store.ParseTime(createdAt)
+		item.Annotation = payload
+		item.Anchored = annotationAnchoredInBody(art.BodyMarkdown, payload)
+
+		if payload.Resolved {
+			res.ResolvedCount++
+		} else {
+			res.OpenCount++
+		}
+		if status == "open" && payload.Resolved {
+			continue
+		}
+		if status == "resolved" && !payload.Resolved {
+			continue
+		}
+		res.Annotations = append(res.Annotations, item)
+	}
+	if err := rows.Err(); err != nil {
+		return ListArtifactAnnotationsResult{}, err
+	}
+	return res, nil
 }

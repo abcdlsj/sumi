@@ -308,6 +308,202 @@ func newArtifactCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) 
 	updateCmd.Flags().StringVar(&updIntro, "intro", "", "optional intro message when used with --share")
 	artCmd.AddCommand(updateCmd)
 
+	// sumi artifact edit <slug|id>
+	var editOld, editNew, editFile, editNote, editShare, editIntro string
+	var editReplaceAll bool
+	var editExpected int64
+	editCmd := &cobra.Command{
+		Use:   "edit <slug|id>",
+		Short: "Apply partial search-and-replace edits to an artifact without rewriting the whole body",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			var edits []map[string]any
+			if cmd.Flags().Changed("old") || cmd.Flags().Changed("new") {
+				if editFile != "" {
+					return fail(localError(codeInvalidArgument, fmt.Errorf("use either --old/--new or --edits-file, not both")), nil)
+				}
+				if editOld == "" {
+					return fail(localError(codeInvalidArgument, fmt.Errorf("--old is required when editing inline")), nil)
+				}
+				edits = []map[string]any{{
+					"old_text":    editOld,
+					"new_text":    editNew,
+					"replace_all": editReplaceAll,
+				}}
+			} else {
+				raw, hasRaw, e := resolveArtifactBody("", editFile, cmd.InOrStdin())
+				if e != nil {
+					return fail(e, nil)
+				}
+				if !hasRaw || strings.TrimSpace(raw) == "" {
+					return fail(localError(codeInvalidArgument, fmt.Errorf("provide --old/--new, --edits-file, or JSON edits on stdin")), nil)
+				}
+				trimmed := strings.TrimSpace(raw)
+				if strings.HasPrefix(trimmed, "[") {
+					if err := json.Unmarshal([]byte(trimmed), &edits); err != nil {
+						return fail(localError(codeInvalidArgument, fmt.Errorf("parse edits JSON array: %w", err)), nil)
+					}
+				} else {
+					var single map[string]any
+					if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+						return fail(localError(codeInvalidArgument, fmt.Errorf("parse edits JSON: %w", err)), nil)
+					}
+					edits = []map[string]any{single}
+				}
+			}
+			if len(edits) == 0 {
+				return fail(localError(codeInvalidArgument, fmt.Errorf("edits list cannot be empty")), nil)
+			}
+			payload := map[string]any{"edits": edits}
+			if editNote != "" {
+				payload["change_note"] = editNote
+			}
+			if editExpected > 0 {
+				payload["expected_version"] = editExpected
+			}
+			data, e := c.callData(http.MethodPatch, "/artifacts/"+url.PathEscape(args[0]), payload)
+			if e != nil {
+				return fail(e, nil)
+			}
+			if strings.TrimSpace(editShare) != "" {
+				convID, e := resolveTarget(c, editShare)
+				if e != nil {
+					return fail(e, data)
+				}
+				shareData, se := c.callData(http.MethodPost, "/artifacts/"+url.PathEscape(args[0])+"/share", map[string]any{
+					"conversation_id": convID,
+					"body_markdown":   normalizeSendBody(editIntro),
+				})
+				if se != nil {
+					return fail(se, data)
+				}
+				if m, ok := data.(map[string]any); ok {
+					m["shared"] = shareData
+				}
+			}
+			writeEnvelope(stdout, true, data, nil)
+			return nil
+		},
+	}
+	editCmd.Flags().StringVar(&editOld, "old", "", "exact text to find in the artifact body")
+	editCmd.Flags().StringVar(&editNew, "new", "", "replacement text (empty deletes --old)")
+	editCmd.Flags().BoolVar(&editReplaceAll, "replace-all", false, "replace every occurrence of --old")
+	editCmd.Flags().StringVar(&editFile, "edits-file", "", "JSON file (or '-' for stdin) with [{\"old_text\":\"...\",\"new_text\":\"...\"}]")
+	editCmd.Flags().StringVar(&editNote, "note", "", "one-line change note for this revision")
+	editCmd.Flags().Int64Var(&editExpected, "version", 0, "expected current version (optimistic concurrency guard)")
+	editCmd.Flags().StringVar(&editShare, "share", "", "also post a reference card into target conversation")
+	editCmd.Flags().StringVar(&editIntro, "intro", "", "optional intro message when used with --share")
+	artCmd.AddCommand(editCmd)
+
+	// sumi artifact annotations <slug|id> [--status open|resolved|all]
+	var annStatus string
+	annsCmd := &cobra.Command{
+		Use:   "annotations <slug|id>",
+		Short: "List inline annotations on an artifact",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			path := "/artifacts/" + url.PathEscape(args[0]) + "/annotations"
+			if strings.TrimSpace(annStatus) != "" {
+				path += "?status=" + url.QueryEscape(strings.TrimSpace(annStatus))
+			}
+			data, e := c.callData(http.MethodGet, path, nil)
+			if e != nil {
+				return fail(e, nil)
+			}
+			writeEnvelope(stdout, true, data, nil)
+			return nil
+		},
+	}
+	annsCmd.Flags().StringVar(&annStatus, "status", "open", "filter annotations: open, resolved, or all")
+	artCmd.AddCommand(annsCmd)
+
+	// sumi artifact annotate <slug|id> --quote "..." [--body "..."]
+	var annQuote, annPrefix, annSuffix, annBody, annBodyFile string
+	annCmd := &cobra.Command{
+		Use:   "annotate <slug|id>",
+		Short: "Add an inline annotation anchored to a passage in an artifact",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			body, hasBody, e := resolveArtifactBody(annBody, annBodyFile, cmd.InOrStdin())
+			if e != nil {
+				return fail(e, nil)
+			}
+			if !hasBody || strings.TrimSpace(body) == "" {
+				return fail(localError(codeInvalidArgument, fmt.Errorf("provide annotation comment via --body, --body-file, or stdin")), nil)
+			}
+			data, e := c.callData(http.MethodPost, "/artifacts/"+url.PathEscape(args[0])+"/annotations", map[string]any{
+				"quote":         annQuote,
+				"prefix":        annPrefix,
+				"suffix":        annSuffix,
+				"body_markdown": body,
+			})
+			if e != nil {
+				return fail(e, nil)
+			}
+			writeEnvelope(stdout, true, data, nil)
+			return nil
+		},
+	}
+	annCmd.Flags().StringVar(&annQuote, "quote", "", "exact passage from the artifact to annotate (required)")
+	annCmd.Flags().StringVar(&annPrefix, "prefix", "", "optional text immediately before --quote for disambiguation")
+	annCmd.Flags().StringVar(&annSuffix, "suffix", "", "optional text immediately after --quote for disambiguation")
+	annCmd.Flags().StringVar(&annBody, "body", "", "annotation comment markdown")
+	annCmd.Flags().StringVar(&annBodyFile, "body-file", "", "read annotation comment from file or '-' for stdin")
+	_ = annCmd.MarkFlagRequired("quote")
+	artCmd.AddCommand(annCmd)
+
+	// sumi artifact resolve <slug|id> <message_id>... [--reopen]
+	var annReopen bool
+	resolveCmd := &cobra.Command{
+		Use:   "resolve <slug|id> <message_id>...",
+		Short: "Mark one or more inline annotations on an artifact as resolved (or --reopen)",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, err := NewFromEnv()
+			if err != nil {
+				return fail(localError(codeUnauthenticated, err), nil)
+			}
+			artRef := url.PathEscape(args[0])
+			msgIDs := args[1:]
+			payload := map[string]any{"resolved": !annReopen}
+			if len(msgIDs) == 1 {
+				data, e := c.callData(http.MethodPatch, "/artifacts/"+artRef+"/annotations/"+url.PathEscape(msgIDs[0]), payload)
+				if e != nil {
+					return fail(e, nil)
+				}
+				writeEnvelope(stdout, true, data, nil)
+				return nil
+			}
+			results := make([]map[string]any, 0, len(msgIDs))
+			allOK := true
+			for _, id := range msgIDs {
+				data, e := c.callData(http.MethodPatch, "/artifacts/"+artRef+"/annotations/"+url.PathEscape(id), payload)
+				if e != nil {
+					allOK = false
+					results = append(results, map[string]any{"target": id, "ok": false, "error": e})
+				} else {
+					results = append(results, map[string]any{"target": id, "ok": true, "data": data})
+				}
+			}
+			writeEnvelope(stdout, allOK, map[string]any{"results": results}, nil)
+			return nil
+		},
+	}
+	resolveCmd.Flags().BoolVar(&annReopen, "reopen", false, "reopen the annotation instead of resolving it")
+	artCmd.AddCommand(resolveCmd)
+
 	// sumi artifact pin / unpin
 	pinCmd := &cobra.Command{
 		Use:   "pin <slug|id>",

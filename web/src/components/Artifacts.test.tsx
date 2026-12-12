@@ -212,12 +212,105 @@ describe("Artifacts", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Line B updated/)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Compare diff" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Compare diff" }));
     await waitFor(() => {
       expect(screen.getByText("Comparing v1 → v2")).toBeTruthy();
       expect(screen.getByText("Line B old")).toBeTruthy();
+    });
+  });
+
+  it("highlights open inline annotations in the body, filters them, and toggles Resolve", async () => {
+    const fullArt: Artifact = {
+      ...baseBoot.artifacts![0],
+      conversation_id: "ac1",
+      body_markdown: "Opening line. Keep prose crisp and natural. Closing line.",
+    };
+    const annMsg: Message = {
+      id: "ann1",
+      space_id: "sp1",
+      conversation_id: "ac1",
+      seq: 1,
+      author_member_id: "m1",
+      author_display_name: "abcdlsj",
+      author_kind: "human",
+      kind: "text",
+      body_markdown: "@Ink tighten this sentence",
+      action_kind: "artifact_annotation",
+      payload_json: JSON.stringify({
+        quote: "Keep prose crisp and natural.",
+        prefix: "Opening line. ",
+        suffix: " Closing line.",
+        version: 2,
+        resolved: false,
+      }),
+      created_at: "2026-01-02T00:00:00Z",
+    };
+    const outdatedMsg: Message = {
+      id: "ann2",
+      space_id: "sp1",
+      conversation_id: "ac1",
+      seq: 2,
+      author_member_id: "m1",
+      author_display_name: "abcdlsj",
+      author_kind: "human",
+      kind: "text",
+      body_markdown: "Old wording was removed",
+      action_kind: "artifact_annotation",
+      payload_json: JSON.stringify({
+        quote: "Removed passage that no longer exists",
+        version: 1,
+        resolved: false,
+      }),
+      created_at: "2026-01-02T00:01:00Z",
+    };
+
+    vi.spyOn(api, "getArtifact").mockResolvedValue({ artifact: fullArt });
+    vi.spyOn(api, "listArtifactRevisions").mockResolvedValue({ revisions: [] });
+    vi.spyOn(api, "listMessages").mockResolvedValue({
+      messages: [annMsg, outdatedMsg],
+      read_seq: 0,
+      following: true,
+      has_more: false,
+    });
+    vi.spyOn(api, "markRead").mockResolvedValue({ ok: true });
+    const resolveSpy = vi.spyOn(api, "resolveArtifactAnnotation").mockResolvedValue({
+      message: {
+        ...annMsg,
+        payload_json: JSON.stringify({
+          quote: "Keep prose crisp and natural.",
+          version: 2,
+          resolved: true,
+          resolved_by_name: "abcdlsj",
+        }),
+      },
+    });
+
+    const { container } = wrap(
+      <ArtifactDetail
+        spaceSlug="studio"
+        artifactID="a1"
+        boot={baseBoot}
+        mode="expanded"
+        onClose={vi.fn()}
+        onCollapse={vi.fn()}
+        onSelectTarget={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const mark = container.querySelector('mark[data-artifact-annotation="ann1"]');
+      expect(mark?.textContent).toBe("Keep prose crisp and natural.");
+      expect(screen.getByText("Outdated")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Open 2" })).toBeTruthy();
+    });
+
+    const resolveButtons = screen.getAllByRole("button", { name: "Resolve" });
+    fireEvent.click(resolveButtons[0]);
+    await waitFor(() => {
+      expect(resolveSpy).toHaveBeenCalledWith("studio", "a1", "ann1", true);
     });
   });
 });

@@ -35,7 +35,8 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 **问题**：RFC、设计准则、复盘与团队品味若直接发成数百行聊天消息，很快会沉底失真；若做成独立文档系统，Agent 又很难自然介入读写与评审。
 
 **设计**：Artifact 是 Space 内 Human 与 Agent 平权共写的版本化 Markdown 活文档，以空间内唯一 `slug` 寻址，每次更新递增版本号并完整保留历史修订（支持任意版本阅读与文本 Diff）。
-- **可见性与评论流复用**：Artifact 可归属某频道（严格继承该频道的公开/私密成员可见性边界，频道删除时一并清理）或留空为 Space 级共享；每个 Artifact 按需懒创建一条独立评论流（`Conversation`, `kind='artifact'`），直接复用已读水位、划词引述、关注与唤醒，不造第二套评论系统。
+- **局部修改与版本护栏**：除整篇覆盖外，`PATCH /artifacts/:id` 与 `sumi artifact edit` 支持原子化的结构化局部替换（`edits: [{old_text, new_text, replace_all?}]`，默认校验唯一匹配）并沿用 `expected_version` 乐观锁，每次成功替换同样递增版本号并落盘修订记录；Web 阅读态支持划词发起局部编辑，长文档微调无需整篇重传。
+- **可见性、评论流复用与 Inline 标注**：Artifact 可归属某频道（严格继承该频道的公开/私密成员可见性边界，频道删除时一并清理）或留空为 Space 级共享；每个 Artifact 按需懒创建一条独立评论流（`Conversation`, `kind='artifact'`），直接复用已读水位、划词引述、关注与唤醒，不造第二套评论系统。Inline 标注以 `action_kind='artifact_annotation'` 的标准消息写入同一评论流，在 `payload_json` 携带文本锚点（`quote`、`prefix`、`suffix`、`version`）与 `resolved` 状态——阅读态自动在正文内联高亮未解决标注并支持点击互跳与 Resolve/Reopen，正文经局部修改后仍按上下文锚定（原文消失时降级标记为 `Outdated`），且支持直接 `@mention` 唤醒 Agent 及通过 `sumi artifact annotations|annotate|resolve` 闭环处理。
 - **频道引用与 Pin 目录**：可将 Artifact 以紧凑的 `artifact_ref` 卡片发入对话流（点击直接在右侧 `DetailPane` 打开，支持一键展开至主视口）；少量核心 Artifact 可标记为 `Pinned`，Agent 仅在开启新 Runtime Session 时获得一份极简 Pinned 目录（仅 `slug`、标题与一句摘要），按需通过 `sumi artifact read <slug>` 拉取正文，不把长文档硬塞进系统提示词。
 
 ### 1.5 注意力模型与单一已读真值
