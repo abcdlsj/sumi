@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Bookmark, Bot, ChevronRight, Cpu, Dices, Eye, EyeOff, KeyRound, Link2, Monitor, Pencil, Terminal, X } from "lucide-react";
 import {
+  agentDriverSummary,
   suggestCopyName,
   templateDriverSummary,
   updateAgentTemplate,
@@ -24,6 +25,7 @@ import {
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
 import { AgentExtensionsEditor } from "./AgentExtensions";
+import { ConfigSourcePicker } from "./AgentPresets";
 import { MemberAvatar, pickRandomAvatarPalette, pickRandomAvatarPreset, PixelAvatar } from "./Avatar";
 import { Button, Field, Modal, Select, TextArea, useToast } from "./ui";
 
@@ -672,12 +674,14 @@ export function AgentTemplateDialog({
   open,
   template,
   computers,
+  existingAgents = [],
   onClose,
   onSaved,
 }: {
   open: boolean;
   template: AgentTemplate | null;
   computers: Computer[];
+  existingAgents?: Member[];
   onClose: () => void;
   onSaved?: (updated: AgentTemplate) => void;
 }) {
@@ -762,7 +766,21 @@ export function AgentTemplateDialog({
           />
         )}
         <div className="space-y-2">
-          <div className="text-footnote font-medium text-fg-2">Driver</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-footnote font-medium text-fg-2">Driver</div>
+            <ConfigSourcePicker
+              scope="driver"
+              label="Copy from agent"
+              ariaLabel="Copy driver from agent"
+              agents={existingAgents}
+              templates={[]}
+              onPickAgent={(src) => {
+                setErrors({});
+                setDraft(draftFromAgent(src, computer));
+              }}
+              onPickTemplate={() => {}}
+            />
+          </div>
           <DriverFields draft={draft} onChange={setDraft} computer={computer} errors={errors} showApiKey={false} />
         </div>
         <div className="flex justify-end gap-2 pt-1">
@@ -782,6 +800,7 @@ export function AgentForm({
   spaceSlug,
   computers,
   initialAgent,
+  initialTemplate,
   initialProposal,
   existingMembers = [],
   onCreated,
@@ -790,6 +809,7 @@ export function AgentForm({
   spaceSlug: string;
   computers: Computer[];
   initialAgent?: Member;
+  initialTemplate?: AgentTemplate;
   initialProposal?: AgentCreateProposal;
   existingMembers?: Member[];
   onCreated: (agent: Member) => void;
@@ -819,9 +839,15 @@ export function AgentForm({
   const [role, setRole] = useState(() =>
     proposalParams?.role_text !== undefined
       ? proposalParams.role_text
-      : (initialAgent?.agent?.role_text ?? ROLE_PRESETS[0].text),
+      : initialAgent
+        ? (initialAgent.agent?.role_text ?? ROLE_PRESETS[0].text)
+        : initialTemplate
+          ? (initialTemplate.role_text || ROLE_PRESETS[0].text)
+          : ROLE_PRESETS[0].text,
   );
-  const [computerID, setComputerID] = useState(() => resolveComputerID(proposalParams?.computer_id ?? initialAgent?.agent?.computer_id));
+  const [computerID, setComputerID] = useState(() =>
+    resolveComputerID(proposalParams?.computer_id ?? initialAgent?.agent?.computer_id ?? initialTemplate?.computer_id),
+  );
   const initialComputer = computers.find((c) => c.id === computerID);
   const [draft, setDraft] = useState<DriverDraft>(() => {
     if (proposalParams?.driver_kind) {
@@ -838,20 +864,24 @@ export function AgentForm({
         initialComputer,
       );
     }
-    return draftFromAgent(initialAgent, initialComputer);
+    if (initialAgent) return draftFromAgent(initialAgent, initialComputer);
+    if (initialTemplate) return draftFromTemplate(initialTemplate, initialComputer);
+    return draftFromAgent(undefined, initialComputer);
   });
   const [skillDirs, setSkillDirs] = useState<string[]>(() => {
     const fromProposal = proposalParams?.driver_config?.skill_dirs;
     if (fromProposal && fromProposal.length > 0) return [...fromProposal];
-    return [...(initialAgent?.agent?.driver_config?.skill_dirs ?? [])];
+    if (initialAgent) return [...(initialAgent.agent?.driver_config?.skill_dirs ?? [])];
+    return [...(initialTemplate?.driver_config.skill_dirs ?? [])];
   });
   const [mcpServers, setMcpServers] = useState<MCPServerConfig[]>(() => {
     const fromProposal = proposalParams?.driver_config?.mcp_servers;
     if (fromProposal && fromProposal.length > 0) return [...fromProposal];
-    return [...(initialAgent?.agent?.driver_config?.mcp_servers ?? [])];
+    if (initialAgent) return [...(initialAgent.agent?.driver_config?.mcp_servers ?? [])];
+    return [...(initialTemplate?.driver_config.mcp_servers ?? [])];
   });
   const [sourceAgentID, setSourceAgentID] = useState(() => initialAgent?.id ?? "");
-  const [activeTemplateID, setActiveTemplateID] = useState("");
+  const [activeTemplateID, setActiveTemplateID] = useState(() => (initialAgent || initialProposal ? "" : (initialTemplate?.id ?? "")));
   const [apiKeyNotice, setApiKeyNotice] = useState(() =>
     initialAgent?.agent?.driver_kind === "builtin" && initialAgent.agent.driver_config?.api_key_set ? initialAgent.display_name : "",
   );
@@ -898,6 +928,34 @@ export function AgentForm({
     const comp = pinned ?? computers.find((c) => c.id === computerID);
     if (tpl.role_text.trim()) setRole(tpl.role_text);
     setDraft((cur) => mergeDraft(cur, draftFromTemplate(tpl, comp)));
+    if (tpl.driver_config.skill_dirs && tpl.driver_config.skill_dirs.length > 0) {
+      setSkillDirs([...tpl.driver_config.skill_dirs]);
+    }
+    if (tpl.driver_config.mcp_servers && tpl.driver_config.mcp_servers.length > 0) {
+      setMcpServers([...tpl.driver_config.mcp_servers]);
+    }
+  }
+
+  function applyDriverFromAgent(src: Member) {
+    setErrors({});
+    setServerError("");
+    setDraft(draftFromAgent(src, computer));
+    setApiKeyNotice(src.agent?.driver_kind === "builtin" && src.agent.driver_config?.api_key_set ? src.display_name : "");
+  }
+
+  function applyDriverFromTemplate(tpl: AgentTemplate) {
+    setErrors({});
+    setServerError("");
+    setApiKeyNotice("");
+    setDraft((cur) => mergeDraft(cur, draftFromTemplate(tpl, computer)));
+  }
+
+  function applyExtensionsFromAgent(src: Member) {
+    setSkillDirs([...(src.agent?.driver_config?.skill_dirs ?? [])]);
+    setMcpServers([...(src.agent?.driver_config?.mcp_servers ?? [])]);
+  }
+
+  function applyExtensionsFromTemplate(tpl: AgentTemplate) {
     if (tpl.driver_config.skill_dirs && tpl.driver_config.skill_dirs.length > 0) {
       setSkillDirs([...tpl.driver_config.skill_dirs]);
     }
@@ -1011,10 +1069,7 @@ export function AgentForm({
                 label: m.display_name,
                 description: m.agent?.role_text?.replace(/\s+/g, " ").trim() || undefined,
                 icon: <MemberAvatar id={m.id} name={m.display_name} kind="agent" size="xs" state={m.agent?.runtime_state} />,
-                trailing:
-                  m.agent?.driver_kind === "acp"
-                    ? m.agent.driver_config?.provider ?? "acp"
-                    : m.agent?.driver_config?.model || "Model API",
+                trailing: <span className="font-mono">{agentDriverSummary(m)}</span>,
               }))}
             />
           )}
@@ -1162,13 +1217,35 @@ export function AgentForm({
       )}
 
       <div className="space-y-2">
-        <div className="text-footnote font-medium text-fg-2">Driver</div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-footnote font-medium text-fg-2">Driver</div>
+          <ConfigSourcePicker
+            scope="driver"
+            label="Copy from…"
+            ariaLabel="Copy driver from template or agent"
+            agents={existingAgents}
+            templates={templates}
+            onPickAgent={applyDriverFromAgent}
+            onPickTemplate={applyDriverFromTemplate}
+          />
+        </div>
         <DriverFields draft={draft} onChange={setDraft} computer={computer} errors={errors} />
       </div>
 
       {draft.kind === "acp" && (
         <div className="space-y-2">
-          <div className="text-footnote font-medium text-fg-2">Skills &amp; MCP</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-footnote font-medium text-fg-2">Skills &amp; MCP</div>
+            <ConfigSourcePicker
+              scope="extensions"
+              label="Copy from…"
+              ariaLabel="Copy skills and MCP from template or agent"
+              agents={existingAgents}
+              templates={templates}
+              onPickAgent={applyExtensionsFromAgent}
+              onPickTemplate={applyExtensionsFromTemplate}
+            />
+          </div>
           <AgentExtensionsEditor
             spaceSlug={spaceSlug}
             computer={computer}
@@ -1257,6 +1334,7 @@ export function AgentForm({
       open={Boolean(editingTemplate)}
       template={editingTemplate}
       computers={computers}
+      existingAgents={existingAgents}
       onClose={() => setEditingTemplate(null)}
       onSaved={(updated) => {
         if (activeTemplateID === updated.id) applyTemplate(updated);

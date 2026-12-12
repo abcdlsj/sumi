@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Minus, Plus, RefreshCw, Search, X } from "lucide-react";
+import { hasExtensionsConfig, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import {
   api,
   type ACPProvider,
@@ -12,6 +13,7 @@ import {
   type Member,
 } from "../api";
 import { splitCommandArgs } from "./AgentForm";
+import { ConfigSourcePicker } from "./AgentPresets";
 import { Button, useAction, useToast } from "./ui";
 
 function parseKVLines(raw: string, sep: "=" | ":"): Record<string, string> | undefined {
@@ -992,17 +994,20 @@ export function AgentExtensionsTab({
   spaceSlug,
   member,
   computer,
+  existingAgents = [],
   canGovern,
   onSaved,
 }: {
   spaceSlug: string;
   member: Member;
   computer?: Computer;
+  existingAgents?: Member[];
   canGovern: boolean;
   onSaved: () => Promise<void>;
 }) {
   const toast = useToast();
   const act = useAction();
+  const { templates } = useAgentTemplates();
   const cfg = member.agent?.driver_config;
   const savedSkills = useMemo(() => cfg?.skill_dirs ?? [], [cfg?.skill_dirs]);
   const savedMCP = useMemo(() => cfg?.mcp_servers ?? [], [cfg?.mcp_servers]);
@@ -1014,6 +1019,33 @@ export function AgentExtensionsTab({
     setSkillDirs(savedSkills);
     setMcpServers(savedMCP);
   }, [member.id, savedSkills, savedMCP]);
+
+  const otherAgents = useMemo(
+    () => existingAgents.filter((m) => m.id !== member.id && m.kind === "agent" && m.agent?.driver_kind === "acp"),
+    [existingAgents, member.id],
+  );
+  const hasCopySource = useMemo(
+    () =>
+      otherAgents.some((m) => hasExtensionsConfig(m.agent?.driver_config)) ||
+      templates.some((t) => t.driver_kind === "acp" && hasExtensionsConfig(t.driver_config)),
+    [otherAgents, templates],
+  );
+
+  function copyFromAgent(src: Member) {
+    setSkillDirs([...(src.agent?.driver_config?.skill_dirs ?? [])]);
+    setMcpServers([...(src.agent?.driver_config?.mcp_servers ?? [])]);
+    toast(`Loaded skills & MCP from ${src.display_name} — review and save`, "info");
+  }
+
+  function copyFromTemplate(tpl: AgentTemplate) {
+    if (tpl.driver_config.skill_dirs && tpl.driver_config.skill_dirs.length > 0) {
+      setSkillDirs([...tpl.driver_config.skill_dirs]);
+    }
+    if (tpl.driver_config.mcp_servers && tpl.driver_config.mcp_servers.length > 0) {
+      setMcpServers([...tpl.driver_config.mcp_servers]);
+    }
+    toast(`Loaded skills & MCP from “${tpl.name}” — review and save`, "info");
+  }
 
   const dirty = !sameExtensions(skillDirs, mcpServers, savedSkills, savedMCP);
 
@@ -1031,6 +1063,20 @@ export function AgentExtensionsTab({
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <div className="flex-1 overflow-y-auto scroll-thin">
+        {canGovern && hasCopySource && (
+          <div className="px-5 py-2.5 border-b border-line bg-subtle/35 flex items-center justify-between gap-2">
+            <span className="text-caption text-fg-3">Reuse mounted skills &amp; MCP</span>
+            <ConfigSourcePicker
+              scope="extensions"
+              label="Copy from…"
+              ariaLabel="Copy skills and MCP from template or agent"
+              agents={otherAgents}
+              templates={templates}
+              onPickAgent={copyFromAgent}
+              onPickTemplate={copyFromTemplate}
+            />
+          </div>
+        )}
         <AgentExtensionsEditor
           spaceSlug={spaceSlug}
           computer={computer}

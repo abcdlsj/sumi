@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { nameInput, type DriverConfigView, type DriverKind, type Member } from "./api";
+import { nameInput, type DriverConfigInput, type DriverConfigView, type DriverKind, type Member } from "./api";
 
 /** Reusable agent creation preset stored locally in the browser; never stores API keys. */
 export interface AgentTemplate {
@@ -181,6 +181,24 @@ export function templateFromAgent(member: Member, templateName?: string): AgentT
   };
 }
 
+/** Builds a driver-only template (empty role, no skills/MCP, no API key) for cross-space model reuse. */
+export function templateFromDriver(
+  name: string,
+  kind: DriverKind,
+  rawConfig?: DriverConfigView,
+  computerID?: string,
+): AgentTemplateInput {
+  const sanitized = sanitizeDriverConfig(kind, rawConfig);
+  const { mcp_servers: _m, skill_dirs: _s, ...driverOnly } = sanitized;
+  return {
+    name: name.trim() || "Driver template",
+    role_text: "",
+    computer_id: computerID || undefined,
+    driver_kind: kind,
+    driver_config: driverOnly,
+  };
+}
+
 export function templateDriverSummary(tpl: Pick<AgentTemplate, "driver_kind" | "driver_config">): string {
   if (tpl.driver_kind === "acp") {
     const provider = tpl.driver_config.provider ?? "acp";
@@ -200,6 +218,107 @@ export function templateDriverSummary(tpl: Pick<AgentTemplate, "driver_kind" | "
     return provider;
   }
   return tpl.driver_config.model || "Model API";
+}
+
+export function agentDriverSummary(member: Member): string {
+  const ag = member.agent;
+  if (!ag) return "";
+  return templateDriverSummary({
+    driver_kind: ag.driver_kind,
+    driver_config: ag.driver_config ?? {},
+  });
+}
+
+export function hasExtensionsConfig(cfg?: Pick<DriverConfigView, "skill_dirs" | "mcp_servers">): boolean {
+  return Boolean((cfg?.skill_dirs && cfg.skill_dirs.length > 0) || (cfg?.mcp_servers && cfg.mcp_servers.length > 0));
+}
+
+export function extensionsSummary(cfg?: Pick<DriverConfigView, "skill_dirs" | "mcp_servers">): string {
+  const skills = cfg?.skill_dirs?.length ?? 0;
+  const mcps = cfg?.mcp_servers?.length ?? 0;
+  const parts: string[] = [];
+  if (skills > 0) parts.push(`${skills} ${skills === 1 ? "skill" : "skills"}`);
+  if (mcps > 0) parts.push(`${mcps} MCP`);
+  return parts.join(" · ");
+}
+
+/** Compares two driver configs ignoring API keys, skills, and MCP servers. */
+export function sameDriverConfig(
+  aKind: DriverKind,
+  aCfg: DriverConfigView | undefined,
+  bKind: DriverKind,
+  bCfg: DriverConfigView | undefined,
+): boolean {
+  if (aKind !== bKind) return false;
+  const strip = (kind: DriverKind, raw?: DriverConfigView) => {
+    const clean = sanitizeDriverConfig(kind, raw);
+    const { mcp_servers: _m, skill_dirs: _s, ...rest } = clean;
+    return rest;
+  };
+  return JSON.stringify(strip(aKind, aCfg)) === JSON.stringify(strip(bKind, bCfg));
+}
+
+/** Builds a DriverConfigInput for PUT /agents/:id/driver without touching skills, MCP, or API keys. */
+export function buildApplyDriverPayload(
+  source: { kind: "agent"; member: Member } | { kind: "template"; template: AgentTemplate },
+  target: Member,
+): { driverKind: DriverKind; driverConfig: DriverConfigInput } {
+  const stripExtensions = (kind: DriverKind, raw?: DriverConfigView): Omit<DriverConfigView, "api_key_set" | "mcp_servers" | "skill_dirs"> => {
+    const clean = sanitizeDriverConfig(kind, raw);
+    const { mcp_servers: _m, skill_dirs: _s, ...rest } = clean;
+    return rest;
+  };
+
+  if (source.kind === "agent") {
+    const kind: DriverKind = source.member.agent?.driver_kind ?? "acp";
+    const clean = stripExtensions(kind, source.member.agent?.driver_config);
+    if (kind === "acp") {
+      return {
+        driverKind: "acp",
+        driverConfig: {
+          ...clean,
+          provider: clean.provider ?? "pi",
+        },
+      };
+    }
+    return {
+      driverKind: "builtin",
+      driverConfig: {
+        base_url: clean.base_url ?? "",
+        model: clean.model ?? "",
+      },
+    };
+  }
+
+  // Template application preserves non-specified target fields ("templates only fill blanks").
+  const tpl = source.template;
+  const kind = tpl.driver_kind;
+  const fromTpl = stripExtensions(kind, tpl.driver_config);
+  const fromTarget = target.agent?.driver_kind === kind ? stripExtensions(kind, target.agent.driver_config) : {};
+
+  if (kind === "acp") {
+    const provider = fromTpl.provider ?? fromTarget.provider ?? "pi";
+    const merged: DriverConfigView = {
+      ...fromTarget,
+      ...fromTpl,
+      provider,
+    };
+    const normalized = stripExtensions("acp", merged);
+    return {
+      driverKind: "acp",
+      driverConfig: {
+        ...normalized,
+        provider,
+      },
+    };
+  }
+  return {
+    driverKind: "builtin",
+    driverConfig: {
+      base_url: fromTpl.base_url || fromTarget.base_url || "",
+      model: fromTpl.model || fromTarget.model || "",
+    },
+  };
 }
 
 /** Suggests a valid, non-colliding display name (max 32 chars, [A-Za-z0-9_]) when copying an agent. */

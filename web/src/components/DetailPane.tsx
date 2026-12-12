@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
-import { saveAgentTemplate, templateDriverSummary, templateFromAgent, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
+import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
@@ -21,7 +21,8 @@ import {
   removeAttachmentPlaceholder,
   useAttachmentDraft,
 } from "./Attachments";
-import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraft, validateDriver, type DriverDraft } from "./AgentForm";
+import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraft, splitCommandArgs, validateDriver, type DriverDraft } from "./AgentForm";
+import { ApplyDriverDialog } from "./AgentPresets";
 import { AgentExtensionsTab } from "./AgentExtensions";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { describeAction } from "./ConversationView";
@@ -1839,25 +1840,69 @@ function ThreadDetail({
 function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; member: Member; boot: BootstrapData; onDone: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const spellCheck = useSpellCheckAttr();
   const { templates } = useAgentTemplates();
   const computer = boot.computers.find((c) => c.id === member.agent?.computer_id);
+  const otherAgents = boot.members.filter((m) => m.kind === "agent" && m.agent && m.id !== member.id);
   const [draft, setDraft] = useState<DriverDraft>(() => draftFromAgent(member, computer));
   const [activeTemplateID, setActiveTemplateID] = useState("");
+  const [sourceAgentID, setSourceAgentID] = useState("");
+  const [apiKeyNotice, setApiKeyNotice] = useState("");
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [tplName, setTplName] = useState("");
   const [errors, setErrors] = useState<ReturnType<typeof validateDriver>>({});
   const { busy, run } = useAction();
   const activeTemplate = templates.find((t) => t.id === activeTemplateID) ?? null;
+  const sourceAgent = otherAgents.find((m) => m.id === sourceAgentID) ?? null;
 
   function applyTemplate(tpl: AgentTemplate) {
     setActiveTemplateID(tpl.id);
+    setSourceAgentID("");
+    setApiKeyNotice("");
     setErrors({});
     // Blank template fields keep existing values; templates never carry API keys.
     setDraft((cur) => mergeDraft(cur, draftFromTemplate(tpl, computer)));
   }
 
-  function resetDraft() {
+  function applyAgentDriver(agentID: string) {
+    setSourceAgentID(agentID);
     setActiveTemplateID("");
     setErrors({});
+    const src = otherAgents.find((m) => m.id === agentID);
+    if (!src) {
+      setApiKeyNotice("");
+      return;
+    }
+    setDraft((cur) => ({ ...draftFromAgent(src, computer), apiKey: cur.apiKey }));
+    setApiKeyNotice(src.agent?.driver_kind === "builtin" && src.agent.driver_config?.api_key_set ? src.display_name : "");
+  }
+
+  function resetDraft() {
+    setActiveTemplateID("");
+    setSourceAgentID("");
+    setApiKeyNotice("");
+    setErrors({});
     setDraft(draftFromAgent(member, computer));
+  }
+
+  function handleSaveDriverTemplate() {
+    const clean = tplName.trim();
+    if (!clean) return;
+    if (draft.kind === "acp") {
+      const parsed = splitCommandArgs(draft.command);
+      if (parsed.error) {
+        setErrors({ command: parsed.error });
+        return;
+      }
+    }
+    const saved = saveAgentTemplate(
+      templateFromDriver(clean, draft.kind, driverInput(draft), member.agent?.computer_id),
+    );
+    setActiveTemplateID(saved.id);
+    setSourceAgentID("");
+    setSavingTemplate(false);
+    setTplName("");
+    toast(`Saved driver template “${saved.name}”`, "success");
   }
 
   return (
@@ -1876,11 +1921,17 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
       }}
       className="space-y-4 animate-fade-in"
     >
-      {templates.length > 0 && (
-        <div className="space-y-1.5 pb-3 border-b border-line">
+      {(otherAgents.length > 0 || templates.length > 0) && (
+        <div className="space-y-2.5 pb-3 border-b border-line">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-footnote font-medium text-fg-3">Apply template</span>
-            {activeTemplate && (
+            <span className="text-footnote font-medium text-fg-3">
+              {otherAgents.length > 0 && templates.length > 0
+                ? "Copy or apply"
+                : otherAgents.length > 0
+                  ? "Copy from agent"
+                  : "Apply template"}
+            </span>
+            {(activeTemplate || sourceAgent) && (
               <button
                 type="button"
                 onClick={resetDraft}
@@ -1890,33 +1941,68 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Driver templates">
-            {templates.map((tpl) => {
-              const active = activeTemplateID === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => applyTemplate(tpl)}
-                  title={tpl.role_text || templateDriverSummary(tpl)}
-                  className={`h-7 px-2.5 rounded-control border text-footnote inline-flex items-center gap-1.5 transition-colors ${
-                    active
-                      ? "border-accent text-accent-text bg-accent-soft"
-                      : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
-                  }`}
-                >
-                  <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
-                  <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
-                </button>
-              );
-            })}
-          </div>
+          {otherAgents.length > 0 && (
+            <Select
+              size="sm"
+              ariaLabel="Copy driver from agent"
+              searchable={otherAgents.length > 5}
+              searchPlaceholder="Filter agents…"
+              placeholder="Copy driver from another agent…"
+              value={sourceAgentID}
+              onChange={applyAgentDriver}
+              options={otherAgents.map((m) => ({
+                value: m.id,
+                label: m.display_name,
+                icon: (
+                  <MemberAvatar
+                    id={m.id}
+                    name={m.display_name}
+                    kind="agent"
+                    size="xs"
+                    avatarSeed={m.agent?.avatar_seed}
+                    state={m.agent?.runtime_state}
+                  />
+                ),
+                trailing: <span className="font-mono">{agentDriverSummary(m)}</span>,
+              }))}
+            />
+          )}
+          {templates.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Driver templates">
+              {templates.map((tpl) => {
+                const active = activeTemplateID === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => applyTemplate(tpl)}
+                    title={tpl.role_text || templateDriverSummary(tpl)}
+                    className={`h-7 px-2.5 rounded-control border text-footnote inline-flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? "border-accent text-accent-text bg-accent-soft"
+                        : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
+                    }`}
+                  >
+                    <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
+                    <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <p className="text-caption text-fg-3 leading-snug">
-            {activeTemplate
-              ? `Applied “${activeTemplate.name}”. Blank fields and API keys stay untouched — review before saving.`
-              : "Fills driver fields defined by a template; blank fields and API keys are kept."}
+            {sourceAgent
+              ? `Copied driver from ${sourceAgent.display_name}. Role, skills, MCP, and API keys stay untouched.`
+              : activeTemplate
+                ? `Applied “${activeTemplate.name}”. Blank fields and API keys stay untouched — review before saving.`
+                : "Only updates driver fields; role, skills, MCP, and API keys are kept."}
           </p>
+        </div>
+      )}
+      {apiKeyNotice && (
+        <div className="px-3 py-2 rounded-container border border-line bg-subtle/60 text-footnote text-fg-2 leading-snug animate-fade-in">
+          API key from <span className="font-medium text-fg">{apiKeyNotice}</span> is not copied for security — leave empty to keep this agent&apos;s key or enter a new one below.
         </div>
       )}
       <DriverFields
@@ -1926,13 +2012,64 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
         errors={errors}
         apiKeySet={member.agent?.driver_kind === "builtin" && member.agent.driver_config?.api_key_set}
       />
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" loading={busy}>
-          Save and restart
-        </Button>
+      {savingTemplate ? (
+        <div className="rounded-container border border-line bg-subtle/40 p-2.5 space-y-2 animate-fade-in">
+          <div className="text-caption font-medium text-fg-2">Save driver as cross-space template (no role or API key)</div>
+          <div className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              value={tplName}
+              spellCheck={spellCheck}
+              onChange={(e) => setTplName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveDriverTemplate();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setSavingTemplate(false);
+                }
+              }}
+              placeholder="e.g. Agy Neon Medium"
+              aria-label="Driver template name"
+              maxLength={48}
+              className="flex-1 h-8 px-2.5 rounded-container border border-line-strong bg-card text-footnote text-fg outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
+            />
+            <Button type="button" size="sm" variant="ghost" onClick={() => setSavingTemplate(false)}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" variant="secondary" disabled={!tplName.trim()} onClick={handleSaveDriverTemplate}>
+              Save
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        {!savingTemplate ? (
+          <button
+            type="button"
+            onClick={() => {
+              setTplName(
+                templateDriverSummary({ driver_kind: draft.kind, driver_config: driverInput(draft) }) || `${member.display_name} driver`,
+              );
+              setSavingTemplate(true);
+            }}
+            className="inline-flex items-center gap-1.5 text-caption font-medium text-fg-3 hover:text-fg transition-colors"
+          >
+            <Bookmark className="size-3.5" />
+            <span>Save driver as template</span>
+          </button>
+        ) : (
+          <span />
+        )}
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" loading={busy}>
+            Save and restart
+          </Button>
+        </div>
       </div>
     </form>
   );
@@ -1982,6 +2119,7 @@ function AgentDetail({
   const [pending, setPending] = useState<"restart" | "reset_session" | "reset_memory" | "stop_turn" | "retire" | null>(null);
   const [stoppingTurn, setStoppingTurn] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [applyingDriver, setApplyingDriver] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
@@ -2046,6 +2184,7 @@ function AgentDetail({
   }
   const ag = member.agent;
   const comp = boot.computers.find((c) => c.id === ag.computer_id);
+  const otherAgents = boot.members.filter((m) => m.kind === "agent" && m.agent && m.id !== member.id);
   const canGovern = boot.current_member.access_level !== "member";
   const perms = new Set(member.permissions ?? []);
   const focus = agentFocus(boot, member);
@@ -2302,6 +2441,7 @@ function AgentDetail({
           spaceSlug={spaceSlug}
           member={member}
           computer={comp}
+          existingAgents={otherAgents}
           canGovern={canGovern}
           onSaved={async () => {
             await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
@@ -2524,9 +2664,16 @@ function AgentDetail({
           title="Driver"
           action={
             canGovern && !editing ? (
-              <Button variant="ghost" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
-                Edit
-              </Button>
+              <div className="flex items-center gap-1">
+                {otherAgents.length > 0 && (
+                  <Button variant="ghost" size="sm" icon={<Copy />} onClick={() => setApplyingDriver(true)}>
+                    Apply to…
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              </div>
             ) : null
           }
         >
@@ -2748,6 +2895,13 @@ function AgentDetail({
         </Section>
         </div>
       )}
+      <ApplyDriverDialog
+        open={applyingDriver}
+        onClose={() => setApplyingDriver(false)}
+        spaceSlug={spaceSlug}
+        source={{ kind: "agent", member }}
+        agents={boot.members}
+      />
     </>
   );
 }

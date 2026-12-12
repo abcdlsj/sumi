@@ -602,4 +602,68 @@ describe("curated avatar presets and dice shuffle", () => {
       ),
     );
   });
+
+  it("copies only the driver from an existing agent without overwriting name or role", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    render(
+      <AgentForm
+        spaceSlug="s"
+        computers={[computer]}
+        existingMembers={[existingPiAgent, existingModelAgent]}
+        onCreated={() => {}}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "CustomBot" } });
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "My custom role" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy driver from template or agent" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Sora/ }));
+
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("CustomBot");
+    expect((screen.getByLabelText("Role") as HTMLTextAreaElement).value).toBe("My custom role");
+    expect((screen.getByLabelText("Base URL") as HTMLInputElement).value).toBe("http://127.0.0.1:4000/v1");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gpt-5-mini");
+    expect(screen.getByText(/API key from/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          display_name: "CustomBot",
+          role_text: "My custom role",
+          driver_kind: "builtin",
+          driver_config: { base_url: "http://127.0.0.1:4000/v1", model: "gpt-5-mini" },
+        }),
+      ),
+    );
+  });
+
+  it("prefills AgentForm from initialTemplate", async () => {
+    const create = vi.spyOn(api, "createAgent").mockResolvedValue({ agent: created });
+    const tpl = saveAgentTemplate({
+      name: "Pi Preset",
+      role_text: "Template role",
+      driver_kind: "acp",
+      driver_config: { provider: "pi", pi_provider: "anthropic", pi_model: "claude-sonnet" },
+    });
+    render(<AgentForm spaceSlug="s" computers={[computer]} initialTemplate={tpl} onCreated={() => {}} />);
+
+    expect((screen.getByLabelText("Role") as HTMLTextAreaElement).value).toBe("Template role");
+    expect((screen.getByLabelText(/pi provider/) as HTMLInputElement).value).toBe("anthropic");
+    expect((screen.getByLabelText(/pi model/) as HTMLInputElement).value).toBe("claude-sonnet");
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        "s",
+        expect.objectContaining({
+          role_text: "Template role",
+          driver_kind: "acp",
+          driver_config: { provider: "pi", pi_provider: "anthropic", pi_model: "claude-sonnet" },
+        }),
+      ),
+    );
+  });
 });

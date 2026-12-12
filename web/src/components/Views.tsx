@@ -40,6 +40,7 @@ import { isMacPlatform, useFontFamily, useFontSize, useLongMessagesPref, useSend
 import { getDesktopBridge, openDesktopURL, type DesktopUpdateStatus } from "../shell";
 import type { ThemePref } from "../theme";
 import { AgentTemplateDialog } from "./AgentForm";
+import { ApplyDriverDialog } from "./AgentPresets";
 import type { DetailTarget } from "./DetailPane";
 import { agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
 import { ThisComputerBanner } from "./Setup";
@@ -1446,6 +1447,7 @@ export function AdminPanel({
   onOpenDM,
   onNewAgent,
   onCopyAgent,
+  onUseTemplate,
   onConnectComputer,
   onOpenArchivedChannel,
   onSpaceDeleted,
@@ -1466,6 +1468,7 @@ export function AdminPanel({
   onOpenDM?: (memberID: string) => void;
   onNewAgent: () => void;
   onCopyAgent?: (agent: Member) => void;
+  onUseTemplate?: (template: AgentTemplate) => void;
   onConnectComputer: () => void;
   onOpenArchivedChannel?: (conv: Conversation) => void;
   onSpaceDeleted?: (slug: string) => void;
@@ -1488,6 +1491,7 @@ export function AdminPanel({
   const onlineComputers = boot.computers.filter((c) => c.connection_status === "online").length;
   const { templates, remove: removeTemplate } = useAgentTemplates();
   const [editingTemplate, setEditingTemplate] = useState<AgentTemplate | null>(null);
+  const [applyingTemplate, setApplyingTemplate] = useState<AgentTemplate | null>(null);
   const [peopleQuery, setPeopleQuery] = useState("");
   const [activeSettingsSection, setActiveSettingsSection] = useState<SettingsSectionID>("general");
   const [sendKey, setSendKey] = useSendKey();
@@ -1626,7 +1630,17 @@ export function AdminPanel({
                           <span className="text-fg-4 truncate">Any computer</span>
                         )}
                       </span>
-                      <div className="w-[84px] flex items-center justify-end gap-0.5 shrink-0">
+                      <div className="flex items-center justify-end gap-0.5 shrink-0">
+                        {onUseTemplate && (
+                          <IconButton label={`New agent from ${tpl.name}`} onClick={() => onUseTemplate(tpl)}>
+                            <Plus />
+                          </IconButton>
+                        )}
+                        {agents.length > 0 && (
+                          <IconButton label={`Apply driver from ${tpl.name} to agents`} onClick={() => setApplyingTemplate(tpl)}>
+                            <Copy />
+                          </IconButton>
+                        )}
                         <IconButton label={`Edit template ${tpl.name}`} onClick={() => setEditingTemplate(tpl)}>
                           <Pencil />
                         </IconButton>
@@ -1645,7 +1659,15 @@ export function AdminPanel({
             open={Boolean(editingTemplate)}
             template={editingTemplate}
             computers={boot.computers}
+            existingAgents={agents}
             onClose={() => setEditingTemplate(null)}
+          />
+          <ApplyDriverDialog
+            open={Boolean(applyingTemplate)}
+            onClose={() => setApplyingTemplate(null)}
+            spaceSlug={boot.space.slug}
+            source={applyingTemplate ? { kind: "template", template: applyingTemplate } : null}
+            agents={agents}
           />
         </div>
       )}

@@ -55,6 +55,7 @@ import { useEdgeSwipeBack } from "../mobileGestures";
 import { isDesktopShell } from "../shell";
 import { nextThemePref, useTheme, type ThemePref } from "../theme";
 import { clearStartupHandoff, subscribeStartupHandoff } from "../updateHandoff";
+import { type AgentTemplate } from "../agentTemplates";
 import { AgentForm } from "./AgentForm";
 import { ArtifactDetail, ArtifactsView, type ArtifactFilter } from "./Artifacts";
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
@@ -333,6 +334,7 @@ export function Workbench({
   const [expandedArtifactID, setExpandedArtifactID] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [copyAgent, setCopyAgent] = useState<Member | null>(null);
+  const [copyTemplate, setCopyTemplate] = useState<AgentTemplate | null>(null);
   const [agentProposal, setAgentProposal] = useState<AgentCreateProposal | null>(null);
   const [editingGroup, setEditingGroup] = useState<ChannelGroup | null>(null);
   const [ungroupedCollapsed, setUngroupedCollapsed] = useState<boolean>(() => readUngroupedCollapsed(spaceSlug));
@@ -1011,12 +1013,21 @@ export function Workbench({
 
   const openNewAgentDialog = useCallback((source?: Member) => {
     setAgentProposal(null);
+    setCopyTemplate(null);
     setCopyAgent(source ?? null);
+    setDialog(hasOwnComputerRef.current ? "agent" : "computer");
+  }, []);
+
+  const openNewAgentFromTemplate = useCallback((tpl: AgentTemplate) => {
+    setAgentProposal(null);
+    setCopyAgent(null);
+    setCopyTemplate(tpl);
     setDialog(hasOwnComputerRef.current ? "agent" : "computer");
   }, []);
 
   const openAgentProposalDialog = useCallback((proposal: AgentCreateProposal) => {
     setCopyAgent(null);
+    setCopyTemplate(null);
     setAgentProposal(proposal);
     setDialog(hasOwnComputerRef.current ? "agent" : "computer");
   }, []);
@@ -1464,6 +1475,7 @@ export function Workbench({
                       onOpenDM={(memberID) => void openOrCreateDM(memberID)}
                       onNewAgent={() => openNewAgentDialog()}
                       onCopyAgent={canGovern ? (agent) => openNewAgentDialog(agent) : undefined}
+                      onUseTemplate={canGovern ? openNewAgentFromTemplate : undefined}
                       onConnectComputer={() => {
                         setCopyAgent(null);
                         setDialog("computer");
@@ -2179,6 +2191,7 @@ export function Workbench({
                 onOpenDM={(memberID) => void openOrCreateDM(memberID)}
                 onNewAgent={() => openNewAgentDialog()}
                 onCopyAgent={canGovern ? (agent) => openNewAgentDialog(agent) : undefined}
+                onUseTemplate={canGovern ? openNewAgentFromTemplate : undefined}
                 onConnectComputer={() => {
                   setCopyAgent(null);
                   setDialog("computer");
@@ -2304,8 +2317,8 @@ export function Workbench({
         <div className="p-6">
           <ComputerStep
             spaceSlug={spaceSlug}
-            nextLabel={copyAgent || agentProposal || agents.length === 0 ? "Next: create an agent" : "Done"}
-            onNext={() => setDialog(copyAgent || agentProposal || agents.length === 0 ? "agent" : null)}
+            nextLabel={copyAgent || copyTemplate || agentProposal || agents.length === 0 ? "Next: create an agent" : "Done"}
+            onNext={() => setDialog(copyAgent || copyTemplate || agentProposal || agents.length === 0 ? "agent" : null)}
           />
         </div>
       </Modal>
@@ -2314,6 +2327,7 @@ export function Workbench({
         onClose={() => {
           setDialog(null);
           setCopyAgent(null);
+          setCopyTemplate(null);
           setAgentProposal(null);
         }}
         label="New agent"
@@ -2323,22 +2337,26 @@ export function Workbench({
             ? `Proposed by ${agentProposal.proposed_by_name || "an agent"}. Review, apply a template, or edit before creating.`
             : copyAgent
               ? `Starting from ${copyAgent.display_name}'s configuration.`
-              : "A persistent teammate with its own role, memory and workspace."
+              : copyTemplate
+                ? `Starting from template “${copyTemplate.name}”.`
+                : "A persistent teammate with its own role, memory and workspace."
         }
         width={540}
       >
         <div className="px-6 pb-6 pt-4">
           <AgentForm
-            key={agentProposal?.message_id ?? copyAgent?.id ?? "new"}
+            key={agentProposal?.message_id ?? copyAgent?.id ?? (copyTemplate ? `tpl:${copyTemplate.id}` : "new")}
             spaceSlug={spaceSlug}
             computers={myComputers}
             initialAgent={copyAgent ?? undefined}
+            initialTemplate={copyTemplate ?? undefined}
             initialProposal={agentProposal ?? undefined}
             existingMembers={boot.members}
             onCreated={(agent) => {
               const fromProposal = agentProposal;
               setDialog(null);
               setCopyAgent(null);
+              setCopyTemplate(null);
               setAgentProposal(null);
               if (fromProposal) {
                 void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, fromProposal.conversation_id] });
@@ -2356,6 +2374,7 @@ export function Workbench({
                   onClick={() => {
                     setDialog(null);
                     setCopyAgent(null);
+                    setCopyTemplate(null);
                     setAgentProposal(null);
                   }}
                 >

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearAgentTemplatesForTests, saveAgentTemplate } from "../agentTemplates";
 import { api, type BootstrapData } from "../api";
 import { applySpellCheck, clearPreferencesForTests, readFontFamily, readFontSize, readLongMessagesPref, readSpellCheck } from "../preferences";
 import { AdminPanel, InboxView, TasksView, type AdminTab } from "./Views";
@@ -140,6 +141,7 @@ function renderAdmin(tab: AdminTab, overrides: Partial<Parameters<typeof AdminPa
     onOpenDM: vi.fn(),
     onNewAgent: vi.fn(),
     onCopyAgent: vi.fn(),
+    onUseTemplate: vi.fn(),
     onConnectComputer: vi.fn(),
     theme: "system",
     onTheme: vi.fn(),
@@ -157,6 +159,7 @@ function renderAdmin(tab: AdminTab, overrides: Partial<Parameters<typeof AdminPa
 afterEach(() => {
   vi.restoreAllMocks();
   clearPreferencesForTests();
+  clearAgentTemplatesForTests();
   delete document.documentElement.dataset.font;
   delete document.documentElement.dataset.fontSize;
   applySpellCheck("on");
@@ -199,6 +202,32 @@ describe("AdminPanel", () => {
 
     await waitFor(() => {
       expect(controlSpy).toHaveBeenCalledWith("studio", "m-ops", "restart");
+    });
+  });
+
+  it("supports creating an agent or batch-applying driver directly from the Templates list", async () => {
+    const tpl = saveAgentTemplate({
+      name: "Agy Neon",
+      role_text: "",
+      driver_kind: "acp",
+      driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" },
+    });
+    const updateDriver = vi.spyOn(api, "updateAgentDriver").mockResolvedValue({ agent: sampleBoot.members[1] });
+    const { props } = renderAdmin("agents");
+
+    fireEvent.click(screen.getByRole("button", { name: "New agent from Agy Neon" }));
+    expect(props.onUseTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: tpl.id, name: "Agy Neon" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply driver from Agy Neon to agents" }));
+    const dialog = screen.getByRole("dialog", { name: "Apply driver to agents" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select all" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply to 3 agents" }));
+
+    await waitFor(() => expect(updateDriver).toHaveBeenCalledTimes(3));
+    expect(updateDriver).toHaveBeenCalledWith("studio", "m-lin", "acp", {
+      provider: "agy",
+      agy_model: "gemini-4-neon",
+      agy_effort: "medium",
     });
   });
 

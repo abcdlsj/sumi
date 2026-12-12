@@ -606,6 +606,146 @@ describe("AgentDetail activity", () => {
     expect((screen.getByLabelText(/^API key/) as HTMLInputElement).value).toBe("sk-typed-by-user");
   });
 
+  it("copies driver settings from another agent in DriverEditor and saves a driver-only template", async () => {
+    const linAgent: Member = {
+      id: "a1",
+      space_id: "s",
+      kind: "agent",
+      display_name: "Lin",
+      access_level: "member",
+      agent: {
+        computer_id: "c1",
+        role_text: "Backend engineer",
+        driver_kind: "acp",
+        driver_config: { provider: "pi", pi_provider: "openai", pi_model: "gpt-5-mini", context_window: 272000 },
+        runtime_state: "idle",
+      },
+      created_at: "",
+    };
+    const agyAgent: Member = {
+      id: "a2",
+      space_id: "s",
+      kind: "agent",
+      display_name: "Ink",
+      access_level: "member",
+      agent: {
+        computer_id: "c1",
+        role_text: "Sumi engineer",
+        driver_kind: "acp",
+        driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" },
+        runtime_state: "idle",
+      },
+      created_at: "",
+    };
+    const updateDriver = vi.spyOn(api, "updateAgentDriver").mockResolvedValue({ agent: linAgent });
+    const data = {
+      ...boot,
+      members: [linAgent, agyAgent],
+      computers: [
+        { id: "c1", name: "mac", hostname: "mac.local", os: "macos", connection_status: "online", acp_providers: ["pi", "agy", "codex"], created_at: "" },
+      ],
+    } as unknown as BootstrapData;
+    renderPane({ kind: "agent", memberID: "a1" }, data);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy driver from agent" }));
+    fireEvent.click(screen.getByRole("option", { name: /Ink/ }));
+
+    expect((screen.getByLabelText(/agy model/) as HTMLInputElement).value).toBe("gemini-4-neon");
+    // Exact agent copy clears old context_window that Ink does not set.
+    expect((screen.getByLabelText(/Context window/) as HTMLInputElement).value).toBe("");
+
+    // Save as a driver-only template (empty role).
+    fireEvent.click(screen.getByRole("button", { name: /Save driver as template/ }));
+    const tplInput = screen.getByRole("textbox", { name: "Driver template name" }) as HTMLInputElement;
+    fireEvent.change(tplInput, { target: { value: "Neon Medium" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saved = listAgentTemplates();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      name: "Neon Medium",
+      role_text: "",
+      driver_kind: "acp",
+      driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save and restart" }));
+    await waitFor(() =>
+      expect(updateDriver).toHaveBeenCalledWith("s", "a1", "acp", {
+        provider: "agy",
+        agy_model: "gemini-4-neon",
+        agy_effort: "medium",
+      }),
+    );
+  });
+
+  it("applies an agent's driver to multiple selected agents via Apply to… dialog", async () => {
+    const sourceAgent: Member = {
+      id: "a1",
+      space_id: "s",
+      kind: "agent",
+      display_name: "Ink",
+      access_level: "member",
+      agent: {
+        computer_id: "c1",
+        role_text: "Sumi engineer",
+        driver_kind: "acp",
+        driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium", skill_dirs: ["~/skills/a"] },
+        runtime_state: "idle",
+      },
+      created_at: "",
+    };
+    const targetA: Member = {
+      id: "a2",
+      space_id: "s",
+      kind: "agent",
+      display_name: "Kitt",
+      access_level: "member",
+      agent: {
+        computer_id: "c1",
+        role_text: "Systems engineer",
+        driver_kind: "acp",
+        driver_config: { provider: "codex", codex_model: "gpt-5.4", codex_effort: "high" },
+        runtime_state: "idle",
+      },
+      created_at: "",
+    };
+    const targetSame: Member = {
+      id: "a3",
+      space_id: "s",
+      kind: "agent",
+      display_name: "Scout",
+      access_level: "member",
+      agent: {
+        computer_id: "c1",
+        role_text: "QA engineer",
+        driver_kind: "acp",
+        driver_config: { provider: "agy", agy_model: "gemini-4-neon", agy_effort: "medium" },
+        runtime_state: "idle",
+      },
+      created_at: "",
+    };
+    const updateDriver = vi.spyOn(api, "updateAgentDriver").mockResolvedValue({ agent: targetA });
+    const data = { ...boot, members: [sourceAgent, targetA, targetSame] } as unknown as BootstrapData;
+    renderPane({ kind: "agent", memberID: "a1" }, data);
+
+    fireEvent.click(screen.getByRole("button", { name: /Apply to…/ }));
+    const dialog = screen.getByRole("dialog", { name: "Apply driver to agents" });
+    expect(within(dialog).getByText("Same")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Select different/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply to 1 agent" }));
+
+    await waitFor(() =>
+      expect(updateDriver).toHaveBeenCalledWith("s", "a2", "acp", {
+        provider: "agy",
+        agy_model: "gemini-4-neon",
+        agy_effort: "medium",
+      }),
+    );
+    expect(updateDriver).toHaveBeenCalledTimes(1);
+  });
+
   it("exposes Stop button for working agents to owners/admins and sends stop_turn", async () => {
     const ctrl = vi.spyOn(api, "controlAgent").mockResolvedValue({ ok: true });
     const workingLin: Member = {
