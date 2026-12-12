@@ -139,6 +139,7 @@ export function InboxView({
   }
 
   function open(it: InboxItem) {
+    void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, it.conversation_id] });
     if (it.kind === "task" && it.task_id) onOpenDetail({ kind: "task", taskID: it.task_id });
     else if (it.kind === "artifact" && it.artifact_id) onOpenDetail({ kind: "artifact", artifactID: it.artifact_id });
     else if (it.kind === "thread") onOpenDetail({ kind: "thread", threadConvID: it.conversation_id, rootMessageID: "", parentSlug: it.parent_slug ?? "" });

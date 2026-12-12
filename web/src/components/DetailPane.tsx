@@ -1292,20 +1292,21 @@ function TaskDetail({
     queryKey: ["messages", spaceSlug, task?.conversation_id],
     queryFn: () => api.listMessages(spaceSlug, task!.conversation_id!, true),
     enabled: Boolean(task?.conversation_id),
+    refetchOnMount: "always",
   });
   const reactions = useReactionToggle(spaceSlug, task?.conversation_id, undefined, boot.current_member.id);
   const taskMsgs = msgsQ.data?.messages;
   const taskConvID = task?.conversation_id;
   const taskInInbox = Boolean(taskConvID && boot.inbox.some((i) => i.conversation_id === taskConvID));
   useEffect(() => {
-    if (!taskConvID || !taskInInbox || !msgsQ.isSuccess) return;
+    if (!taskConvID || !taskInInbox || !msgsQ.isFetchedAfterMount || msgsQ.isFetching) return;
     qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) =>
       prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== taskConvID) } : prev,
     );
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["me"] });
-  }, [taskConvID, taskInInbox, msgsQ.isSuccess, qc, spaceSlug]);
+  }, [taskConvID, taskInInbox, msgsQ.isFetchedAfterMount, msgsQ.isFetching, qc, spaceSlug]);
   const lastTaskMsg = taskMsgs && taskMsgs.length > 0 ? taskMsgs[taskMsgs.length - 1] : undefined;
   const stream = useStickToBottom({
     streamKey: task?.conversation_id ?? taskID,
@@ -1690,19 +1691,23 @@ function ThreadDetail({
   const qc = useQueryClient();
   const act = useAction();
   const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
-  const msgsQ = useQuery({ queryKey: ["messages", spaceSlug, threadConvID], queryFn: () => api.listMessages(spaceSlug, threadConvID, true) });
+  const msgsQ = useQuery({
+    queryKey: ["messages", spaceSlug, threadConvID],
+    queryFn: () => api.listMessages(spaceSlug, threadConvID, true),
+    refetchOnMount: "always",
+  });
   const reactions = useReactionToggle(spaceSlug, threadConvID, undefined, boot.current_member.id);
   const following = msgsQ.data?.following;
   const threadMsgs = msgsQ.data?.messages;
   const threadInInbox = boot.inbox.some((i) => i.conversation_id === threadConvID);
   useEffect(() => {
-    if (!threadInInbox || !msgsQ.isSuccess) return;
+    if (!threadInInbox || !msgsQ.isFetchedAfterMount || msgsQ.isFetching) return;
     qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) =>
       prev ? { ...prev, inbox: prev.inbox.filter((i) => i.conversation_id !== threadConvID) } : prev,
     );
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["me"] });
-  }, [threadConvID, threadInInbox, msgsQ.isSuccess, qc, spaceSlug]);
+  }, [threadConvID, threadInInbox, msgsQ.isFetchedAfterMount, msgsQ.isFetching, qc, spaceSlug]);
   const agentReadMap = useMemo(
     () => buildAgentReadMap(threadMsgs, msgsQ.data?.agent_reads, boot.members),
     [threadMsgs, msgsQ.data?.agent_reads, boot.members],

@@ -805,6 +805,7 @@ export function ArtifactDetail({
     queryKey: ["messages", spaceSlug, convID],
     queryFn: () => api.listMessages(spaceSlug, convID, true),
     enabled: Boolean(convID),
+    refetchOnMount: "always",
   });
 
   useEffect(() => {

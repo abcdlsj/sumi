@@ -1364,10 +1364,12 @@ export function ConversationView({
   const windowActive = useWindowActive();
   const prevWindowActiveRef = useRef(windowActive);
   const lastMarkedSeqRef = useRef(0);
+  const lastAutoRefetchSeqRef = useRef(0);
 
   const msgsQ = useQuery({
     queryKey: ["messages", spaceSlug, conv.id],
     queryFn: () => api.listMessages(spaceSlug, conv.id, isWindowActive()),
+    refetchOnMount: "always",
   });
   const tailMessages = msgsQ.data?.messages;
   const isNew = useArrivals(conv.id, tailMessages);
@@ -1466,6 +1468,7 @@ export function ConversationView({
   useEffect(() => {
     setUnreadBase(null);
     lastMarkedSeqRef.current = 0;
+    lastAutoRefetchSeqRef.current = 0;
   }, [conv.id]);
   useEffect(() => {
     if (settled && unreadBase === null && msgsQ.data) setUnreadBase(msgsQ.data.read_seq);
@@ -1478,6 +1481,17 @@ export function ConversationView({
       ),
   );
   const latestTailSeq = lastTailMsg?.seq ?? 0;
+  const serverLatestSeq = Math.max(0, (conv.next_seq ?? 1) - 1);
+
+  // Self-heal if bootstrap/inbox already knows about newer messages than the loaded tail
+  // (e.g. an SSE event was missed while the conversation was open or cached).
+  useEffect(() => {
+    if (!msgsQ.isFetchedAfterMount || msgsQ.isFetching) return;
+    if (serverLatestSeq > latestTailSeq && lastAutoRefetchSeqRef.current < serverLatestSeq) {
+      lastAutoRefetchSeqRef.current = serverLatestSeq;
+      void msgsQ.refetch();
+    }
+  }, [msgsQ.isFetchedAfterMount, msgsQ.isFetching, serverLatestSeq, latestTailSeq, msgsQ.refetch]);
 
   // When returning to an already-open conversation after the window was hidden/blurred,
   // anchor the New divider at the pre-read watermark before marking messages read.
@@ -1490,11 +1504,13 @@ export function ConversationView({
   }, [windowActive, msgsQ.data, hasUnreadTail, conv.unread_count]);
 
   // Clear sidebar unread badge & inbox entry on open/focus and advance server read_seq if needed.
-  // Never mark read while the window is hidden or unfocused so background messages keep their badge.
+  // Never mark read while the window is hidden/unfocused or before the mount fetch has loaded fresh messages.
   const inBootInbox = boot.inbox.some((i) => i.conversation_id === conv.id);
   useEffect(() => {
     if (!windowActive) return;
     if (conv.unread_count <= 0 && conv.mention_count <= 0 && !inBootInbox && !hasUnreadTail) return;
+    if (!msgsQ.isFetchedAfterMount || msgsQ.isFetching || !msgsQ.data) return;
+    if (!hasUnreadTail && serverLatestSeq > latestTailSeq && lastAutoRefetchSeqRef.current < serverLatestSeq) return;
     qc.setQueryData<BootstrapData>(["bootstrap", spaceSlug], (prev) => {
       if (!prev) return prev;
       return {
@@ -1505,24 +1521,19 @@ export function ConversationView({
         inbox: prev.inbox.filter((i) => i.conversation_id !== conv.id),
       };
     });
-    if (msgsQ.data && !msgsQ.isFetching) {
-      const targetSeq = Math.max(latestTailSeq, msgsQ.data.read_seq);
-      if (targetSeq > lastMarkedSeqRef.current || conv.unread_count > 0 || conv.mention_count > 0 || inBootInbox) {
-        lastMarkedSeqRef.current = targetSeq;
-        void api
-          .markRead(spaceSlug, conv.id)
-          .then(() => {
-            qc.setQueryData<typeof msgsQ.data>(["messages", spaceSlug, conv.id], (prev) =>
-              prev ? { ...prev, read_seq: Math.max(prev.read_seq, targetSeq) } : prev,
-            );
-            void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
-            void qc.invalidateQueries({ queryKey: ["me"] });
-          })
-          .catch(() => {});
-      }
-    } else {
-      void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
-      void qc.invalidateQueries({ queryKey: ["me"] });
+    const targetSeq = Math.max(latestTailSeq, msgsQ.data.read_seq);
+    if (targetSeq > lastMarkedSeqRef.current || conv.unread_count > 0 || conv.mention_count > 0 || inBootInbox) {
+      lastMarkedSeqRef.current = targetSeq;
+      void api
+        .markRead(spaceSlug, conv.id, targetSeq)
+        .then(() => {
+          qc.setQueryData<typeof msgsQ.data>(["messages", spaceSlug, conv.id], (prev) =>
+            prev ? { ...prev, read_seq: Math.max(prev.read_seq, targetSeq) } : prev,
+          );
+          void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+          void qc.invalidateQueries({ queryKey: ["me"] });
+        })
+        .catch(() => {});
     }
   }, [
     windowActive,
@@ -1532,8 +1543,10 @@ export function ConversationView({
     inBootInbox,
     hasUnreadTail,
     latestTailSeq,
+    serverLatestSeq,
     msgsQ.data,
     msgsQ.isFetching,
+    msgsQ.isFetchedAfterMount,
     qc,
     spaceSlug,
   ]);

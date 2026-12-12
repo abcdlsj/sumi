@@ -668,4 +668,66 @@ describe("live agent status and DM header details", () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it("refetches fresh messages on mount even within staleTime and never marks unread messages read before fetching them", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10_000 } } });
+    // Seed a "fresh" cached page with only messages 1..2 (e.g. from recent visit or sidebar hover prefetch).
+    qc.setQueryData(["messages", "studio", conv.id], {
+      messages: [msg(1), msg(2)],
+      read_seq: 2,
+      following: false,
+    });
+
+    // Server now has message 3, and Inbox reports 1 unread message.
+    messages = [msg(1), msg(2), msg(3, sam, "fresh from inbox")];
+    readSeq = 2;
+    let resolveFetch!: (v: { messages: Message[]; read_seq: number; following: boolean }) => void;
+    const listSpy = vi.spyOn(api, "listMessages").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    const markReadSpy = vi.spyOn(api, "markRead").mockResolvedValue({ ok: true });
+
+    const unreadConv: Conversation = { ...conv, next_seq: 4, read_seq: 2, unread_count: 1 };
+    const bootWithInbox: BootstrapData = {
+      ...boot,
+      conversations: [unreadConv],
+      inbox: [
+        {
+          conversation_id: conv.id,
+          kind: "public",
+          title: "#engineering",
+          unread_count: 1,
+          mention_count: 0,
+          needs_attention: true,
+          reason: "channel",
+          latest_seq: 3,
+          latest_at: "2026-11-19T10:03:00Z",
+          notify_level: "all",
+          following: false,
+        },
+      ],
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <ConversationView spaceSlug="studio" boot={bootWithInbox} conv={unreadConv} onOpenDetail={vi.fn()} onOpenConversation={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    // Must immediately refetch despite 10s staleTime, and must NOT call markRead while only stale cache is loaded.
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(1));
+    expect(markReadSpy).not.toHaveBeenCalled();
+
+    // Deliver fresh server response containing message 3.
+    await act(async () => {
+      resolveFetch({ messages, read_seq: 2, following: false });
+    });
+
+    expect(await screen.findByText("fresh from inbox")).toBeTruthy();
+    await waitFor(() => expect(markReadSpy).toHaveBeenCalledWith("studio", conv.id, 3));
+  });
 });
