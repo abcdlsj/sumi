@@ -555,3 +555,70 @@ func TestTerminalTaskWithoutMentionDoesNotLightUpSpaceHasUnread(t *testing.T) {
 		t.Fatalf("terminal task with mention must light up space dot: %+v", spaces[0])
 	}
 }
+
+func TestSelfAssignedTaskLazyConversationAutoFollowsAssignee(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	agent, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Runner",
+		RoleText:     "worker",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverACP,
+		DriverConfig: domain.DriverConfig{Provider: "pi"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatalf("ListConversations: %v", err)
+	}
+	generalID := convs[0].ID
+	if err := svc.InviteToChannel(ctx, owner, generalID, agent.ID); err != nil {
+		t.Fatalf("InviteToChannel: %v", err)
+	}
+
+	// Agent creates a self-assigned task (conversation_id is initially lazy/empty).
+	tk, err := svc.CreateTask(ctx, agent, CreateTaskInput{
+		ChannelID:        generalID,
+		Title:            "Self-assigned TODO",
+		AssigneeMemberID: agent.ID,
+		Status:           domain.TaskTodo,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if tk.ConversationID != "" {
+		t.Fatalf("expected lazy conversation_id for self-assigned task, got %q", tk.ConversationID)
+	}
+
+	// Owner lazily materializes the task conversation and comments without @mention.
+	ensured, err := svc.EnsureTaskConversation(ctx, owner, tk.ID)
+	if err != nil || ensured.ConversationID == "" {
+		t.Fatalf("EnsureTaskConversation: %v", err)
+	}
+	res, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: ensured.ConversationID,
+		BodyMarkdown:   "close this if no longer needed",
+	})
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if res.WokenCount != 1 {
+		t.Fatalf("expected assignee agent to be woken on comment, got woken=%d", res.WokenCount)
+	}
+	inbox, err := svc.ListInbox(ctx, agent, "needs_me")
+	if err != nil {
+		t.Fatalf("ListInbox: %v", err)
+	}
+	found := false
+	for _, item := range inbox {
+		if item.Kind == domain.ConversationTask && item.ConversationID == ensured.ConversationID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected task conversation in assignee needs_me inbox, got %+v", inbox)
+	}
+}

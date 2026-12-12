@@ -231,6 +231,15 @@ func ensureTaskConversationTx(ctx context.Context, tx *sql.Tx, task *domain.Task
 	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET conversation_id = ? WHERE id = ?`, convID, task.ID); err != nil {
 		return convMeta{}, false, domain.WrapError(domain.CodeInternal, "link task conversation", err)
 	}
+	// Auto-follow the task creator and assignee so comments on lazily materialized tasks wake them.
+	if !task.Status.IsTerminal() {
+		if task.CreatorMemberID != "" {
+			_ = setFollowingTx(ctx, tx, convID, task.CreatorMemberID, true)
+		}
+		if task.AssigneeMemberID != "" && task.AssigneeMemberID != task.CreatorMemberID {
+			_ = setFollowingTx(ctx, tx, convID, task.AssigneeMemberID, true)
+		}
+	}
 	task.ConversationID = convID
 	return convMeta{
 		ID:                   convID,
