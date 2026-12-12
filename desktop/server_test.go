@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/abcdlsj/sumi/internal/datadir"
 	"github.com/abcdlsj/sumi/internal/lifecycle"
 )
 
@@ -192,5 +194,37 @@ func TestDetachKeepsBackgroundServicesRunningWhileStopAllStopsThem(t *testing.T)
 	rt.stopAll()
 	if stopped != 1 {
 		t.Fatalf("stopAll must stop background computer daemon, stopped=%d", stopped)
+	}
+}
+
+func TestStartDaemonSkipsDuplicateSpawnWhenPIDAlive(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := lifecycle.WritePID(datadir.ComputerPIDPath(dataDir), os.Getpid()); err != nil {
+		t.Fatalf("WritePID: %v", err)
+	}
+
+	spawned := 0
+	rt := newRuntime(Config{
+		ServerURL:     defaultServerURL,
+		ComputerToken: "tok",
+		DataDir:       dataDir,
+	}, slog.New(slog.DiscardHandler))
+	rt.stageSelfFn = func(context.Context, string) (string, lifecycle.BuildInfo, error) {
+		return "/fake/sumi", lifecycle.BuildInfo{BinaryHash: "hash-a"}, nil
+	}
+	rt.spawnComputer = func(context.Context, string, string, string, string, string, string) (lifecycle.ComputerStatus, error) {
+		spawned++
+		return lifecycle.ComputerStatus{}, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	rt.startDaemon(ctx)
+
+	if spawned != 0 {
+		t.Fatalf("startDaemon must not spawn a second computer daemon when computer.pid is alive, spawned=%d", spawned)
+	}
+	if got := rt.status(); got != "connecting" {
+		t.Fatalf("daemonStatus = %q, want %q", got, "connecting")
 	}
 }

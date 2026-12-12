@@ -84,9 +84,10 @@ type ControlServer struct {
 	sockPath string
 	handler  http.Handler
 
-	mu      sync.Mutex
-	ln      net.Listener
-	httpSrv *http.Server
+	mu       sync.Mutex
+	ln       net.Listener
+	sockFile os.FileInfo
+	httpSrv  *http.Server
 }
 
 func NewControlServer(sockPath string, handler http.Handler) *ControlServer {
@@ -106,11 +107,16 @@ func (c *ControlServer) Listen() error {
 	if err != nil {
 		return fmt.Errorf("listen control socket: %w", err)
 	}
+	if ul, ok := ln.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
+	}
 	_ = os.Chmod(c.sockPath, 0o600)
+	sockInfo, _ := os.Lstat(c.sockPath)
 
 	srv := &http.Server{Handler: c.handler}
 	c.mu.Lock()
 	c.ln = ln
+	c.sockFile = sockInfo
 	c.httpSrv = srv
 	c.mu.Unlock()
 
@@ -124,30 +130,41 @@ func (c *ControlServer) Listen() error {
 // accepted HTTP request connections open so the caller receives the handoff response cleanly.
 func (c *ControlServer) ReleaseListener() {
 	c.mu.Lock()
-	ln := c.ln
-	c.ln = nil
+	ln, owned := c.ln, c.sockFile
+	c.ln, c.sockFile = nil, nil
 	c.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
-		_ = os.Remove(c.sockPath)
+		removeOwnedControlSocket(c.sockPath, owned)
 	}
 }
 
 // Close shuts down the control server and removes sockPath if owned by this listener.
 func (c *ControlServer) Close() {
 	c.mu.Lock()
-	ln, srv := c.ln, c.httpSrv
-	c.ln, c.httpSrv = nil, nil
+	ln, owned, srv := c.ln, c.sockFile, c.httpSrv
+	c.ln, c.sockFile, c.httpSrv = nil, nil, nil
 	c.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
-		_ = os.Remove(c.sockPath)
+		removeOwnedControlSocket(c.sockPath, owned)
 	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		_ = srv.Shutdown(ctx)
 		cancel()
 	}
+}
+
+func removeOwnedControlSocket(path string, owned os.FileInfo) {
+	if owned == nil {
+		return
+	}
+	cur, err := os.Lstat(path)
+	if err != nil || !os.SameFile(cur, owned) {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // ControlClient talks to a local control socket (server.ctl.sock or computer.ctl.sock).

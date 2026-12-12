@@ -44,6 +44,7 @@ type ComputerRunner struct {
 	daemonCtx context.Context
 	daemonC   context.CancelFunc
 	ctl       *ControlServer
+	lock      *FileLock
 	upgrading bool
 	exitOnce  sync.Once
 	exitCh    chan struct{}
@@ -73,8 +74,16 @@ func NewComputerRunner(cfg ComputerRunnerConfig) (*ComputerRunner, error) {
 	return r, nil
 }
 
-// Start boots the Computer daemon and binds computer.ctl.sock.
+// Start acquires the single-instance daemon lock, boots the Computer daemon, and binds computer.ctl.sock.
 func (r *ComputerRunner) Start(parent context.Context) error {
+	lock, err := AcquireFileLock(datadir.ComputerLockPath(r.cfg.DataRoot))
+	if err != nil {
+		if errors.Is(err, ErrAlreadyLocked) {
+			return fmt.Errorf("another sumi computer daemon is already running for %s: %w", r.cfg.DataRoot, err)
+		}
+		return err
+	}
+
 	ctx, cancel := context.WithCancel(parent)
 	d := computer.NewDaemon(computer.Config{
 		ServerURL:     r.cfg.ServerURL,
@@ -84,24 +93,83 @@ func (r *ComputerRunner) Start(parent context.Context) error {
 		SumiBinary:    r.info.Executable,
 		UseSidecar:    r.cfg.UseSidecar,
 		HTTPProxy:     r.cfg.HTTPProxy,
+		OnSuperseded:  r.handleSuperseded,
 	}, r.logger)
 	if err := d.Start(ctx); err != nil {
 		cancel()
+		lock.Release()
 		return err
 	}
 	r.mu.Lock()
 	r.daemon = d
 	r.daemonCtx = ctx
 	r.daemonC = cancel
+	r.lock = lock
 	r.mu.Unlock()
 
 	if err := r.ctl.Listen(); err != nil {
 		cancel()
 		d.Stop()
+		r.releaseLock()
 		return err
 	}
 	_ = WritePID(datadir.ComputerPIDPath(r.cfg.DataRoot), os.Getpid())
 	return nil
+}
+
+func (r *ComputerRunner) releaseLock() {
+	r.mu.Lock()
+	lock := r.lock
+	r.lock = nil
+	r.mu.Unlock()
+	if lock != nil {
+		lock.Release()
+	}
+}
+
+func (r *ComputerRunner) reacquireLock() {
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		lock, err := AcquireFileLock(datadir.ComputerLockPath(r.cfg.DataRoot))
+		if err == nil {
+			r.mu.Lock()
+			if r.lock != nil {
+				r.lock.Release()
+			}
+			r.lock = lock
+			r.mu.Unlock()
+			return
+		}
+		if time.Now().After(deadline) {
+			r.logger.Warn("Failed to reacquire computer lock after upgrade rollback", "error", err.Error())
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// handleSuperseded detaches this runner without disturbing active sidecars if another live local
+// `sumi computer` process now owns computer.pid for the same data root.
+func (r *ComputerRunner) handleSuperseded() bool {
+	pid, err := ReadPID(datadir.ComputerPIDPath(r.cfg.DataRoot))
+	if err != nil || pid <= 0 || pid == os.Getpid() || !ProcessAlive(pid) {
+		return false
+	}
+	r.logger.Warn("Computer daemon superseded by another live local instance; detaching", "self_pid", os.Getpid(), "active_pid", pid)
+	r.ctl.Close()
+	r.mu.Lock()
+	d, cancel := r.daemon, r.daemonC
+	r.daemon, r.daemonC = nil, nil
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if d != nil {
+		d.Detach()
+	}
+	r.releaseLock()
+	r.signalExit()
+	return true
 }
 
 func (r *ComputerRunner) Daemon() *computer.Daemon {
@@ -134,6 +202,7 @@ func (r *ComputerRunner) Shutdown(graceful bool) {
 		}
 	}
 	RemovePIDIfSelf(datadir.ComputerPIDPath(r.cfg.DataRoot))
+	r.releaseLock()
 	r.signalExit()
 }
 
@@ -296,14 +365,16 @@ func (r *ComputerRunner) Upgrade(ctx context.Context, req ComputerUpgradeRequest
 
 	wasConnected := d != nil && d.Status().Connected
 
-	// Release deterministic sockets so the candidate can bind them while keeping this HTTP
-	// request connection alive to return the final outcome.
+	// Release deterministic sockets and the single-instance lock so the candidate can take over
+	// while keeping this HTTP request connection alive to return the final outcome.
 	r.ctl.ReleaseListener()
 	if d != nil {
 		d.ReleaseCapabilitySocket()
 	}
+	r.releaseLock()
 
 	rollback := func(cause error) (ComputerUpgradeResponse, error) {
+		r.reacquireLock()
 		if d != nil {
 			_ = d.RebindCapabilitySocket()
 			if mode == "drain" {

@@ -61,8 +61,9 @@ func BinDir(root string) string { return filepath.Join(root, "bin") }
 // BackupsDir holds pre-upgrade SQLite snapshots created before Server handoff.
 func BackupsDir(root string) string { return filepath.Join(root, "backups") }
 
-func ServerPIDPath(root string) string   { return filepath.Join(RunDir(root), "server.pid") }
-func ComputerPIDPath(root string) string { return filepath.Join(RunDir(root), "computer.pid") }
+func ServerPIDPath(root string) string    { return filepath.Join(RunDir(root), "server.pid") }
+func ComputerPIDPath(root string) string  { return filepath.Join(RunDir(root), "computer.pid") }
+func ComputerLockPath(root string) string { return filepath.Join(RunDir(root), "computer.lock") }
 
 func ServerControlSocket(root string) string {
 	return DeterministicSocketPath(filepath.Join(RunDir(root), "server.ctl.sock"), "sumi-srv", root)

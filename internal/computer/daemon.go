@@ -41,6 +41,9 @@ type Config struct {
 	UseSidecar bool
 	// HTTPProxy is an optional HTTP/SOCKS proxy URL injected into agent subprocess environments.
 	HTTPProxy string
+	// OnSuperseded is invoked when the Server closes this connection with "replaced by newer connection".
+	// Returning true stops the reconnect loop (the callback is responsible for detaching/exiting).
+	OnSuperseded func() bool
 	// Optional factory override for deterministic scenario tests.
 	DriverFactory func(spec protocol.AssignedAgentSpec, agentHome string) (driver.SessionDriver, error)
 }
@@ -645,6 +648,9 @@ func (d *Daemon) connectLoop(ctx context.Context) {
 		}
 		connectedAt := time.Now()
 		err := d.runConnection(ctx)
+		if isReplacedConnectionError(err) && d.cfg.OnSuperseded != nil && d.cfg.OnSuperseded() {
+			return
+		}
 		fastReconnect := errors.Is(err, errServerRestarting)
 		if err != nil && !fastReconnect {
 			d.logger.Warn("Computer connection ended", "error", err.Error())
@@ -667,6 +673,14 @@ func (d *Daemon) connectLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func isReplacedConnectionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return websocket.CloseStatus(err) == websocket.StatusGoingAway &&
+		strings.Contains(err.Error(), "replaced by newer connection")
 }
 
 func (d *Daemon) runConnection(ctx context.Context) error {

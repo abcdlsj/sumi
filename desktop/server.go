@@ -22,10 +22,13 @@ var errServerUnreachable = errors.New("server unreachable")
 // runtime supervises detached `sumi server` and `sumi computer` background processes over their
 // local control sockets so quitting or updating the desktop shell never interrupts running agents.
 type runtime struct {
-	logger       *slog.Logger
-	healthCheck  func(context.Context, string) bool
-	stageSelfFn  func(context.Context, string) (string, lifecycle.BuildInfo, error)
-	stopComputer func(context.Context, string) error
+	logger        *slog.Logger
+	healthCheck   func(context.Context, string) bool
+	stageSelfFn   func(context.Context, string) (string, lifecycle.BuildInfo, error)
+	stopComputer  func(context.Context, string) error
+	spawnComputer func(context.Context, string, string, string, string, string, string) (lifecycle.ComputerStatus, error)
+
+	daemonOpMu sync.Mutex
 
 	mu           sync.Mutex
 	cfg          Config
@@ -37,12 +40,13 @@ type runtime struct {
 
 func newRuntime(cfg Config, logger *slog.Logger) *runtime {
 	return &runtime{
-		cfg:          cfg.clone(),
-		logger:       logger,
-		healthCheck:  healthy,
-		stageSelfFn:  defaultStageSelf,
-		stopComputer: stopDetachedComputer,
-		daemonStatus: "not paired",
+		cfg:           cfg.clone(),
+		logger:        logger,
+		healthCheck:   healthy,
+		stageSelfFn:   defaultStageSelf,
+		stopComputer:  stopDetachedComputer,
+		spawnComputer: lifecycle.SpawnDetachedComputer,
+		daemonStatus:  "not paired",
 	}
 }
 
@@ -188,6 +192,12 @@ func (r *runtime) switchServer(ctx context.Context, rawURL string) (Config, erro
 // startDaemon ensures a detached `sumi computer` daemon is running for the active Server.
 // When a newer binary is staged, it performs a hot upgrade so running agent-host sidecars stay alive.
 func (r *runtime) startDaemon(parent context.Context) {
+	r.daemonOpMu.Lock()
+	defer r.daemonOpMu.Unlock()
+	r.startDaemonLocked(parent)
+}
+
+func (r *runtime) startDaemonLocked(parent context.Context) {
 	r.mu.Lock()
 	if r.closed || r.cfg.ComputerToken == "" {
 		r.mu.Unlock()
@@ -207,12 +217,9 @@ func (r *runtime) startDaemon(parent context.Context) {
 	}
 
 	cmpCtl := lifecycle.NewControlClient(datadir.ComputerControlSocket(dataDir))
-	probeCtx, cancel := context.WithTimeout(parent, 1*time.Second)
-	var st lifecycle.ComputerStatus
-	ctlErr := cmpCtl.GetJSON(probeCtx, "/status", &st)
-	cancel()
+	st, ok, livePID := probeComputerStatus(parent, cmpCtl, dataDir)
 
-	if ctlErr == nil {
+	if ok {
 		if st.ServerURL == serverURL {
 			if st.BinaryHash != info.BinaryHash {
 				r.logger.Info("Hot-upgrading local computer daemon", "old_pid", st.PID)
@@ -241,9 +248,15 @@ func (r *runtime) startDaemon(parent context.Context) {
 		}
 		// Running daemon targets a different server; stop it before starting for the new server.
 		_ = r.stopComputer(parent, dataDir)
+	} else if livePID > 0 {
+		// An existing computer daemon PID is still alive (e.g. mid-upgrade handoff or briefly busy);
+		// never spawn a second competing daemon against the same data root.
+		r.logger.Warn("Computer daemon PID is alive but control socket did not respond; skipping duplicate spawn", "pid", livePID)
+		r.setStatus("connecting")
+		return
 	}
 
-	launched, err := lifecycle.SpawnDetachedComputer(parent, stagedPath, dataDir, serverURL, token, datadir.ComputerDir(dataDir), httpProxy)
+	launched, err := r.spawnComputer(parent, stagedPath, dataDir, serverURL, token, datadir.ComputerDir(dataDir), httpProxy)
 	if err != nil {
 		r.setStatus("error")
 		r.logger.Error("Detached computer daemon failed to start", "error", err.Error())
@@ -253,9 +266,60 @@ func (r *runtime) startDaemon(parent context.Context) {
 	r.setStatus("online")
 }
 
+// probeComputerStatus checks computer.ctl.sock /status. If the initial probe fails while
+// computer.pid names a live process (for example during an in-flight hot-upgrade handoff where
+// the socket is transiently unlinked), it retries briefly before reporting the live PID so
+// callers never spawn a duplicate daemon.
+func probeComputerStatus(ctx context.Context, cmpCtl *lifecycle.ControlClient, dataDir string) (lifecycle.ComputerStatus, bool, int) {
+	probeOnce := func(timeout time.Duration) (lifecycle.ComputerStatus, error) {
+		pctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		var st lifecycle.ComputerStatus
+		err := cmpCtl.GetJSON(pctx, "/status", &st)
+		return st, err
+	}
+
+	if st, err := probeOnce(2 * time.Second); err == nil {
+		return st, true, st.PID
+	}
+
+	pidPath := datadir.ComputerPIDPath(dataDir)
+	pid, err := lifecycle.ReadPID(pidPath)
+	if err != nil || !lifecycle.ProcessAlive(pid) {
+		return lifecycle.ComputerStatus{}, false, 0
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return lifecycle.ComputerStatus{}, false, pid
+		case <-time.After(250 * time.Millisecond):
+		}
+		if st, err := probeOnce(time.Second); err == nil {
+			return st, true, st.PID
+		}
+		if latest, err := lifecycle.ReadPID(pidPath); err == nil && lifecycle.ProcessAlive(latest) {
+			pid = latest
+		} else if !lifecycle.ProcessAlive(pid) {
+			return lifecycle.ComputerStatus{}, false, 0
+		}
+	}
+	if latest, err := lifecycle.ReadPID(pidPath); err == nil && lifecycle.ProcessAlive(latest) {
+		return lifecycle.ComputerStatus{}, false, latest
+	}
+	if lifecycle.ProcessAlive(pid) {
+		return lifecycle.ComputerStatus{}, false, pid
+	}
+	return lifecycle.ComputerStatus{}, false, 0
+}
+
 // restartDaemon hot-restarts the detached Computer daemon without interrupting running agents,
 // or starts it if not currently running.
 func (r *runtime) restartDaemon(parent context.Context) {
+	r.daemonOpMu.Lock()
+	defer r.daemonOpMu.Unlock()
+
 	r.mu.Lock()
 	dataDir := r.cfg.DataDir
 	hasToken := r.cfg.ComputerToken != ""
@@ -281,7 +345,7 @@ func (r *runtime) restartDaemon(parent context.Context) {
 		r.setStatus("online")
 		return
 	}
-	r.startDaemon(parent)
+	r.startDaemonLocked(parent)
 }
 
 // detach marks the desktop shell closed while leaving detached server, computer, and agents running.
