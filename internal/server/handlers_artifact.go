@@ -13,10 +13,12 @@ import (
 func (s *Server) handleListArtifacts(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	q := r.URL.Query()
 	pinnedOnly := q.Get("pinned") == "1" || q.Get("pinned") == "true"
+	deletedOnly := q.Get("deleted") == "only" || q.Get("deleted") == "1" || q.Get("deleted") == "true"
 	artifacts, err := s.svc.ListArtifacts(r.Context(), actor, app.ListArtifactsFilter{
-		PinnedOnly: pinnedOnly,
-		ChannelID:  q.Get("channel_id"),
-		Query:      q.Get("q"),
+		PinnedOnly:  pinnedOnly,
+		DeletedOnly: deletedOnly,
+		ChannelID:   q.Get("channel_id"),
+		Query:       q.Get("q"),
 	})
 	if err != nil {
 		writeError(w, err)
@@ -96,11 +98,21 @@ func (s *Server) handleUpdateArtifact(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (s *Server) handleDeleteArtifact(w http.ResponseWriter, r *http.Request, actor domain.Member) {
-	if err := s.svc.DeleteArtifact(r.Context(), actor, chi.URLParam(r, "artifactID")); err != nil {
+	permanent := r.URL.Query().Get("permanent") == "1" || r.URL.Query().Get("permanent") == "true"
+	if err := s.svc.DeleteArtifact(r.Context(), actor, chi.URLParam(r, "artifactID"), permanent); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "permanent": permanent})
+}
+
+func (s *Server) handleRestoreArtifact(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	art, err := s.svc.RestoreArtifact(r.Context(), actor, chi.URLParam(r, "artifactID"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"artifact": art})
 }
 
 func (s *Server) handleListArtifactRevisions(w http.ResponseWriter, r *http.Request, actor domain.Member) {

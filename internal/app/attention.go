@@ -330,6 +330,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		 WHERE c.space_id = ?
 		   AND c.archived_at IS NULL
 		   AND pc.archived_at IS NULL
+		   AND (c.kind <> 'artifact' OR art.deleted_at IS NULL)
 		   AND c.next_seq > 1
 		   AND (
 		       (c.kind = 'artifact' AND c.parent_conversation_id IS NULL)

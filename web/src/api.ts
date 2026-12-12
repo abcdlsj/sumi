@@ -282,6 +282,10 @@ export interface Artifact {
   updated_by_member_id: string;
   updated_by_display_name?: string;
   updated_by_kind?: MemberKind;
+  deleted_at?: string;
+  deleted_by_member_id?: string;
+  deleted_by_display_name?: string;
+  deleted_by_kind?: MemberKind;
   message_count: number;
   unread_count?: number;
   created_at: string;
@@ -893,9 +897,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ granted }),
     }),
-  listArtifacts: (spaceSlug: string, opts?: { pinned?: boolean; channel_id?: string; q?: string }) => {
+  listArtifacts: (spaceSlug: string, opts?: { pinned?: boolean; deleted?: boolean; channel_id?: string; q?: string }) => {
     const q = new URLSearchParams();
     if (opts?.pinned) q.set("pinned", "1");
+    if (opts?.deleted) q.set("deleted", "only");
     if (opts?.channel_id) q.set("channel_id", opts.channel_id);
     if (opts?.q) q.set("q", opts.q);
     const qs = q.toString();
@@ -929,9 +934,16 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
-  deleteArtifact: (spaceSlug: string, idOrSlug: string) =>
-    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}`, {
-      method: "DELETE",
+  deleteArtifact: (spaceSlug: string, idOrSlug: string, opts?: { permanent?: boolean }) =>
+    request<{ ok: boolean; permanent?: boolean }>(
+      `/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}${opts?.permanent ? "?permanent=1" : ""}`,
+      {
+        method: "DELETE",
+      },
+    ),
+  restoreArtifact: (spaceSlug: string, idOrSlug: string) =>
+    request<{ artifact: Artifact }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/restore`, {
+      method: "POST",
     }),
   listArtifactRevisions: (spaceSlug: string, idOrSlug: string) =>
     request<{ revisions: ArtifactRevision[] }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/revisions`),

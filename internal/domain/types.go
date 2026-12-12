@@ -413,6 +413,10 @@ type Artifact struct {
 	UpdatedByMemberID string     `json:"updated_by_member_id"`
 	UpdatedByName     string     `json:"updated_by_display_name,omitempty"`
 	UpdatedByKind     MemberKind `json:"updated_by_kind,omitempty"`
+	DeletedAt         *time.Time `json:"deleted_at,omitempty"`
+	DeletedByMemberID string     `json:"deleted_by_member_id,omitempty"`
+	DeletedByName     string     `json:"deleted_by_display_name,omitempty"`
+	DeletedByKind     MemberKind `json:"deleted_by_kind,omitempty"`
 	MessageCount      int64      `json:"message_count"`
 	UnreadCount       int64      `json:"unread_count,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`

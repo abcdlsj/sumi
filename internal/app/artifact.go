@@ -53,9 +53,10 @@ type ListArtifactAnnotationsResult struct {
 }
 
 type ListArtifactsFilter struct {
-	PinnedOnly bool
-	ChannelID  string
-	Query      string
+	PinnedOnly  bool
+	DeletedOnly bool
+	ChannelID   string
+	Query       string
 }
 
 func deriveArtifactSlug(title string) string {
@@ -112,31 +113,44 @@ func canAccessArtifactTx(ctx context.Context, q queryer, viewer domain.Member, a
 }
 
 func loadArtifactTx(ctx context.Context, q queryer, spaceID, idOrSlug string, includeBody bool) (domain.Artifact, error) {
+	return loadArtifactWithDeletedTx(ctx, q, spaceID, idOrSlug, includeBody, false)
+}
+
+func loadArtifactWithDeletedTx(ctx context.Context, q queryer, spaceID, idOrSlug string, includeBody, includeDeleted bool) (domain.Artifact, error) {
 	bodyCol := "''"
 	if includeBody {
 		bodyCol = "a.body_markdown"
 	}
+	deletedClause := " AND a.deleted_at IS NULL"
+	if includeDeleted {
+		deletedClause = ""
+	}
 	var a domain.Artifact
 	var pinnedInt int
-	var cKind, uKind, createdAt, updatedAt string
+	var cKind, uKind, dKind, createdAt, updatedAt, deletedAt string
 	err := q.QueryRowContext(ctx,
 		`SELECT a.id, a.space_id, a.slug, a.title, a.summary, COALESCE(a.channel_id, ''), COALESCE(c.slug, ''),
 		        COALESCE(a.conversation_id, ''), a.pinned, a.current_version, `+bodyCol+`,
 		        a.creator_member_id, COALESCE(cm.display_name, ''), COALESCE(cm.kind, ''),
 		        a.updated_by_member_id, COALESCE(um.display_name, ''), COALESCE(um.kind, ''),
+		        COALESCE(a.deleted_at, ''), COALESCE(a.deleted_by_member_id, ''), COALESCE(dm.display_name, ''), COALESCE(dm.kind, ''),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = a.conversation_id AND m.deleted_at IS NULL), 0),
 		        a.created_at, a.updated_at
 		 FROM artifacts a
 		 LEFT JOIN conversations c ON c.id = a.channel_id
 		 LEFT JOIN members cm ON cm.id = a.creator_member_id
 		 LEFT JOIN members um ON um.id = a.updated_by_member_id
-		 WHERE a.space_id = ? AND (a.id = ? OR lower(a.slug) = lower(?))`,
+		 LEFT JOIN members dm ON dm.id = a.deleted_by_member_id
+		 WHERE a.space_id = ? AND (a.id = ? OR lower(a.slug) = lower(?))`+deletedClause+`
+		 ORDER BY (a.deleted_at IS NOT NULL) ASC, a.deleted_at DESC
+		 LIMIT 1`,
 		spaceID, idOrSlug, idOrSlug,
 	).Scan(
 		&a.ID, &a.SpaceID, &a.Slug, &a.Title, &a.Summary, &a.ChannelID, &a.ChannelSlug,
 		&a.ConversationID, &pinnedInt, &a.CurrentVersion, &a.BodyMarkdown,
 		&a.CreatorMemberID, &a.CreatorName, &cKind,
 		&a.UpdatedByMemberID, &a.UpdatedByName, &uKind,
+		&deletedAt, &a.DeletedByMemberID, &a.DeletedByName, &dKind,
 		&a.MessageCount, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -148,6 +162,11 @@ func loadArtifactTx(ctx context.Context, q queryer, spaceID, idOrSlug string, in
 	a.Pinned = pinnedInt == 1
 	a.CreatorKind = domain.MemberKind(cKind)
 	a.UpdatedByKind = domain.MemberKind(uKind)
+	if deletedAt != "" {
+		t := store.ParseTime(deletedAt)
+		a.DeletedAt = &t
+		a.DeletedByKind = domain.MemberKind(dKind)
+	}
 	a.CreatedAt = store.ParseTime(createdAt)
 	a.UpdatedAt = store.ParseTime(updatedAt)
 	return a, nil
@@ -202,7 +221,7 @@ func (s *Service) CreateArtifact(ctx context.Context, actor domain.Member, in Cr
 			for suffix := 2; suffix < 100; suffix++ {
 				var exists int
 				if err := tx.QueryRowContext(ctx,
-					`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?)`,
+					`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?) AND deleted_at IS NULL`,
 					actor.SpaceID, slug,
 				).Scan(&exists); err != nil {
 					return domain.WrapError(domain.CodeInternal, "check artifact slug", err)
@@ -443,10 +462,13 @@ func (s *Service) UpdateArtifact(ctx context.Context, actor domain.Member, in Up
 	return updated, nil
 }
 
-func (s *Service) DeleteArtifact(ctx context.Context, actor domain.Member, idOrSlug string) error {
+func (s *Service) DeleteArtifact(ctx context.Context, actor domain.Member, idOrSlug string, permanent bool) error {
+	if permanent && actor.Kind != domain.MemberKindHuman {
+		return domain.NewError(domain.CodePermissionDenied, "only human members can permanently delete an artifact")
+	}
 	var events []domain.SpaceEvent
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		art, err := loadArtifactTx(ctx, tx, actor.SpaceID, idOrSlug, false)
+		art, err := loadArtifactWithDeletedTx(ctx, tx, actor.SpaceID, idOrSlug, false, permanent)
 		if err != nil {
 			return err
 		}
@@ -456,24 +478,35 @@ func (s *Service) DeleteArtifact(ctx context.Context, actor domain.Member, idOrS
 		if actor.ID != art.CreatorMemberID && actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin {
 			return domain.NewError(domain.CodePermissionDenied, "only the creator or space admin can delete an artifact")
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM artifacts WHERE id = ?`, art.ID); err != nil {
-			return domain.WrapError(domain.CodeInternal, "delete artifact", err)
-		}
-		if art.ConversationID != "" {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)`, art.ConversationID); err != nil {
-				return domain.WrapError(domain.CodeInternal, "delete artifact comment attachments", err)
+		if permanent {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM artifacts WHERE id = ?`, art.ID); err != nil {
+				return domain.WrapError(domain.CodeInternal, "delete artifact", err)
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE conversation_id = ?`, art.ConversationID); err != nil {
-				return domain.WrapError(domain.CodeInternal, "delete artifact comments", err)
+			if art.ConversationID != "" {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)`, art.ConversationID); err != nil {
+					return domain.WrapError(domain.CodeInternal, "delete artifact comment attachments", err)
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE conversation_id = ?`, art.ConversationID); err != nil {
+					return domain.WrapError(domain.CodeInternal, "delete artifact comments", err)
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, art.ConversationID); err != nil {
+					return domain.WrapError(domain.CodeInternal, "delete artifact conversation", err)
+				}
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, art.ConversationID); err != nil {
-				return domain.WrapError(domain.CodeInternal, "delete artifact conversation", err)
+		} else {
+			now := store.FormatTime(s.now())
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE artifacts SET deleted_at = ?, deleted_by_member_id = ? WHERE id = ?`,
+				now, actor.ID, art.ID,
+			); err != nil {
+				return domain.WrapError(domain.CodeInternal, "soft delete artifact", err)
 			}
 		}
 		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "artifact.deleted", map[string]any{
 			"artifact_id": art.ID,
 			"slug":        art.Slug,
 			"channel_id":  art.ChannelID,
+			"permanent":   permanent,
 		})
 		if err != nil {
 			return err
@@ -488,8 +521,96 @@ func (s *Service) DeleteArtifact(ctx context.Context, actor domain.Member, idOrS
 	return nil
 }
 
+func (s *Service) RestoreArtifact(ctx context.Context, actor domain.Member, idOrSlug string) (domain.Artifact, error) {
+	if actor.Kind != domain.MemberKindHuman {
+		return domain.Artifact{}, domain.NewError(domain.CodePermissionDenied, "only human members can restore an artifact")
+	}
+	var restored domain.Artifact
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		art, err := loadArtifactWithDeletedTx(ctx, tx, actor.SpaceID, idOrSlug, false, true)
+		if err != nil {
+			return err
+		}
+		if err := canAccessArtifactTx(ctx, tx, actor, art); err != nil {
+			return err
+		}
+		if actor.ID != art.CreatorMemberID && actor.AccessLevel != domain.AccessOwner && actor.AccessLevel != domain.AccessAdmin {
+			return domain.NewError(domain.CodePermissionDenied, "only the creator or space admin can restore an artifact")
+		}
+		if art.DeletedAt == nil {
+			return domain.NewError(domain.CodeConflict, "artifact is not in trash")
+		}
+
+		slug := art.Slug
+		var collision int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?) AND deleted_at IS NULL AND id <> ?`,
+			actor.SpaceID, slug, art.ID,
+		).Scan(&collision); err != nil {
+			return domain.WrapError(domain.CodeInternal, "check restored artifact slug", err)
+		}
+		if collision > 0 {
+			base := slug
+			if len(base) > 48 {
+				base = strings.TrimRight(base[:48], "-_")
+			}
+			for suffix := 1; suffix < 100; suffix++ {
+				cand := base + "-restored"
+				if suffix > 1 {
+					cand = fmt.Sprintf("%s-restored-%d", base, suffix)
+				}
+				var exists int
+				if err := tx.QueryRowContext(ctx,
+					`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?) AND deleted_at IS NULL`,
+					actor.SpaceID, cand,
+				).Scan(&exists); err != nil {
+					return domain.WrapError(domain.CodeInternal, "check restored artifact slug", err)
+				}
+				if exists == 0 {
+					slug = cand
+					break
+				}
+			}
+		}
+
+		now := store.FormatTime(s.now())
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE artifacts SET deleted_at = NULL, deleted_by_member_id = NULL, slug = ?, updated_at = ? WHERE id = ?`,
+			slug, now, art.ID,
+		); err != nil {
+			if store.IsUniqueViolation(err) {
+				return domain.NewError(domain.CodeConflict, "artifact slug already exists")
+			}
+			return domain.WrapError(domain.CodeInternal, "restore artifact", err)
+		}
+
+		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "artifact.restored", map[string]any{
+			"artifact_id": art.ID,
+			"slug":        slug,
+			"channel_id":  art.ChannelID,
+		})
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+
+		loaded, err := loadArtifactTx(ctx, tx, actor.SpaceID, art.ID, true)
+		if err != nil {
+			return err
+		}
+		restored = loaded
+		return nil
+	})
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	s.dispatchPostCommit(events, nil)
+	return restored, nil
+}
+
 func (s *Service) GetArtifact(ctx context.Context, viewer domain.Member, idOrSlug string) (domain.Artifact, error) {
-	art, err := loadArtifactTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, true)
+	art, err := loadArtifactWithDeletedTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, true, viewer.Kind == domain.MemberKindHuman)
 	if err != nil {
 		return domain.Artifact{}, err
 	}
@@ -500,9 +621,17 @@ func (s *Service) GetArtifact(ctx context.Context, viewer domain.Member, idOrSlu
 }
 
 func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filter ListArtifactsFilter) ([]domain.Artifact, error) {
+	if filter.DeletedOnly && viewer.Kind != domain.MemberKindHuman {
+		return nil, domain.NewError(domain.CodePermissionDenied, "only human members can view deleted artifacts")
+	}
 	args := []any{viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind)}
 	extra := ""
-	if filter.PinnedOnly {
+	if filter.DeletedOnly {
+		extra += " AND a.deleted_at IS NOT NULL"
+	} else {
+		extra += " AND a.deleted_at IS NULL"
+	}
+	if filter.PinnedOnly && !filter.DeletedOnly {
 		extra += " AND a.pinned = 1"
 	}
 	if filter.ChannelID != "" {
@@ -513,12 +642,17 @@ func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filte
 		extra += " AND (instr(lower(a.title), ?) > 0 OR instr(lower(a.slug), ?) > 0 OR instr(lower(a.summary), ?) > 0 OR instr(lower(um.display_name), ?) > 0)"
 		args = append(args, q, q, q, q)
 	}
+	orderBy := "a.pinned DESC, a.updated_at DESC"
+	if filter.DeletedOnly {
+		orderBy = "a.deleted_at DESC"
+	}
 
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT a.id, a.space_id, a.slug, a.title, a.summary, COALESCE(a.channel_id, ''), COALESCE(c.slug, ''),
 		        COALESCE(a.conversation_id, ''), a.pinned, a.current_version,
 		        a.creator_member_id, COALESCE(cm.display_name, ''), COALESCE(cm.kind, ''),
 		        a.updated_by_member_id, COALESCE(um.display_name, ''), COALESCE(um.kind, ''),
+		        COALESCE(a.deleted_at, ''), COALESCE(a.deleted_by_member_id, ''), COALESCE(dm.display_name, ''), COALESCE(dm.kind, ''),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = a.conversation_id AND m.deleted_at IS NULL), 0),
 		        CASE WHEN a.conversation_id IS NOT NULL AND a.conversation_id <> '' THEN
 		            COALESCE((
@@ -537,10 +671,11 @@ func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filte
 		 LEFT JOIN conversation_members cmem ON cmem.conversation_id = c.id AND cmem.member_id = ?
 		 LEFT JOIN members cm ON cm.id = a.creator_member_id
 		 LEFT JOIN members um ON um.id = a.updated_by_member_id
+		 LEFT JOIN members dm ON dm.id = a.deleted_by_member_id
 		 WHERE a.space_id = ?
 		   AND (a.channel_id IS NULL OR c.archived_at IS NULL)
 		   AND (a.channel_id IS NULL OR (c.kind = 'public' AND ? = 'human') OR cmem.member_id IS NOT NULL)`+extra+`
-		 ORDER BY a.pinned DESC, a.updated_at DESC`,
+		 ORDER BY `+orderBy,
 		args...,
 	)
 	if err != nil {
@@ -552,12 +687,13 @@ func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filte
 	for rows.Next() {
 		var a domain.Artifact
 		var pinnedInt int
-		var cKind, uKind, createdAt, updatedAt string
+		var cKind, uKind, dKind, createdAt, updatedAt, deletedAt string
 		if err := rows.Scan(
 			&a.ID, &a.SpaceID, &a.Slug, &a.Title, &a.Summary, &a.ChannelID, &a.ChannelSlug,
 			&a.ConversationID, &pinnedInt, &a.CurrentVersion,
 			&a.CreatorMemberID, &a.CreatorName, &cKind,
 			&a.UpdatedByMemberID, &a.UpdatedByName, &uKind,
+			&deletedAt, &a.DeletedByMemberID, &a.DeletedByName, &dKind,
 			&a.MessageCount, &a.UnreadCount, &createdAt, &updatedAt,
 		); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan artifact", err)
@@ -565,6 +701,11 @@ func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filte
 		a.Pinned = pinnedInt == 1
 		a.CreatorKind = domain.MemberKind(cKind)
 		a.UpdatedByKind = domain.MemberKind(uKind)
+		if deletedAt != "" {
+			t := store.ParseTime(deletedAt)
+			a.DeletedAt = &t
+			a.DeletedByKind = domain.MemberKind(dKind)
+		}
 		a.CreatedAt = store.ParseTime(createdAt)
 		a.UpdatedAt = store.ParseTime(updatedAt)
 		out = append(out, a)
@@ -573,7 +714,7 @@ func (s *Service) ListArtifacts(ctx context.Context, viewer domain.Member, filte
 }
 
 func (s *Service) ListArtifactRevisions(ctx context.Context, viewer domain.Member, idOrSlug string) ([]domain.ArtifactRevision, error) {
-	art, err := loadArtifactTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, false)
+	art, err := loadArtifactWithDeletedTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, false, viewer.Kind == domain.MemberKindHuman)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +753,7 @@ func (s *Service) ListArtifactRevisions(ctx context.Context, viewer domain.Membe
 }
 
 func (s *Service) GetArtifactRevision(ctx context.Context, viewer domain.Member, idOrSlug string, version int64) (domain.ArtifactRevision, error) {
-	art, err := loadArtifactTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, false)
+	art, err := loadArtifactWithDeletedTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, false, viewer.Kind == domain.MemberKindHuman)
 	if err != nil {
 		return domain.ArtifactRevision{}, err
 	}
@@ -1168,7 +1309,7 @@ func (s *Service) ListArtifactAnnotations(ctx context.Context, viewer domain.Mem
 		return ListArtifactAnnotationsResult{}, domain.NewError(domain.CodeInvalidArgument, "status must be open, resolved, or all")
 	}
 
-	art, err := loadArtifactTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, true)
+	art, err := loadArtifactWithDeletedTx(ctx, s.store.ReadDB(), viewer.SpaceID, idOrSlug, true, viewer.Kind == domain.MemberKindHuman)
 	if err != nil {
 		return ListArtifactAnnotationsResult{}, err
 	}

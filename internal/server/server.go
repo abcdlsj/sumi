@@ -209,6 +209,7 @@ func (s *Server) registerRoutes() {
 		r.Get("/artifacts/{artifactID}", s.asHuman(s.handleGetArtifact))
 		r.Patch("/artifacts/{artifactID}", s.asHuman(s.handleUpdateArtifact))
 		r.Delete("/artifacts/{artifactID}", s.asHuman(s.handleDeleteArtifact))
+		r.Post("/artifacts/{artifactID}/restore", s.asHuman(s.handleRestoreArtifact))
 		r.Get("/artifacts/{artifactID}/revisions", s.asHuman(s.handleListArtifactRevisions))
 		r.Get("/artifacts/{artifactID}/revisions/{version}", s.asHuman(s.handleGetArtifactRevision))
 		r.Post("/artifacts/{artifactID}/conversation", s.asHuman(s.handleEnsureArtifactConv))

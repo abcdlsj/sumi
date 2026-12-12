@@ -313,4 +313,87 @@ describe("Artifacts", () => {
       expect(resolveSpy).toHaveBeenCalledWith("studio", "a1", "ann1", true);
     });
   });
+
+  it("lists trashed artifacts in Trash tab and supports restore and permanent delete", async () => {
+    const trashedArt: Artifact = {
+      id: "a-trash",
+      space_id: "sp1",
+      slug: "old-draft",
+      title: "Old Agent Draft",
+      summary: "Deleted by agent",
+      pinned: false,
+      current_version: 2,
+      body_markdown: "Preserved content in trash.",
+      creator_member_id: "m2",
+      creator_display_name: "Ink",
+      creator_kind: "agent",
+      updated_by_member_id: "m2",
+      updated_by_display_name: "Ink",
+      updated_by_kind: "agent",
+      deleted_at: "2026-01-03T00:00:00Z",
+      deleted_by_member_id: "m2",
+      deleted_by_display_name: "Ink",
+      deleted_by_kind: "agent",
+      message_count: 0,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-02T00:00:00Z",
+    };
+
+    const listSpy = vi.spyOn(api, "listArtifacts").mockResolvedValue({ artifacts: [trashedArt] });
+    wrap(
+      <ArtifactsView
+        spaceSlug="studio"
+        boot={baseBoot}
+        filter="trash"
+        onFilter={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Old Agent Draft")).toBeTruthy();
+      expect(screen.getByText("Deleted")).toBeTruthy();
+    });
+    expect(listSpy).toHaveBeenCalledWith("studio", { pinned: undefined, deleted: true, channel_id: undefined });
+
+    vi.spyOn(api, "getArtifact").mockResolvedValue({ artifact: trashedArt });
+    vi.spyOn(api, "listArtifactRevisions").mockResolvedValue({ revisions: [] });
+    const restoreSpy = vi.spyOn(api, "restoreArtifact").mockResolvedValue({
+      artifact: { ...trashedArt, deleted_at: undefined, deleted_by_member_id: undefined },
+    });
+    const permDelSpy = vi.spyOn(api, "deleteArtifact").mockResolvedValue({ ok: true, permanent: true });
+    const onClose = vi.fn();
+
+    wrap(
+      <ArtifactDetail
+        spaceSlug="studio"
+        artifactID="a-trash"
+        boot={baseBoot}
+        mode="pane"
+        onClose={onClose}
+        onSelectTarget={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/In Trash · Deleted by Ink/)).toBeTruthy();
+      expect(screen.queryByPlaceholderText(/Comment on this artifact/)).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => {
+      expect(restoreSpy).toHaveBeenCalledWith("studio", "a-trash");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => {
+      expect(screen.getByText(/This action cannot be undone/)).toBeTruthy();
+    });
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete permanently" });
+    fireEvent.click(deleteButtons[deleteButtons.length - 1]);
+    await waitFor(() => {
+      expect(permDelSpy).toHaveBeenCalledWith("studio", "a-trash", { permanent: true });
+      expect(onClose).toHaveBeenCalled();
+    });
+  });
 });

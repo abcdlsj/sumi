@@ -197,10 +197,17 @@ func loadConvMeta(ctx context.Context, q queryer, convID string) (convMeta, erro
 	return c, nil
 }
 
-// checkNotArchived rejects writes to an archived channel or any thread/task under it.
+// checkNotArchived rejects writes to an archived channel or any thread/task under it,
+// as well as soft-deleted artifacts in Trash.
 func checkNotArchived(ctx context.Context, q queryer, c convMeta) error {
 	if c.ArchivedAt != nil {
 		return domain.NewError(domain.CodeConflict, "channel is archived")
+	}
+	if c.Kind == domain.ConversationArtifact && c.ArtifactID != "" {
+		var deletedAt sql.NullString
+		if err := q.QueryRowContext(ctx, `SELECT deleted_at FROM artifacts WHERE id = ?`, c.ArtifactID).Scan(&deletedAt); err == nil && deletedAt.Valid && deletedAt.String != "" {
+			return domain.NewError(domain.CodeConflict, "artifact is in trash; restore it first")
+		}
 	}
 	boundary, err := resolveVisibilityBoundary(ctx, q, c)
 	if err != nil {

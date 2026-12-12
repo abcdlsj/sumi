@@ -20,12 +20,12 @@ func TestMigrationsUpgradeFromBaselineAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if ver != 14 {
-		t.Fatalf("expected latest schema version 14, got %d", ver)
+	if ver != 15 {
+		t.Fatalf("expected latest schema version 15, got %d", ver)
 	}
 
 	var appliedAt string
-	if err := s.ReadDB().QueryRow(`SELECT applied_at FROM schema_meta WHERE version = 14`).Scan(&appliedAt); err != nil {
+	if err := s.ReadDB().QueryRow(`SELECT applied_at FROM schema_meta WHERE version = 15`).Scan(&appliedAt); err != nil {
 		t.Fatalf("read applied_at: %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -38,7 +38,7 @@ func TestMigrationsUpgradeFromBaselineAndIdempotency(t *testing.T) {
 		t.Fatalf("re-open db: %v", err)
 	}
 	var appliedAt2 string
-	if err := s.ReadDB().QueryRow(`SELECT applied_at FROM schema_meta WHERE version = 14`).Scan(&appliedAt2); err != nil {
+	if err := s.ReadDB().QueryRow(`SELECT applied_at FROM schema_meta WHERE version = 15`).Scan(&appliedAt2); err != nil {
 		t.Fatalf("read applied_at after reopen: %v", err)
 	}
 	if appliedAt != appliedAt2 {
@@ -59,12 +59,12 @@ func TestMigrationsUpgradeFromBaselineAndIdempotency(t *testing.T) {
 	}
 	extended := append(append([]Migration(nil), base...),
 		Migration{
-			Version: 15,
+			Version: 16,
 			Name:    "add_user_bio",
 			SQL:     `ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT '';`,
 		},
 		Migration{
-			Version: 16,
+			Version: 17,
 			Name:    "backfill_user_bio",
 			SQL:     `UPDATE users SET bio = 'migrated' WHERE id = 'u1';`,
 		},
@@ -78,8 +78,8 @@ func TestMigrationsUpgradeFromBaselineAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion after upgrade: %v", err)
 	}
-	if ver != 16 {
-		t.Fatalf("expected schema version 16, got %d", ver)
+	if ver != 17 {
+		t.Fatalf("expected schema version 17, got %d", ver)
 	}
 
 	var bio string
@@ -112,7 +112,7 @@ func TestMigrationFailureRollsBackAtomically(t *testing.T) {
 	}
 	broken := append(append([]Migration(nil), base...),
 		Migration{
-			Version: 15,
+			Version: 16,
 			Name:    "partial_then_fail",
 			SQL: `
 				CREATE TABLE rollback_probe (id TEXT PRIMARY KEY);
@@ -129,8 +129,8 @@ func TestMigrationFailureRollsBackAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if ver != 14 {
-		t.Fatalf("expected schema version to stay at 14 after rollback, got %d", ver)
+	if ver != 15 {
+		t.Fatalf("expected schema version to stay at 15 after rollback, got %d", ver)
 	}
 
 	var probe string

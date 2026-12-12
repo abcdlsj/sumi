@@ -96,6 +96,7 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		 WHERE msg.space_id = ?
 		   AND msg.kind = 'text'
 		   AND msg.deleted_at IS NULL
+		   AND (c.kind <> 'artifact' OR art.deleted_at IS NULL)
 		   AND (
 		       (c.kind = 'artifact' AND c.parent_conversation_id IS NULL)
 		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
@@ -187,6 +188,7 @@ func (s *Service) SearchArtifacts(ctx context.Context, viewer domain.Member, que
 		 LEFT JOIN conversations c ON c.id = a.channel_id
 		 LEFT JOIN conversation_members cm ON cm.conversation_id = a.channel_id AND cm.member_id = ?
 		 WHERE a.space_id = ?
+		   AND a.deleted_at IS NULL
 		   AND (
 		       a.channel_id IS NULL
 		       OR (c.kind = 'public' AND ? = 'human')

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/abcdlsj/sumi/internal/domain"
@@ -396,4 +397,144 @@ func TestArtifactInlineAnnotations(t *testing.T) {
 	if err != nil || reopened.OpenCount != 1 || len(reopened.Annotations) != 1 {
 		t.Fatalf("expected 1 open after reopen, got %+v (%v)", reopened, err)
 	}
+}
+
+func TestArtifactSoftDeleteTrashAndRestore(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, owner, comp := setupTestService(t)
+
+	agent, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "DraftBot",
+		RoleText:     "writer",
+		ComputerID:   comp.ID,
+		DriverKind:   domain.DriverACP,
+		DriverConfig: domain.DriverConfig{Provider: "pi"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+
+	assertErrCode := func(t *testing.T, err error, want domain.Code) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("expected error %q, got nil", want)
+		}
+		var de *domain.Error
+		if !errors.As(err, &de) || de.Code != want {
+			t.Fatalf("expected error code %q, got %v", want, err)
+		}
+	}
+
+	// Agent creates an artifact and edits it to v2.
+	art, err := svc.CreateArtifact(ctx, agent, CreateArtifactInput{
+		Slug:         "agent-draft",
+		Title:        "Agent Draft",
+		BodyMarkdown: "Initial body",
+	})
+	if err != nil {
+		t.Fatalf("CreateArtifact: %v", err)
+	}
+	v2Body := "Revised body with details"
+	if _, err := svc.UpdateArtifact(ctx, agent, UpdateArtifactInput{
+		ArtifactID:   art.ID,
+		BodyMarkdown: &v2Body,
+		ChangeNote:   "expand draft",
+	}); err != nil {
+		t.Fatalf("UpdateArtifact: %v", err)
+	}
+	// Ensure comment conversation and add a comment.
+	art, err = svc.EnsureArtifactConversation(ctx, owner, art.ID)
+	if err != nil {
+		t.Fatalf("EnsureArtifactConversation: %v", err)
+	}
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: art.ConversationID,
+		BodyMarkdown:   "Looks good so far",
+	}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+
+	// Agent cannot permanently delete.
+	assertErrCode(t, svc.DeleteArtifact(ctx, agent, art.ID, true), domain.CodePermissionDenied)
+
+	// Agent soft-deletes own artifact.
+	if err := svc.DeleteArtifact(ctx, agent, art.Slug, false); err != nil {
+		t.Fatalf("soft DeleteArtifact: %v", err)
+	}
+
+	// Hidden from agent across list, get, search, revisions.
+	agentList, err := svc.ListArtifacts(ctx, agent, ListArtifactsFilter{})
+	if err != nil || len(agentList) != 0 {
+		t.Fatalf("expected 0 live artifacts for agent, got %d (%v)", len(agentList), err)
+	}
+	_, err = svc.GetArtifact(ctx, agent, art.ID)
+	assertErrCode(t, err, domain.CodeNotFound)
+	_, err = svc.ListArtifacts(ctx, agent, ListArtifactsFilter{DeletedOnly: true})
+	assertErrCode(t, err, domain.CodePermissionDenied)
+	_, err = svc.RestoreArtifact(ctx, agent, art.ID)
+	assertErrCode(t, err, domain.CodePermissionDenied)
+
+	hits, err := svc.SearchArtifacts(ctx, owner, "Revised body", "", 10)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("expected trashed artifact excluded from search, got %+v (%v)", hits, err)
+	}
+	// Posting a comment to a trashed artifact's conversation is blocked.
+	_, err = svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: art.ConversationID,
+		BodyMarkdown:   "Should fail while in trash",
+	})
+	assertErrCode(t, err, domain.CodeConflict)
+
+	// Human can inspect it in Trash, view body & revisions.
+	trash, err := svc.ListArtifacts(ctx, owner, ListArtifactsFilter{DeletedOnly: true})
+	if err != nil || len(trash) != 1 {
+		t.Fatalf("expected 1 trashed artifact for human, got %d (%v)", len(trash), err)
+	}
+	if trash[0].DeletedAt == nil || trash[0].DeletedByMemberID != agent.ID {
+		t.Fatalf("expected deleted metadata from agent, got %+v", trash[0])
+	}
+	trashedDoc, err := svc.GetArtifact(ctx, owner, art.ID)
+	if err != nil || trashedDoc.BodyMarkdown != v2Body || trashedDoc.DeletedAt == nil {
+		t.Fatalf("human GetArtifact on trashed doc failed: %+v (%v)", trashedDoc, err)
+	}
+	revs, err := svc.ListArtifactRevisions(ctx, owner, art.ID)
+	if err != nil || len(revs) != 2 {
+		t.Fatalf("expected 2 preserved revisions in trash, got %d (%v)", len(revs), err)
+	}
+
+	// Creating a new artifact with the same slug succeeds while the old one is in Trash.
+	replacement, err := svc.CreateArtifact(ctx, owner, CreateArtifactInput{
+		Slug:         "agent-draft",
+		Title:        "New Draft",
+		BodyMarkdown: "Fresh body",
+	})
+	if err != nil {
+		t.Fatalf("CreateArtifact reusing trashed slug: %v", err)
+	}
+	if replacement.Slug != "agent-draft" {
+		t.Fatalf("expected slug agent-draft, got %q", replacement.Slug)
+	}
+
+	// Human restores the trashed artifact -> auto-renames slug to avoid collision and preserves history.
+	restored, err := svc.RestoreArtifact(ctx, owner, art.ID)
+	if err != nil {
+		t.Fatalf("RestoreArtifact: %v", err)
+	}
+	if restored.DeletedAt != nil || restored.Slug != "agent-draft-restored" {
+		t.Fatalf("expected restored slug agent-draft-restored, got slug=%q deleted_at=%v", restored.Slug, restored.DeletedAt)
+	}
+	revsAfter, err := svc.ListArtifactRevisions(ctx, owner, restored.ID)
+	if err != nil || len(revsAfter) != 2 {
+		t.Fatalf("expected 2 revisions after restore, got %d (%v)", len(revsAfter), err)
+	}
+
+	// Human soft-deletes and then permanently deletes the restored artifact.
+	if err := svc.DeleteArtifact(ctx, owner, restored.ID, false); err != nil {
+		t.Fatalf("human soft delete: %v", err)
+	}
+	if err := svc.DeleteArtifact(ctx, owner, restored.ID, true); err != nil {
+		t.Fatalf("human permanent delete: %v", err)
+	}
+	_, err = svc.GetArtifact(ctx, owner, restored.ID)
+	assertErrCode(t, err, domain.CodeNotFound)
 }

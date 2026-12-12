@@ -444,6 +444,7 @@ func (s *Service) ListAgentConversations(ctx context.Context, viewer domain.Memb
 		 LEFT JOIN artifacts art ON art.id = c.artifact_id
 		 WHERE cs.member_id = ? AND cs.following = 1 AND c.space_id = ? AND c.kind IN ('thread', 'task', 'artifact') AND c.archived_at IS NULL
 		   AND (c.kind <> 'task' OR COALESCE(t.status, '') NOT IN ('done', 'closed'))
+		   AND (c.kind <> 'artifact' OR art.deleted_at IS NULL)
 		 ORDER BY c.created_at ASC`,
 		viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID,
 	)

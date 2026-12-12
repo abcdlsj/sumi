@@ -168,6 +168,7 @@ const SSE_EVENTS = [
   "artifact.created",
   "artifact.updated",
   "artifact.deleted",
+  "artifact.restored",
   "agent.created",
   "agent.updated",
   "agent.retired",
@@ -710,7 +711,8 @@ export function Workbench({
           return;
         case "artifact.created":
         case "artifact.updated":
-        case "artifact.deleted": {
+        case "artifact.deleted":
+        case "artifact.restored": {
           const artID = typeof p.artifact_id === "string" ? p.artifact_id : "";
           void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
           if (artID) {

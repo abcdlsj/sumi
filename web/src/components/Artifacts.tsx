@@ -42,7 +42,7 @@ import { Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Menu, Me
 import { ViewHeader } from "./Views";
 import { mergeMessageIntoCache } from "./scroll";
 
-export type ArtifactFilter = "all" | "pinned";
+export type ArtifactFilter = "all" | "pinned" | "trash";
 
 export function parseArtifactRefPayload(raw?: string): ArtifactRefPayload | null {
   if (!raw) return null;
@@ -379,6 +379,7 @@ export function ArtifactsView({
       api
         .listArtifacts(spaceSlug, {
           pinned: filter === "pinned" ? true : undefined,
+          deleted: filter === "trash" ? true : undefined,
           channel_id: channelID || undefined,
         })
         .then((r) => r.artifacts),
@@ -395,10 +396,12 @@ export function ArtifactsView({
   );
 
   const filtered = useMemo(() => {
-    const list = artifactsQ.data ?? boot.artifacts ?? [];
+    const list = filter === "trash" ? (artifactsQ.data ?? []) : (artifactsQ.data ?? boot.artifacts ?? []);
     const q = searchText.trim().toLowerCase();
     return list.filter((a) => {
       if (filter === "pinned" && !a.pinned) return false;
+      if (filter === "trash" && !a.deleted_at) return false;
+      if (filter !== "trash" && a.deleted_at) return false;
       if (channelID && a.channel_id !== channelID) return false;
       if (!q) return true;
       return (
@@ -406,7 +409,8 @@ export function ArtifactsView({
         a.slug.toLowerCase().includes(q) ||
         a.summary.toLowerCase().includes(q) ||
         (a.updated_by_display_name ?? "").toLowerCase().includes(q) ||
-        (a.creator_display_name ?? "").toLowerCase().includes(q)
+        (a.creator_display_name ?? "").toLowerCase().includes(q) ||
+        (a.deleted_by_display_name ?? "").toLowerCase().includes(q)
       );
     });
   }, [artifactsQ.data, boot.artifacts, filter, channelID, searchText]);
@@ -416,10 +420,18 @@ export function ArtifactsView({
 
   function renderRow(a: Artifact) {
     const active = selectedArtifactID === a.id;
-    const editorName = a.updated_by_display_name || a.creator_display_name || "?";
-    const editorKind = a.updated_by_kind || a.creator_kind || "human";
-    const editorID = a.updated_by_member_id || a.creator_member_id;
-    const editorMember = boot.members.find((m) => m.id === editorID);
+    const isTrashedRow = Boolean(a.deleted_at);
+    const actorName = isTrashedRow
+      ? a.deleted_by_display_name || a.updated_by_display_name || a.creator_display_name || "?"
+      : a.updated_by_display_name || a.creator_display_name || "?";
+    const actorKind = isTrashedRow
+      ? a.deleted_by_kind || a.updated_by_kind || a.creator_kind || "human"
+      : a.updated_by_kind || a.creator_kind || "human";
+    const actorID = isTrashedRow
+      ? a.deleted_by_member_id || a.updated_by_member_id || a.creator_member_id
+      : a.updated_by_member_id || a.creator_member_id;
+    const actorMember = boot.members.find((m) => m.id === actorID);
+    const rowTime = isTrashedRow ? (a.deleted_at ?? a.updated_at) : a.updated_at;
     return (
       <button
         key={a.id}
@@ -430,9 +442,9 @@ export function ArtifactsView({
         }`}
       >
         <span className="text-fg-3 shrink-0">
-          {a.pinned ? <Pin className="size-3.5" /> : <FileText className="size-3.5" />}
+          {isTrashedRow ? <Trash2 className="size-3.5" /> : a.pinned ? <Pin className="size-3.5" /> : <FileText className="size-3.5" />}
         </span>
-        <span className="text-callout font-medium text-fg truncate flex-1 min-w-0">{a.title}</span>
+        <span className={`text-callout font-medium truncate flex-1 min-w-0 ${isTrashedRow ? "text-fg-2" : "text-fg"}`}>{a.title}</span>
         <span className="font-mono text-caption text-fg-3 w-8 text-right shrink-0">v{a.current_version}</span>
         <span className="hidden sm:flex w-10 items-center justify-end gap-1 text-caption text-fg-3 shrink-0 tabular">
           {a.message_count > 0 ? (
@@ -447,14 +459,17 @@ export function ArtifactsView({
         </span>
         <span className="flex items-center gap-1.5 sm:gap-2 w-20 sm:w-28 justify-end shrink-0">
           <MemberAvatar
-            id={editorID}
-            name={editorName}
-            kind={editorKind}
+            id={actorID}
+            name={actorName}
+            kind={actorKind}
             size="xs"
-            state={editorMember?.agent?.runtime_state}
+            state={actorMember?.agent?.runtime_state}
           />
-          <span className="tabular text-caption text-fg-3 truncate" title={formatTimestamp(a.updated_at)}>
-            {formatShortTime(a.updated_at)}
+          <span
+            className="tabular text-caption text-fg-3 truncate"
+            title={isTrashedRow ? `Deleted by ${actorName} · ${formatTimestamp(rowTime)}` : formatTimestamp(rowTime)}
+          >
+            {formatShortTime(rowTime)}
           </span>
         </span>
       </button>
@@ -479,6 +494,7 @@ export function ArtifactsView({
           options={[
             { value: "all", label: "All" },
             { value: "pinned", label: "Pinned" },
+            { value: "trash", label: "Trash" },
           ]}
         />
       </ViewHeader>
@@ -504,7 +520,7 @@ export function ArtifactsView({
         <span className="w-8 text-right shrink-0">Ver</span>
         <span className="hidden sm:inline-block w-10 text-right shrink-0" />
         <span className="hidden sm:inline-block w-28 text-right shrink-0">Channel</span>
-        <span className="w-20 sm:w-28 text-right shrink-0">Updated</span>
+        <span className="w-20 sm:w-28 text-right shrink-0">{filter === "trash" ? "Deleted" : "Updated"}</span>
       </div>
 
       <div className="flex-1 overflow-y-auto scroll-thin">
@@ -517,16 +533,26 @@ export function ArtifactsView({
             onRetry={() => void artifactsQ.refetch()}
           />
         ) : filtered.length === 0 ? (
-          <EmptyState
-            icon={<FileText />}
-            title={filter === "pinned" ? "No pinned artifacts" : "No artifacts yet"}
-            body="Create a shared Markdown document for specs, design guidelines, or postmortems that Humans and Agents can evolve together."
-            action={
-              <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setNewOpen(true)}>
-                New artifact
-              </Button>
-            }
-          />
+          filter === "trash" ? (
+            <EmptyState
+              icon={<Trash2 />}
+              title="Trash is empty"
+              body="Deleted artifacts — including documents removed by Agents — are kept here with their full revision history."
+            />
+          ) : (
+            <EmptyState
+              icon={<FileText />}
+              title={filter === "pinned" ? "No pinned artifacts" : "No artifacts yet"}
+              body="Create a shared Markdown document for specs, design guidelines, or postmortems that Humans and Agents can evolve together."
+              action={
+                <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setNewOpen(true)}>
+                  New artifact
+                </Button>
+              }
+            />
+          )
+        ) : filter === "trash" ? (
+          <div>{filtered.map(renderRow)}</div>
         ) : (
           <div>
             {pinnedItems.length > 0 && (
@@ -719,11 +745,14 @@ export function ArtifactDetail({
   const saveAct = useAction();
   const pinAct = useAction();
   const delAct = useAction();
+  const restoreAct = useAction();
+  const permDelAct = useAction();
   const shareAct = useAction();
 
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [diffMode, setDiffMode] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [permDeleteOpen, setPermDeleteOpen] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editSummary, setEditSummary] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -868,7 +897,34 @@ export function ArtifactDetail({
     if (!art) return;
     const ok = await delAct.run(() => api.deleteArtifact(spaceSlug, art.id));
     if (ok) {
-      toast("Artifact deleted", "success");
+      toast("Moved to Trash", "success");
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      onClose();
+    }
+  }
+
+  async function handleRestore() {
+    if (!art) return;
+    let restoredSlug = art.slug;
+    const ok = await restoreAct.run(async () => {
+      const res = await api.restoreArtifact(spaceSlug, art.id);
+      restoredSlug = res.artifact.slug;
+    });
+    if (ok) {
+      toast(restoredSlug !== art.slug ? `Restored as ${restoredSlug}` : "Artifact restored", "success");
+      void qc.invalidateQueries({ queryKey: ["artifact", spaceSlug, artifactID] });
+      void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    }
+  }
+
+  async function handlePermanentDelete() {
+    if (!art) return;
+    const ok = await permDelAct.run(() => api.deleteArtifact(spaceSlug, art.id, { permanent: true }));
+    if (ok) {
+      setPermDeleteOpen(false);
+      toast("Artifact deleted permanently", "success");
       void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
       void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
       onClose();
@@ -1013,6 +1069,8 @@ export function ArtifactDetail({
     </Menu>
   );
 
+  const isTrashed = Boolean(art?.deleted_at);
+  const deleterName = art?.deleted_by_display_name || "someone";
   const editorID = art?.updated_by_member_id || art?.creator_member_id || "";
   const editorName = art?.updated_by_display_name || art?.creator_display_name || "?";
   const editorKind = art?.updated_by_kind || art?.creator_kind || "human";
@@ -1143,17 +1201,21 @@ export function ArtifactDetail({
               >
                 Diff
               </Button>
-              <Button size="sm" variant="secondary" icon={<Pin />} loading={pinAct.busy} onClick={() => void togglePin()}>
-                {art.pinned ? "Pinned" : "Pin"}
-              </Button>
-              <Button
-                size="sm"
-                variant={editing ? "primary" : "secondary"}
-                icon={<Pencil />}
-                onClick={() => (editing ? setEditing(false) : startEdit())}
-              >
-                Edit
-              </Button>
+              {!isTrashed && (
+                <>
+                  <Button size="sm" variant="secondary" icon={<Pin />} loading={pinAct.busy} onClick={() => void togglePin()}>
+                    {art.pinned ? "Pinned" : "Pin"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={editing ? "primary" : "secondary"}
+                    icon={<Pencil />}
+                    onClick={() => (editing ? setEditing(false) : startEdit())}
+                  >
+                    Edit
+                  </Button>
+                </>
+              )}
               <IconButton label="Collapse to side panel" onClick={onCollapse ?? onClose}>
                 <Minimize2 />
               </IconButton>
@@ -1178,12 +1240,16 @@ export function ArtifactDetail({
               >
                 <Diff />
               </IconButton>
-              <IconButton label={art.pinned ? "Unpin artifact" : "Pin artifact"} active={art.pinned} onClick={() => void togglePin()}>
-                <Pin />
-              </IconButton>
-              <IconButton label="Edit artifact" active={editing} onClick={() => (editing ? setEditing(false) : startEdit())}>
-                <Pencil />
-              </IconButton>
+              {!isTrashed && (
+                <>
+                  <IconButton label={art.pinned ? "Unpin artifact" : "Pin artifact"} active={art.pinned} onClick={() => void togglePin()}>
+                    <Pin />
+                  </IconButton>
+                  <IconButton label="Edit artifact" active={editing} onClick={() => (editing ? setEditing(false) : startEdit())}>
+                    <Pencil />
+                  </IconButton>
+                </>
+              )}
               {onExpand && (
                 <IconButton label="Expand to main view" onClick={() => onExpand(art.id)}>
                   <Maximize2 />
@@ -1260,7 +1326,7 @@ export function ArtifactDetail({
                   <div className="flex items-center justify-between gap-2 pt-1">
                     {canDelete ? (
                       <Button type="button" size="sm" variant="danger" icon={<Trash2 />} loading={delAct.busy} onClick={() => void handleDelete()}>
-                        Delete
+                        Move to Trash
                       </Button>
                     ) : (
                       <span />
@@ -1277,6 +1343,42 @@ export function ArtifactDetail({
                 </form>
               ) : (
                 <>
+                  {isTrashed && art.deleted_at && (
+                    <div className="mb-4 px-3.5 py-2.5 rounded-control border border-line-strong bg-subtle/60 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Trash2 className="size-4 text-fg-3 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-footnote font-medium text-fg">
+                            In Trash · Deleted by {deleterName} {formatShortTime(art.deleted_at)}
+                          </div>
+                          <div className="text-caption text-fg-3">
+                            Read-only preview. Restore to edit or comment.
+                          </div>
+                        </div>
+                      </div>
+                      {canDelete && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<RotateCcw />}
+                            loading={restoreAct.busy}
+                            onClick={() => void handleRestore()}
+                          >
+                            Restore
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            icon={<Trash2 />}
+                            onClick={() => setPermDeleteOpen(true)}
+                          >
+                            Delete permanently
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="pb-3.5 border-b border-line">
                     <h2 className={mode === "expanded" ? "text-title font-semibold text-fg leading-snug" : "text-subhead font-semibold text-fg leading-snug"}>
                       {displayTitle}
@@ -1312,18 +1414,20 @@ export function ArtifactDetail({
                         </span>
                       </span>
                       <span className="flex-1" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShareTargetID(art.channel_id || shareableConvs[0]?.id || "");
-                          setShareOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 text-caption text-fg-3 hover:text-fg"
-                        title="Share card to a channel"
-                      >
-                        <Send className="size-3" />
-                        Share
-                      </button>
+                      {!isTrashed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShareTargetID(art.channel_id || shareableConvs[0]?.id || "");
+                            setShareOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-caption text-fg-3 hover:text-fg"
+                          title="Share card to a channel"
+                        >
+                          <Send className="size-3" />
+                          Share
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1358,29 +1462,31 @@ export function ArtifactDetail({
                           onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
                           onSelectArtifact={(idOrSlug) => onSelectTarget({ kind: "artifact", artifactID: idOrSlug })}
                         />
-                        <SelectionQuotePopover
-                          containerRef={bodyContainerRef}
-                          onAnnotate={(cap) => {
-                            setPendingAnnotation(cap);
-                            setReplyFocusNonce((n) => n + 1);
-                          }}
-                          onEdit={
-                            isLatestVersion
-                              ? (cap) => {
-                                  setPartialEdit({
-                                    oldText: cap.text,
-                                    newText: cap.text,
-                                    note: "",
-                                    replaceAll: false,
-                                  });
-                                }
-                              : undefined
-                          }
-                          onQuote={(selectedText) => {
-                            const quoted = formatQuoteMarkdown(selectedText);
-                            if (quoted) setQuoteInsert({ text: quoted, nonce: Date.now() });
-                          }}
-                        />
+                        {!isTrashed && (
+                          <SelectionQuotePopover
+                            containerRef={bodyContainerRef}
+                            onAnnotate={(cap) => {
+                              setPendingAnnotation(cap);
+                              setReplyFocusNonce((n) => n + 1);
+                            }}
+                            onEdit={
+                              isLatestVersion
+                                ? (cap) => {
+                                    setPartialEdit({
+                                      oldText: cap.text,
+                                      newText: cap.text,
+                                      note: "",
+                                      replaceAll: false,
+                                    });
+                                  }
+                                : undefined
+                            }
+                            onQuote={(selectedText) => {
+                              const quoted = formatQuoteMarkdown(selectedText);
+                              if (quoted) setQuoteInsert({ text: quoted, nonce: Date.now() });
+                            }}
+                          />
+                        )}
                       </div>
                     ) : (
                       <p className="text-footnote text-fg-4 italic">Empty document. Click Edit to start writing.</p>
@@ -1485,25 +1591,27 @@ export function ArtifactDetail({
                                   Outdated
                                 </span>
                               )}
-                              <button
-                                type="button"
-                                disabled={resolveAct.busy}
-                                onClick={() => void handleToggleResolve(m, !ann.resolved)}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-chip border border-line-strong bg-panel hover:bg-hover text-label text-fg-2 hover:text-fg transition-colors"
-                                title={ann.resolved ? "Reopen annotation" : "Mark resolved"}
-                              >
-                                {ann.resolved ? (
-                                  <>
-                                    <RotateCcw className="size-3" />
-                                    <span>Reopen</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Check className="size-3" />
-                                    <span>Resolve</span>
-                                  </>
-                                )}
-                              </button>
+                              {!isTrashed && (
+                                <button
+                                  type="button"
+                                  disabled={resolveAct.busy}
+                                  onClick={() => void handleToggleResolve(m, !ann.resolved)}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-chip border border-line-strong bg-panel hover:bg-hover text-label text-fg-2 hover:text-fg transition-colors"
+                                  title={ann.resolved ? "Reopen annotation" : "Mark resolved"}
+                                >
+                                  {ann.resolved ? (
+                                    <>
+                                      <RotateCcw className="size-3" />
+                                      <span>Reopen</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Check className="size-3" />
+                                      <span>Resolve</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           </div>
                           <CompactMessage
@@ -1531,39 +1639,41 @@ export function ArtifactDetail({
             </div>
           </div>
 
-          <div className={mode === "expanded" ? "border-t border-line bg-panel" : ""}>
-            <div className={mode === "expanded" ? "max-w-[740px] mx-auto" : ""}>
-              {pendingAnnotation && (
-                <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-control border border-line-strong bg-subtle/60 flex items-start gap-2">
-                  <MessageSquare className="size-3.5 text-accent-text shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-label font-medium text-fg-3">Annotating passage</div>
-                    <div className="text-footnote text-fg-2 line-clamp-2 border-l-2 border-accent pl-2 mt-0.5">
-                      {pendingAnnotation.text}
+          {!isTrashed && (
+            <div className={mode === "expanded" ? "border-t border-line bg-panel" : ""}>
+              <div className={mode === "expanded" ? "max-w-[740px] mx-auto" : ""}>
+                {pendingAnnotation && (
+                  <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-control border border-line-strong bg-subtle/60 flex items-start gap-2">
+                    <MessageSquare className="size-3.5 text-accent-text shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-label font-medium text-fg-3">Annotating passage</div>
+                      <div className="text-footnote text-fg-2 line-clamp-2 border-l-2 border-accent pl-2 mt-0.5">
+                        {pendingAnnotation.text}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      aria-label="Cancel annotation"
+                      onClick={() => setPendingAnnotation(null)}
+                      className="size-5 rounded-chip text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
+                    >
+                      <X className="size-3.5" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Cancel annotation"
-                    onClick={() => setPendingAnnotation(null)}
-                    className="size-5 rounded-chip text-fg-3 hover:text-fg hover:bg-hover flex items-center justify-center shrink-0"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </div>
-              )}
-              <ReplyBox
-                spaceSlug={spaceSlug}
-                draftKey={`artifact:${art.id}`}
-                placeholder={pendingAnnotation ? "Add inline annotation (supports @mentions)..." : "Comment on this artifact..."}
-                members={boot.members}
-                selfID={boot.current_member.id}
-                quoteInsert={quoteInsert}
-                focusNonce={replyFocusNonce}
-                onSend={handleSendComment}
-              />
+                )}
+                <ReplyBox
+                  spaceSlug={spaceSlug}
+                  draftKey={`artifact:${art.id}`}
+                  placeholder={pendingAnnotation ? "Add inline annotation (supports @mentions)..." : "Comment on this artifact..."}
+                  members={boot.members}
+                  selfID={boot.current_member.id}
+                  quoteInsert={quoteInsert}
+                  focusNonce={replyFocusNonce}
+                  onSend={handleSendComment}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -1652,6 +1762,38 @@ export function ArtifactDetail({
               </Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={permDeleteOpen}
+        onClose={() => setPermDeleteOpen(false)}
+        label="Delete artifact permanently"
+        title="Delete artifact permanently"
+        width={420}
+      >
+        {art && (
+          <div className="space-y-4">
+            <p className="text-callout text-fg-2 leading-relaxed">
+              This will permanently remove <span className="font-medium text-fg">{art.title}</span>, all{" "}
+              {art.current_version} revision{art.current_version === 1 ? "" : "s"}, and its comments. This action cannot be
+              undone.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setPermDeleteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                icon={<Trash2 />}
+                loading={permDelAct.busy}
+                onClick={() => void handlePermanentDelete()}
+              >
+                Delete permanently
+              </Button>
+            </div>
+          </div>
         )}
       </Modal>
 
