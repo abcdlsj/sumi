@@ -469,6 +469,7 @@ export function AgentWorkspace({
                 body={fileContent.content}
                 members={boot.members}
                 tasks={boot.tasks}
+                preserveLineBreaks={false}
                 onOpenWorkspaceFile={(p) => {
                   expandAncestors(p, includeHidden);
                   void openFile(p);

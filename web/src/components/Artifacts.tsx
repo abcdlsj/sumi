@@ -1458,6 +1458,7 @@ export function ArtifactDetail({
                           tasks={boot.tasks}
                           boot={boot}
                           selfID={boot.current_member.id}
+                          preserveLineBreaks={false}
                           onSelectMember={(member) => onSelectTarget(memberDetailTarget(member))}
                           onSelectTask={(tk) => onSelectTarget({ kind: "task", taskID: tk.id })}
                           onSelectArtifact={(idOrSlug) => onSelectTarget({ kind: "artifact", artifactID: idOrSlug })}

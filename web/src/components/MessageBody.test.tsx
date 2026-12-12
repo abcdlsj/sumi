@@ -562,4 +562,15 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     expect(writeText).toHaveBeenLastCalledWith("/Applications/Sumi.app/Contents/MacOS/Sumi");
     expect(absCopyBtn?.getAttribute("data-copied")).toBe("true");
   });
+
+  it("preserves single line breaks in chat messages by default and keeps CommonMark soft breaks when disabled", () => {
+    const body = "Line one\nLine two\nLine three";
+    const { container: chatContainer } = render(<MessageBody body={body} members={members} selfID={lisi.id} />);
+    expect(chatContainer.querySelectorAll("p br").length).toBe(2);
+
+    const { container: docContainer } = render(
+      <MessageBody body={body} members={members} selfID={lisi.id} preserveLineBreaks={false} />,
+    );
+    expect(docContainer.querySelectorAll("p br").length).toBe(0);
+  });
 });

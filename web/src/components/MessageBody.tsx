@@ -977,6 +977,29 @@ function isHtmlTag(node: MdastNode, re: RegExp): RegExpExecArray | null {
   return re.exec(node.value.trim());
 }
 
+function remarkSoftBreaks() {
+  return (tree: MdastNode) => {
+    const walk = (node: MdastNode) => {
+      if (!node.children || node.type === "code" || node.type === "inlineCode" || node.type === "html") return;
+      const next: MdastNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string" && child.value.includes("\n")) {
+          const parts = child.value.split(/\r?\n/);
+          parts.forEach((part, idx) => {
+            if (part) next.push({ type: "text", value: part });
+            if (idx < parts.length - 1) next.push({ type: "break" });
+          });
+        } else {
+          walk(child);
+          next.push(child);
+        }
+      }
+      node.children = next;
+    };
+    walk(tree);
+  };
+}
+
 function remarkDetails() {
   return (tree: MdastNode) => {
     function walk(node: MdastNode) {
@@ -1192,6 +1215,7 @@ export const MessageBody = memo(function MessageBody({
   onOpenLocalFile,
   highlightQuery,
   highlightCaseSensitive = false,
+  preserveLineBreaks = true,
 }: {
   body: string;
   members: Member[];
@@ -1210,6 +1234,7 @@ export const MessageBody = memo(function MessageBody({
   onOpenLocalFile?: (filePath: string) => void;
   highlightQuery?: string;
   highlightCaseSensitive?: boolean;
+  preserveLineBreaks?: boolean;
 }) {
   const effectiveArtifacts = artifacts ?? boot?.artifacts ?? EMPTY_ARTIFACTS;
   const membersRef = useRef(members);
@@ -1299,12 +1324,14 @@ export const MessageBody = memo(function MessageBody({
             clickableMemoryFile,
             clickableLocalFile,
           );
-    const list = [remarkGfm, remarkCjkFriendly, remarkDetails, refsPlugin];
+    const list = preserveLineBreaks
+      ? [remarkGfm, remarkCjkFriendly, remarkSoftBreaks, remarkDetails, refsPlugin]
+      : [remarkGfm, remarkCjkFriendly, remarkDetails, refsPlugin];
     if (highlightQuery) {
       list.push(createRemarkSearchHighlight(highlightQuery, highlightCaseSensitive));
     }
     return list;
-  }, [memberSig, taskSig, clickableFile, clickableMemoryFile, clickableLocalFile, resolvedSig, highlightQuery, highlightCaseSensitive]);
+  }, [memberSig, taskSig, clickableFile, clickableMemoryFile, clickableLocalFile, resolvedSig, highlightQuery, highlightCaseSensitive, preserveLineBreaks]);
 
   const onSelectMemberRef = useRef(onSelectMember);
   onSelectMemberRef.current = onSelectMember;

@@ -252,6 +252,7 @@ export function LocalFilePreviewModal({
               <MessageBody
                 body={file.content}
                 members={[]}
+                preserveLineBreaks={false}
                 highlightQuery={search.open ? search.query : ""}
                 highlightCaseSensitive={search.caseSensitive}
               />

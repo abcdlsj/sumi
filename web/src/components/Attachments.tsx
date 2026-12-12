@@ -966,6 +966,7 @@ function DocumentPreviewModal({
               <MessageBody
                 body={content}
                 members={[]}
+                preserveLineBreaks={false}
                 highlightQuery={search.open ? search.query : ""}
                 highlightCaseSensitive={search.caseSensitive}
               />
@@ -1229,7 +1230,7 @@ function InlineDocumentCard({
         >
           {md ? (
             <div className="px-3.5 py-2.5 text-callout leading-relaxed text-fg md">
-              <MessageBody body={preview.snippet} members={[]} />
+              <MessageBody body={preview.snippet} members={[]} preserveLineBreaks={false} />
             </div>
           ) : (
             <CodeBlock
