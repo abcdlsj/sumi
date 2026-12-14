@@ -20,6 +20,7 @@ import {
   Link2,
   Loader2,
   Maximize2,
+  Minimize2,
   RefreshCw,
   Search,
   WifiOff,
@@ -142,6 +143,7 @@ export function AgentWorkspace({
   const [copiedSelectedPath, setCopiedSelectedPath] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [htmlFullscreen, setHtmlFullscreen] = useState(false);
 
   const listSeqRef = useRef(0);
   const fileSeqRef = useRef(0);
@@ -241,16 +243,20 @@ export function AgentWorkspace({
   }, [initialFilePath, openNonce, member.id, includeHidden, expandAncestors, openFile]);
 
   useEffect(() => {
-    if (!fullscreen) return;
+    if (!fullscreen && !htmlFullscreen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        setFullscreen(false);
+        if (htmlFullscreen) {
+          setHtmlFullscreen(false);
+        } else {
+          setFullscreen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
+  }, [fullscreen, htmlFullscreen]);
 
   function refresh() {
     const openDirs = Object.entries(expanded)
@@ -427,6 +433,11 @@ export function AgentWorkspace({
           {isText && (
             <IconButton label={copiedFile ? "Copied" : "Copy file"} onClick={copyFileContent}>
               {copiedFile ? <Check className="text-work" /> : <Copy />}
+            </IconButton>
+          )}
+          {fullscreen && showingHtmlPreview && (
+            <IconButton label={htmlFullscreen ? "Exit fullscreen" : "Fullscreen preview"} onClick={() => setHtmlFullscreen((v) => !v)}>
+              {htmlFullscreen ? <Minimize2 /> : <Maximize2 />}
             </IconButton>
           )}
           {!fullscreen && (
@@ -688,6 +699,33 @@ export function AgentWorkspace({
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col min-h-0">{renderFileViewer(false)}</div>
               </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+      {htmlFullscreen &&
+        selectedFile &&
+        fileContent &&
+        isHtmlFile(selectedFile, fileContent.mime_type) &&
+        !fileContent.binary &&
+        fileContent.encoding !== "base64" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Fullscreen preview ${selectedFile.split("/").pop() ?? selectedFile}`}
+            className="fixed inset-0 z-[60] bg-panel flex flex-col overflow-hidden animate-fade-in"
+          >
+            <div className="h-11 px-4 border-b border-line bg-subtle/60 flex items-center justify-between gap-3 shrink-0">
+              <span className="text-callout font-semibold text-fg truncate" title={selectedFile}>
+                {selectedFile.split("/").pop() ?? selectedFile}
+              </span>
+              <IconButton label="Exit fullscreen" onClick={() => setHtmlFullscreen(false)}>
+                <Minimize2 />
+              </IconButton>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden bg-bg/40">
+              <HtmlPreview title={selectedFile.split("/").pop() ?? selectedFile} html={fileContent.content} />
             </div>
           </div>,
           document.body,

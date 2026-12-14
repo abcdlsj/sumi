@@ -69,6 +69,8 @@ export function HtmlPreview({
       title={title}
       srcDoc={html}
       sandbox="allow-scripts"
+      allow="fullscreen"
+      allowFullScreen
       referrerPolicy="no-referrer"
       className={className}
     />
@@ -789,6 +791,7 @@ function DocumentPreviewModal({
   const [loading, setLoading] = useState(initialContent === undefined || initialContent === null);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "code">(initialMode);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = api.attachmentURL(spaceSlug, attachment.id);
   const md = isMarkdownFile(attachment.name);
@@ -813,6 +816,8 @@ function DocumentPreviewModal({
   searchOpenRef.current = search.open;
   const closeSearchRef = useRef(search.closeSearch);
   closeSearchRef.current = search.closeSearch;
+  const fullscreenRef = useRef(isFullscreen);
+  fullscreenRef.current = isFullscreen;
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -822,6 +827,8 @@ function DocumentPreviewModal({
         e.stopPropagation();
         if (searchOpenRef.current) {
           closeSearchRef.current();
+        } else if (fullscreenRef.current) {
+          setIsFullscreen(false);
         } else {
           onCloseRef.current();
         }
@@ -874,12 +881,16 @@ function DocumentPreviewModal({
       aria-modal="true"
       aria-label={attachment.name}
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-6 animate-fade-in"
+      className={`fixed inset-0 z-50 bg-black/55 flex items-center justify-center animate-fade-in ${isFullscreen ? "p-0" : "p-6"}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full rounded-dialog bg-panel border border-line shadow-lg flex flex-col overflow-hidden animate-pop-in ${
-          showingHtmlPreview ? "max-w-[960px] h-[82vh]" : "max-w-[840px] max-h-[82vh]"
+        className={`w-full bg-panel shadow-lg flex flex-col overflow-hidden animate-pop-in ${
+          isFullscreen
+            ? "h-screen max-w-none max-h-none rounded-none border-0"
+            : showingHtmlPreview
+              ? "max-w-[960px] h-[82vh] rounded-dialog border border-line"
+              : "max-w-[840px] max-h-[82vh] rounded-dialog border border-line"
         }`}
       >
         <div className="h-12 px-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
@@ -953,6 +964,17 @@ function DocumentPreviewModal({
               <Download className="size-3.5" />
               Download
             </a>
+            {html && content !== null && (
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((v) => !v)}
+                aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+                title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen preview"}
+                className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center transition-colors"
+              >
+                {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

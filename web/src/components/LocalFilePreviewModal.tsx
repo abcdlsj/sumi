@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Code2, Copy, Eye, FileText, Search, X } from "lucide-react";
+import { Check, Code2, Copy, Eye, FileText, Maximize2, Minimize2, Search, X } from "lucide-react";
 import { api, type WorkspaceFileContent } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { HtmlPreview, isHtmlFile } from "./Attachments";
@@ -39,6 +39,7 @@ export function LocalFilePreviewModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
 
@@ -65,6 +66,8 @@ export function LocalFilePreviewModal({
   searchOpenRef.current = search.open;
   const closeSearchRef = useRef(search.closeSearch);
   closeSearchRef.current = search.closeSearch;
+  const fullscreenRef = useRef(isFullscreen);
+  fullscreenRef.current = isFullscreen;
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -74,6 +77,8 @@ export function LocalFilePreviewModal({
         e.stopPropagation();
         if (searchOpenRef.current) {
           closeSearchRef.current();
+        } else if (fullscreenRef.current) {
+          setIsFullscreen(false);
         } else {
           onCloseRef.current();
         }
@@ -92,6 +97,7 @@ export function LocalFilePreviewModal({
     setError(null);
     setFile(null);
     setViewMode("preview");
+    setIsFullscreen(false);
     api
       .readAgentLocalFile(spaceSlug, agentID, filePath)
       .then((res) => {
@@ -129,7 +135,7 @@ export function LocalFilePreviewModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className={`fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center ${isFullscreen ? "p-0" : "p-4 sm:p-6"}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${name}`}
@@ -138,8 +144,12 @@ export function LocalFilePreviewModal({
       }}
     >
       <div
-        className={`w-full rounded-card border border-line bg-panel shadow-2xl flex flex-col overflow-hidden ${
-          showingHtmlPreview ? "max-w-[960px] h-[86vh]" : "max-w-4xl max-h-[86vh]"
+        className={`w-full bg-panel shadow-2xl flex flex-col overflow-hidden ${
+          isFullscreen
+            ? "h-screen max-w-none max-h-none rounded-none border-0"
+            : showingHtmlPreview
+              ? "max-w-[960px] h-[86vh] rounded-card border border-line"
+              : "max-w-4xl max-h-[86vh] rounded-card border border-line"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -217,6 +227,18 @@ export function LocalFilePreviewModal({
               >
                 {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                 {copied ? "Copied" : "Copy"}
+              </button>
+            )}
+
+            {html && file && !file.binary && !isImage && (
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((v) => !v)}
+                aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+                title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen preview"}
+                className="size-7 rounded-chip text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center transition-colors"
+              >
+                {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
               </button>
             )}
 
