@@ -178,6 +178,23 @@ export interface AgentActivity {
   steps?: AgentActivityStep[];
 }
 
+/** Strips common Markdown syntax into a clean single-line plain-text preview. */
+export function stripMarkdownPreview(body: string): string {
+  return body
+    .replace(/\r\n/g, "\n")
+    .replace(/```[a-zA-Z0-9_+-]*\s*\n?([\s\S]*?)```/g, " $1 ")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt: string) => (alt.trim() ? alt : "[image]"))
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`+([^`]+)`+/g, "$1")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|(?:[-*+]|\d+\.)[ \t]+)+/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Strips internal driver error wrappers like "ryn[protocol_error/pi/run_turn]: " for compact UI labels. */
 function compactRetryReason(reason: string): string {
   return reason.replace(/^ryn\[[^\]]+\]:\s*/i, "").trim();

@@ -35,7 +35,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
+import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
@@ -753,7 +753,7 @@ function MessageComposer({
             <CornerUpLeft className="size-3.5 text-fg-3 shrink-0" />
             <span className="text-fg-3 shrink-0">Replying in thread to</span>
             <span className="font-semibold text-fg shrink-0">{replyTarget.author_display_name}</span>
-            <span className="truncate text-fg-3">{replyTarget.body_markdown.slice(0, 140)}</span>
+            <span className="truncate text-fg-3">{stripMarkdownPreview(replyTarget.body_markdown).slice(0, 140)}</span>
             <span className="flex-1" />
             <button
               type="button"

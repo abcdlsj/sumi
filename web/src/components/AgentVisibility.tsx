@@ -5,6 +5,7 @@ import {
   activityIsWarning,
   activityLabel,
   formatClock,
+  stripMarkdownPreview,
   type AgentReadProgress,
   type BootstrapData,
   type Member,
@@ -543,7 +544,7 @@ export function ThreadOutlineRail({
             Thread outline ({items.length})
           </div>
           {items.map((m) => {
-            const preview = m.body_markdown.replace(/\s+/g, " ").trim().slice(0, 80) || "(attachment)";
+            const preview = stripMarkdownPreview(m.body_markdown).slice(0, 80) || "(attachment)";
             return (
               <button
                 key={m.id}
