@@ -235,6 +235,7 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
   const [osName, setOsName] = useState<"macos" | "linux">("macos");
   const [serverURL, setServerURL] = useState(() => window.location.origin);
   const [issued, setIssued] = useState<string | null>(null);
+  const [includeInstall, setIncludeInstall] = useState(false);
   const [manual, setManual] = useState(false);
   const { busy, run } = useAction();
   const pairAction = useAction();
@@ -250,7 +251,7 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
   const anyOnline = computers.some((c) => c.connection_status === "online");
   const canPairThisComputer = Boolean(bridge && desktopQ.data && !desktopQ.data.has_computer_token);
   const effectiveServerURL = serverURL.trim().replace(/\/+$/, "") || window.location.origin;
-  const command = issued ? `sumi computer --server ${effectiveServerURL} --token ${issued}` : "";
+  const command = issued ? buildManualConnectCommand(effectiveServerURL, issued, includeInstall) : "";
 
   return (
     <div className="space-y-6">
@@ -271,7 +272,18 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
             placeholder="http://100.x.y.z:8087"
             hint="Edit if this machine reaches your server via Tailscale, LAN IP, or a public URL."
           />
-          <div className="text-callout font-medium text-fg">Run this on {compName}</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-callout font-medium text-fg">Run this on {compName}</div>
+            <label className="inline-flex items-center gap-1.5 text-caption text-fg-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeInstall}
+                onChange={(e) => setIncludeInstall(e.target.checked)}
+                className="size-3.5 rounded accent-[var(--accent)]"
+              />
+              Include install curl
+            </label>
+          </div>
           <div className="rounded-container border border-line bg-subtle p-3.5 flex items-start gap-3">
             <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
             <code className="flex-1 font-mono text-footnote break-all text-fg-2 leading-relaxed">{command}</code>
@@ -340,6 +352,15 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
               placeholder="http://100.x.y.z:8087"
               hint="Address the computer can reach (e.g. Tailscale or LAN IP). Computers connect outbound via WebSocket."
             />
+            <label className="inline-flex items-center gap-1.5 text-footnote text-fg-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeInstall}
+                onChange={(e) => setIncludeInstall(e.target.checked)}
+                className="size-3.5 rounded accent-[var(--accent)]"
+              />
+              Include install curl
+            </label>
             <Button type="submit" variant="secondary" loading={busy} icon={<Terminal />} className="w-full">
               Generate connect command
             </Button>
@@ -433,7 +454,7 @@ export function AgentStep({
 function buildManualConnectCommand(serverURL: string, token: string, includeInstall: boolean): string {
   const base = `sumi computer --server ${serverURL} --token ${token}`;
   if (!includeInstall) return base;
-  return `sh -c 'BIN=$(command -v sumi || [ -x "$HOME/.sumi/bin/sumi" ] && echo "$HOME/.sumi/bin/sumi"); if [ -z "$BIN" ]; then OS=$(uname -s | sed "s/Darwin/apple-darwin/;s/Linux/unknown-linux-gnu/"); ARCH=$(uname -m | sed "s/arm64/aarch64/;s/amd64/x86_64/"); VER=$(curl -fsSL https://github.com/abcdlsj/sumi/releases/latest/download/latest.json | sed -n "s/.*\\"version\\"[[:space:]]*:[[:space:]]*\\"\\([^\\"]*\\)\\".*/\\1/p" | head -n 1); mkdir -p "$HOME/.sumi/releases/v$VER" "$HOME/.sumi/bin"; curl -fsSL "https://github.com/abcdlsj/sumi/releases/download/v$VER/sumi-$VER-$ARCH-$OS" -o "$HOME/.sumi/releases/v$VER/sumi"; chmod +x "$HOME/.sumi/releases/v$VER/sumi"; ln -sfn "$HOME/.sumi/releases/v$VER/sumi" "$HOME/.sumi/bin/sumi"; BIN="$HOME/.sumi/bin/sumi"; fi; exec "$BIN" computer --server "${serverURL}" --token "${token}"'`;
+  return `sh -c 'set -e; BIN=$(command -v sumi 2>/dev/null || true); [ -n "$BIN" ] || [ ! -x "$HOME/.sumi/bin/sumi" ] || BIN="$HOME/.sumi/bin/sumi"; if [ -z "$BIN" ]; then OS=$(uname -s | sed "s/Darwin/apple-darwin/;s/Linux/unknown-linux-gnu/"); ARCH=$(uname -m | sed "s/arm64/aarch64/;s/amd64/x86_64/"); VER=$(curl -fsSL https://github.com/abcdlsj/sumi/releases/latest/download/latest.json | sed -n "s/.*\\"version\\"[[:space:]]*:[[:space:]]*\\"\\([^\\"]*\\)\\".*/\\1/p" | head -n 1); mkdir -p "$HOME/.sumi/releases/v$VER" "$HOME/.sumi/bin"; curl -fsSL "https://github.com/abcdlsj/sumi/releases/download/v$VER/sumi-$VER-$ARCH-$OS" -o "$HOME/.sumi/releases/v$VER/sumi"; chmod +x "$HOME/.sumi/releases/v$VER/sumi"; ln -sfn "$HOME/.sumi/releases/v$VER/sumi" "$HOME/.sumi/bin/sumi"; BIN="$HOME/.sumi/bin/sumi"; fi; exec "$BIN" computer --server "${serverURL}" --token "${token}"'`;
 }
 
 /**
@@ -611,7 +632,7 @@ export function ConnectComputerModal({
                     onChange={(e) => setIncludeInstall(e.target.checked)}
                     className="size-3.5 rounded accent-[var(--accent)]"
                   />
-                  Include auto-install
+                  Include install curl
                 </label>
               </div>
               <div className="rounded-container border border-line bg-subtle p-3 flex items-start gap-2.5">
@@ -857,18 +878,29 @@ export function ConnectComputerModal({
                   placeholder="http://100.x.y.z:8087"
                   hint="Reachable address from that machine (Tailscale IP, LAN IP, or domain)."
                 />
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <Button type="button" variant="ghost" disabled={manualAction.busy} onClick={onClose}>
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    loading={manualAction.busy}
-                    disabled={!compName.trim()}
-                    icon={<Terminal />}
-                  >
-                    Generate command
-                  </Button>
+                <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
+                  <label className="inline-flex items-center gap-1.5 text-footnote text-fg-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeInstall}
+                      onChange={(e) => setIncludeInstall(e.target.checked)}
+                      className="size-3.5 rounded accent-[var(--accent)]"
+                    />
+                    <span>Include install curl</span>
+                  </label>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <Button type="button" variant="ghost" disabled={manualAction.busy} onClick={onClose}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      loading={manualAction.busy}
+                      disabled={!compName.trim()}
+                      icon={<Terminal />}
+                    >
+                      Generate command
+                    </Button>
+                  </div>
                 </div>
               </form>
             )}

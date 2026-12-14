@@ -248,4 +248,25 @@ describe("Onboarding", () => {
     });
     expect(onConnected).toHaveBeenCalledTimes(1);
   });
+
+  it("includes download/install curl in generated command when checkbox is checked before generating", async () => {
+    vi.spyOn(api, "pairComputer").mockResolvedValue({
+      computer: { id: "c-2", owner_member_id: "m", name: "fresh-linux", hostname: "fresh-linux", os: "linux", connection_status: "offline", created_at: "" },
+      token: "tok-install",
+    });
+
+    wrap(<ConnectComputerModal open spaceSlug="li-si-studio" onClose={noop} />);
+
+    fireEvent.change(screen.getByLabelText("Computer name"), { target: { value: "fresh-linux" } });
+    fireEvent.change(screen.getByLabelText("Server URL"), { target: { value: "http://100.64.0.1:8087" } });
+    fireEvent.click(screen.getByLabelText("Include install curl"));
+    fireEvent.click(screen.getByRole("button", { name: "Generate command" }));
+
+    const cmd = await screen.findByText(/curl -fsSL https:\/\/github\.com\/abcdlsj\/sumi\/releases\/latest\/download\/latest\.json/);
+    expect(cmd.textContent).toContain('--server "http://100.64.0.1:8087" --token "tok-install"');
+
+    // Unchecking on the generated view switches back to the plain command.
+    fireEvent.click(screen.getByLabelText("Include install curl"));
+    expect(screen.getByText("sumi computer --server http://100.64.0.1:8087 --token tok-install")).toBeTruthy();
+  });
 });
