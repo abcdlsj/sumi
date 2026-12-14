@@ -9,6 +9,16 @@ struct ContentView: View {
     @State private var webError: String?
     @State private var webReloadToken = UUID()
     @State private var webResumeToken = UUID()
+    @State private var autoRetryCount = 0
+    @State private var autoRetryTask: Task<Void, Never>?
+    @State private var resumeTask: Task<Void, Never>?
+
+    private static let maxAutoRetries = 3
+    private static let autoRetryDelaysNs: [UInt64] = [
+        800_000_000,
+        1_600_000_000,
+        3_000_000_000,
+    ]
 
     private var showLaunchOverlay: Bool {
         guard store.activeURL != nil else { return false }
@@ -34,7 +44,7 @@ struct ContentView: View {
                         isReady: $webReady,
                         loadError: $webError,
                         onSwitchServer: { showSwitcher = true },
-                        onReload: retryConnection
+                        onReload: manualRetryConnection
                     )
 
                     if showLaunchOverlay {
@@ -43,7 +53,7 @@ struct ContentView: View {
                             store: store,
                             tailnet: tailnet,
                             webError: webError,
-                            onRetry: retryConnection,
+                            onRetry: manualRetryConnection,
                             onSwitchServer: { showSwitcher = true }
                         )
                         .transition(.opacity)
@@ -61,24 +71,46 @@ struct ContentView: View {
             }
         }
         .onChange(of: store.activeURL) { _ in
+            cancelAutoRetry()
+            autoRetryCount = 0
             webReady = false
             webError = nil
         }
         .onChange(of: store.lastConnectedToken) { _ in
+            cancelAutoRetry()
+            autoRetryCount = 0
             webReady = false
             webError = nil
             webReloadToken = UUID()
         }
+        .onChange(of: webReady) { ready in
+            if ready {
+                cancelAutoRetry()
+                autoRetryCount = 0
+            }
+        }
+        .onChange(of: webError) { err in
+            guard err != nil, store.activeURL != nil else { return }
+            handleWebLoadError()
+        }
         .onChange(of: tailnet.enabled) { _ in
+            cancelAutoRetry()
+            autoRetryCount = 0
             webReady = false
             webError = nil
             store.prepareActiveConnectionIfNeeded()
         }
+        .onChange(of: tailnet.status.proxyURL) { nextProxy in
+            store.syncProxyURL(nextProxy)
+        }
         .onChange(of: tailnet.status.isReady) { ready in
             guard ready, store.activeURL != nil else { return }
+            store.syncProxyURL(tailnet.status.proxyURL)
             if store.webViewURL == nil {
                 store.prepareActiveConnectionIfNeeded()
-            } else if store.tailnetPrepError != nil || webError != nil {
+            } else if store.tailnetPrepError != nil || webError != nil || !webReady {
+                cancelAutoRetry()
+                autoRetryCount = 0
                 store.tailnetPrepError = nil
                 webError = nil
                 webReady = false
@@ -95,23 +127,73 @@ struct ContentView: View {
         }
     }
 
-    private func handleForegroundResume() {
-        tailnet.handleForegroundResume()
-        guard store.activeURL != nil else { return }
-        if store.tailnetPrepError != nil || webError != nil || (tailnet.enabled && store.webViewURL == nil) {
+    private func cancelAutoRetry() {
+        autoRetryTask?.cancel()
+        autoRetryTask = nil
+    }
+
+    private func handleWebLoadError() {
+        // If Built-in Tailnet is still starting or recovering, keep the smooth connecting
+        // state instead of flashing a red failure card; onChange(tailnet.status.isReady)
+        // will reload automatically the moment the tunnel comes up.
+        if tailnet.enabled && !tailnet.status.isReady {
+            webError = nil
+            return
+        }
+        guard autoRetryCount < Self.maxAutoRetries else { return }
+
+        let delayNs = Self.autoRetryDelaysNs[min(autoRetryCount, Self.autoRetryDelaysNs.count - 1)]
+        autoRetryCount += 1
+        webError = nil
+        cancelAutoRetry()
+        autoRetryTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, store.activeURL != nil, !webReady else { return }
             retryConnection()
-        } else if webReady {
-            webResumeToken = UUID()
+        }
+    }
+
+    private func handleForegroundResume() {
+        resumeTask?.cancel()
+        resumeTask = Task { @MainActor in
+            await tailnet.resumeAsync()
+            guard !Task.isCancelled, store.activeURL != nil else { return }
+            store.syncProxyURL(tailnet.status.proxyURL)
+
+            if store.tailnetPrepError != nil || webError != nil || (tailnet.enabled && store.webViewURL == nil) {
+                cancelAutoRetry()
+                autoRetryCount = 0
+                retryConnection()
+            } else if !webReady {
+                if !tailnet.enabled || tailnet.status.isReady {
+                    webReloadToken = UUID()
+                }
+            } else {
+                webResumeToken = UUID()
+            }
         }
     }
 
     private func handleNetworkChange() {
         guard store.activeURL != nil else { return }
+        store.syncProxyURL(tailnet.status.proxyURL)
         if store.tailnetPrepError != nil || webError != nil {
+            cancelAutoRetry()
+            autoRetryCount = 0
             retryConnection()
-        } else if webReady {
+        } else if !webReady {
+            if !tailnet.enabled || tailnet.status.isReady {
+                webReloadToken = UUID()
+            }
+        } else {
             webResumeToken = UUID()
         }
+    }
+
+    private func manualRetryConnection() {
+        cancelAutoRetry()
+        autoRetryCount = 0
+        retryConnection()
     }
 
     private func retryConnection() {

@@ -73,6 +73,26 @@ type TargetResult struct {
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type origPathKey struct{}
+type recoveryProbeKey struct{}
+
+func isRecoveryProbe(ctx context.Context) bool {
+	v, _ := ctx.Value(recoveryProbeKey{}).(bool)
+	return v
+}
+
+// mergeDialContext cancels when either request ctx or manager watchCtx is canceled,
+// so in-flight tsnet dials unblock immediately when tsnet restarts in-place.
+func mergeDialContext(reqCtx, watchCtx context.Context) (context.Context, context.CancelFunc) {
+	if watchCtx == nil {
+		return reqCtx, func() {}
+	}
+	ctx, cancel := context.WithCancel(reqCtx)
+	stop := context.AfterFunc(watchCtx, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
 
 // Manager owns the user-space tsnet.Server and the loopback HTTP reverse proxy.
 type Manager struct {
@@ -99,6 +119,10 @@ type Manager struct {
 	status      Status
 	notifyCh    chan struct{}
 	prewarmed   string
+
+	// Recovery state for self-healing defunct tsnet sockets after suspension or network drops.
+	recovering    bool
+	lastRecoverAt time.Time
 
 	// Direct-race state: when the target is directly reachable (e.g. home Wi-Fi or system VPN),
 	// traffic bypasses tsnet startup latency while tsnet warms up in the background as failover.
@@ -479,6 +503,8 @@ func (m *Manager) Stop() error {
 	m.directOK = false
 	m.directTarget = ""
 	m.directRaced = ""
+	m.recovering = false
+	m.lastRecoverAt = time.Time{}
 	m.status = Status{State: StateStopped}
 	m.broadcastLocked()
 	m.mu.Unlock()
@@ -551,7 +577,7 @@ func (m *Manager) Resume() Status {
 		go m.probeDirect(gen, watchCtx, target, true)
 	}
 	if isRunning && target != nil && transport != nil && watchCtx != nil {
-		go m.verifyAndRecoverUpstream(gen, watchCtx, target, transport)
+		m.triggerRecovery(gen, true)
 	}
 	return m.Status()
 }
@@ -618,12 +644,50 @@ func (m *Manager) rebindProxyListener(gen uint64) {
 	}()
 }
 
-// verifyAndRecoverUpstream probes the upstream server after foreground resume.
+// triggerRecovery starts verifyAndRecoverUpstream if tsnet is currently running and no
+// recovery probe is already in flight. When force is false (reactive dial failure), it
+// debounces probes to at most once every 10 seconds to avoid restart loops when the upstream
+// server itself is offline. Returns true if a recovery probe is running (newly started or already active).
+func (m *Manager) triggerRecovery(gen uint64, force bool) bool {
+	m.mu.Lock()
+	if m.startGen != gen || m.starting || m.status.State != StateRunning || m.target == nil || m.transport == nil || m.watchCtx == nil {
+		already := m.recovering
+		m.mu.Unlock()
+		return already
+	}
+	if m.recovering {
+		m.mu.Unlock()
+		return true
+	}
+	if !force && !m.lastRecoverAt.IsZero() && time.Since(m.lastRecoverAt) < 10*time.Second {
+		m.mu.Unlock()
+		return false
+	}
+	m.recovering = true
+	m.lastRecoverAt = time.Now()
+	watchCtx := m.watchCtx
+	target := m.target
+	transport := m.transport
+	m.mu.Unlock()
+
+	go m.verifyAndRecoverUpstream(gen, watchCtx, target, transport)
+	return true
+}
+
+// verifyAndRecoverUpstream probes the upstream server after foreground resume or dial failure.
 // If the probe succeeds, a warm keep-alive connection is ready for WKWebView;
 // if it fails while tsnet claims Running (defunct UDP/DERP sockets after iOS suspension),
 // it restarts tsnet.Server in-place without disrupting the loopback proxy origin.
 func (m *Manager) verifyAndRecoverUpstream(gen uint64, watchCtx context.Context, target *url.URL, transport *http.Transport) {
-	ctx, cancel := context.WithTimeout(watchCtx, 3*time.Second)
+	defer func() {
+		m.mu.Lock()
+		m.recovering = false
+		m.broadcastLocked()
+		m.mu.Unlock()
+	}()
+
+	probeBase := context.WithValue(watchCtx, recoveryProbeKey{}, true)
+	ctx, cancel := context.WithTimeout(probeBase, 2500*time.Millisecond)
 	defer cancel()
 
 	probeURL := *target
@@ -689,6 +753,7 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
+	waitedRecovery := false
 
 	for {
 		m.mu.RLock()
@@ -698,6 +763,7 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 		lastErr := m.status.LastError
 		srv := m.srv
 		tsDial := m.dialTSNet
+		watchCtx := m.watchCtx
 		ch := m.notifyCh
 		m.mu.RUnlock()
 
@@ -721,26 +787,56 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 		}
 
 		if state == StateRunning && (srv != nil || tsDial != nil) {
+			dialCtx, cancelDial := mergeDialContext(ctx, watchCtx)
 			var conn net.Conn
 			var err error
 			if tsDial != nil {
-				conn, err = tsDial(ctx, network, addr)
+				conn, err = tsDial(dialCtx, network, addr)
 			} else {
-				conn, err = srv.Dial(ctx, network, addr)
+				conn, err = srv.Dial(dialCtx, network, addr)
 			}
+			cancelDial()
 			if err == nil {
 				return conn, nil
 			}
 			if ctx.Err() != nil {
 				return nil, err
 			}
+			if isRecoveryProbe(ctx) {
+				return nil, err
+			}
 			// If tsnet is restarting in-place (e.g. verifyAndRecoverUpstream after iOS
 			// background suspension) or Direct Race just succeeded, loop and wait for recovery.
 			m.mu.RLock()
-			recovering := m.startGen != gen || m.starting || m.status.State == StateStarting ||
+			restarting := m.startGen != gen || m.starting || m.status.State == StateStarting ||
 				(m.directOK && m.target != nil && m.directTarget == m.target.String())
 			m.mu.RUnlock()
-			if recovering {
+			if restarting {
+				continue
+			}
+			// If a dial fails while tsnet claims Running, trigger/await a recovery probe once
+			// so transient defunct sockets after iOS suspension heal transparently instead of 502.
+			if !waitedRecovery && m.triggerRecovery(gen, false) {
+				waitedRecovery = true
+				for {
+					m.mu.RLock()
+					restarted := m.startGen != gen || m.starting || m.status.State == StateStarting ||
+						(m.directOK && m.target != nil && m.directTarget == m.target.String())
+					stillProbing := m.recovering
+					waitCh := m.notifyCh
+					m.mu.RUnlock()
+					if restarted {
+						break
+					}
+					if !stillProbing {
+						return nil, err
+					}
+					select {
+					case <-waitCh:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
 				continue
 			}
 			return nil, err

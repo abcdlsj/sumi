@@ -829,6 +829,9 @@ export function Workbench({
       }
     };
 
+    let retryTimer: number | null = null;
+    let retryAttempt = 0;
+
     const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
@@ -836,7 +839,26 @@ export function Workbench({
       }
     };
 
+    const clearRetryTimer = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (retryTimer !== null) return;
+      const delayMs = Math.min(1000 * 2 ** retryAttempt, 10000);
+      retryAttempt = Math.min(retryAttempt + 1, 5);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        if (document.visibilityState === "hidden") return;
+        connect();
+      }, delayMs);
+    };
+
     const connect = () => {
+      clearRetryTimer();
       if (es) {
         es.onopen = null;
         es.onerror = null;
@@ -846,6 +868,8 @@ export function Workbench({
       next.onopen = () => {
         if (es !== next) return;
         clearReconnectTimer();
+        clearRetryTimer();
+        retryAttempt = 0;
         if (dropped) {
           dropped = false;
           setReconnecting(false);
@@ -862,6 +886,12 @@ export function Workbench({
             if (dropped) setReconnecting(true);
           }, 1800);
         }
+        // WebKit/Safari permanently closes EventSource (readyState === CLOSED) on HTTP 502/503
+        // from a recovering Tailnet proxy instead of auto-retrying; rebuild it with backoff.
+        const closedState = typeof EventSource !== "undefined" && typeof EventSource.CLOSED === "number" ? EventSource.CLOSED : 2;
+        if (next.readyState === closedState) {
+          scheduleReconnect();
+        }
       };
       for (const ev of SSE_EVENTS) next.addEventListener(ev, handleEvent(ev));
       es = next;
@@ -872,6 +902,8 @@ export function Workbench({
       if (now - lastResumeAt < 400) return;
       lastResumeAt = now;
       clearReconnectTimer();
+      clearRetryTimer();
+      retryAttempt = 0;
       dropped = false;
       setReconnecting(false);
       invalidateAll();
@@ -905,6 +937,7 @@ export function Workbench({
       if (stateTimer !== null) window.clearTimeout(stateTimer);
       if (msgSyncTimer !== null) window.clearTimeout(msgSyncTimer);
       clearReconnectTimer();
+      clearRetryTimer();
       setReconnecting(false);
       if (es) {
         es.onopen = null;

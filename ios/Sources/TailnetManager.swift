@@ -207,15 +207,16 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
 
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let iface = path.availableInterfaces.map { "\($0.type)" }.sorted().joined(separator: ",")
-            let sig = "\(path.status):\(iface)"
+            let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
+            let sig = "\(path.status):\(iface):\(gateways):\(path.isExpensive)"
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let prev = self.lastNetworkSignature
                 self.lastNetworkSignature = sig
-                // Ignore the initial snapshot on launch; only react to real interface/reachability transitions.
+                // Ignore the initial snapshot on launch; only react to real interface/gateway transitions.
                 guard prev != nil, prev != sig, path.status == .satisfied else { return }
+                await self.resumeAsync()
                 self.networkChangeToken = UUID()
-                self.handleForegroundResume()
             }
         }
         pathMonitor.start(queue: pathMonitorQueue)
@@ -344,21 +345,27 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     /// Evicts stale pooled sockets, updates system proxy settings, re-probes direct/tsnet
     /// paths, and ensures status polling is active when returning from background or switching networks.
     func handleForegroundResume() {
+        Task {
+            await resumeAsync()
+        }
+    }
+
+    /// Async variant that completes the native SumiTailnetResume() call (including loopback listener
+    /// rebinding and idle socket eviction) before callers trigger WKWebView resume or reload.
+    func resumeAsync() async {
         guard enabled, Self.isAvailable else { return }
         if status.state == "stopped" || status.state == "error" {
             start()
             return
         }
         let proxy = Self.detectSystemHTTPProxy()
-        Task {
-            let next = await Task.detached(priority: .userInitiated) {
-                Self.callSetSystemProxy(proxy)
-                return Self.callResume()
-            }.value
-            self.applyStatus(next)
-            if self.pollTask == nil {
-                self.startPolling()
-            }
+        let next = await Task.detached(priority: .userInitiated) {
+            Self.callSetSystemProxy(proxy)
+            return Self.callResume()
+        }.value
+        self.applyStatus(next)
+        if self.pollTask == nil {
+            self.startPolling()
         }
     }
 

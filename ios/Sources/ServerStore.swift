@@ -88,6 +88,15 @@ final class ServerStore: ObservableObject {
         return host
     }
 
+    func syncProxyURL(_ raw: String?) {
+        guard tailnet.enabled,
+              activeURL != nil,
+              let raw, !raw.isEmpty,
+              let url = URL(string: raw),
+              proxyURL != url else { return }
+        proxyURL = url
+    }
+
     func prepareActiveConnectionIfNeeded() {
         guard let activeURL else {
             proxyURL = nil

@@ -113,7 +113,10 @@ private struct SumiWebView: UIViewRepresentable {
 
         if context.coordinator.lastResumeToken != resumeToken {
             context.coordinator.lastResumeToken = resumeToken
-            if isReady && webView.url != nil {
+            if context.coordinator.needsReloadOnResume || webView.url == nil {
+                context.coordinator.needsReloadOnResume = false
+                webView.load(URLRequest(url: url))
+            } else if isReady {
                 webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('sumi:resume'));")
             }
         }
@@ -172,6 +175,7 @@ private struct SumiWebView: UIViewRepresentable {
         var loadedDisplayURL: URL?
         var lastReloadToken: UUID?
         var lastResumeToken: UUID?
+        var needsReloadOnResume = false
         @Binding var isReady: Bool
         @Binding var loadError: String?
         var onSwitchServer: () -> Void
@@ -265,11 +269,17 @@ private struct SumiWebView: UIViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             // iOS jetsams backgrounded WKWebView content processes under memory pressure;
-            // recover automatically instead of showing a blank page on return.
+            // if the app is still backgrounded, defer the reload until foreground resume finishes
+            // so we don't fire a doomed request against suspended sockets.
             DispatchQueue.main.async {
                 self.isReady = false
                 self.loadError = nil
-                self.onReload()
+                if UIApplication.shared.applicationState == .active {
+                    self.needsReloadOnResume = false
+                    self.onReload()
+                } else {
+                    self.needsReloadOnResume = true
+                }
             }
         }
 

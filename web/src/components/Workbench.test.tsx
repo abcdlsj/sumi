@@ -103,7 +103,11 @@ const sampleBoot: BootstrapData = {
 };
 
 class MockEventSource {
+  static CLOSED = 2;
   static latest: MockEventSource | null = null;
+  readyState = 1;
+  onopen: ((e: Event) => void) | null = null;
+  onerror: ((e: Event) => void) | null = null;
   listeners = new Map<string, Set<(e: Event) => void>>();
   constructor() {
     MockEventSource.latest = this;
@@ -120,7 +124,9 @@ class MockEventSource {
     const ev = new MessageEvent(type, { data: JSON.stringify(data) });
     for (const cb of this.listeners.get(type) ?? []) cb(ev);
   }
-  close() {}
+  close() {
+    this.readyState = MockEventSource.CLOSED;
+  }
 }
 
 describe("Workbench", () => {
@@ -282,6 +288,25 @@ describe("Workbench", () => {
 
     await waitFor(() => expect(MockEventSource.latest).not.toBe(firstES));
     await waitFor(() => expect(bootSpy.mock.calls.length).toBeGreaterThan(callsBefore));
+  });
+
+  it("recreates EventSource with backoff when WebKit closes it on HTTP 502/503 error", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("complementary", { name: "Sidebar" });
+    const firstES = MockEventSource.latest;
+    expect(firstES).not.toBeNull();
+
+    // Simulate WebKit permanently closing EventSource on HTTP 502 from a recovering proxy.
+    firstES!.readyState = MockEventSource.CLOSED;
+    firstES!.onerror?.(new Event("error"));
+
+    await waitFor(() => expect(MockEventSource.latest).not.toBe(firstES), { timeout: 2500 });
   });
 
   it("toggles sidebar with Cmd+B, opens shortcuts with Cmd+/, and searches messages in Cmd+K", async () => {

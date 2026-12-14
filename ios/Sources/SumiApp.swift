@@ -6,6 +6,7 @@ struct SumiApp: App {
     @StateObject private var store: ServerStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var backgroundedAt: Date?
+    @State private var inactiveAt: Date?
     @State private var foregroundResumeToken = UUID()
 
     init() {
@@ -21,14 +22,22 @@ struct SumiApp: App {
                     switch phase {
                     case .background:
                         backgroundedAt = Date()
+                        inactiveAt = nil
+                    case .inactive:
+                        if inactiveAt == nil {
+                            inactiveAt = Date()
+                        }
                     case .active:
-                        if backgroundedAt != nil {
+                        let awayLongEnough = inactiveAt.map { Date().timeIntervalSince($0) >= 5 } ?? false
+                        if backgroundedAt != nil || awayLongEnough {
                             backgroundedAt = nil
+                            inactiveAt = nil
                             foregroundResumeToken = UUID()
                         } else {
+                            inactiveAt = nil
                             tailnet.refreshNow()
                         }
-                    default:
+                    @unknown default:
                         break
                     }
                 }
