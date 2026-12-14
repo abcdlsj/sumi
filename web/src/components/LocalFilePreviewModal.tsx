@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Code2, Copy, Eye, FileText, Search, X } from "lucide-react";
 import { api, type WorkspaceFileContent } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
+import { HtmlPreview, isHtmlFile } from "./Attachments";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { DocumentSearchBar, useDocumentSearch } from "./DocumentSearchBar";
 import { MessageBody } from "./MessageBody";
@@ -48,9 +49,12 @@ export function LocalFilePreviewModal({
   const displayPath = file?.path || filePath;
   const name = baseName(displayPath);
   const md = isMarkdownPath(name);
+  const html = isHtmlFile(name, file?.mime_type);
+  const hasPreviewToggle = md || html;
   const lang = languageFromPath(name);
   const isImage = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("image/"));
-  const canSearch = Boolean(file && !file.binary && !isImage && !loading && !error);
+  const showingHtmlPreview = Boolean(file && !file.binary && !isImage && html && viewMode === "preview");
+  const canSearch = Boolean(file && !file.binary && !isImage && !showingHtmlPreview && !loading && !error);
 
   const search = useDocumentSearch({
     enabled: canSearch,
@@ -134,7 +138,9 @@ export function LocalFilePreviewModal({
       }}
     >
       <div
-        className="w-full max-w-4xl max-h-[86vh] rounded-card border border-line bg-panel shadow-2xl flex flex-col overflow-hidden"
+        className={`w-full rounded-card border border-line bg-panel shadow-2xl flex flex-col overflow-hidden ${
+          showingHtmlPreview ? "max-w-[960px] h-[86vh]" : "max-w-4xl max-h-[86vh]"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-2.5 border-b border-line bg-subtle/60 flex items-center justify-between gap-3 shrink-0">
@@ -162,7 +168,7 @@ export function LocalFilePreviewModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {md && file && !file.binary && !isImage && (
+            {hasPreviewToggle && file && !file.binary && !isImage && (
               <div className="p-0.5 rounded-chip bg-subtle border border-line inline-flex items-center">
                 <button
                   type="button"
@@ -227,7 +233,7 @@ export function LocalFilePreviewModal({
 
         {canSearch && <DocumentSearchBar search={search} placeholder={`Find in ${name}…`} />}
 
-        <div ref={contentScrollRef} className="flex-1 min-h-0 overflow-y-auto bg-card">
+        <div ref={contentScrollRef} className={`flex-1 min-h-0 bg-card ${showingHtmlPreview ? "overflow-hidden" : "overflow-y-auto"}`}>
           {loading ? (
             <div className="p-8 text-center text-footnote text-fg-3 font-mono">Loading preview…</div>
           ) : error ? (
@@ -247,6 +253,8 @@ export function LocalFilePreviewModal({
                 className="max-w-full max-h-[70vh] rounded-container border border-line object-contain"
               />
             </div>
+          ) : showingHtmlPreview && file ? (
+            <HtmlPreview title={name} html={file.content} />
           ) : file && md && viewMode === "preview" ? (
             <div className="p-5 sm:p-6 max-w-none text-[length:var(--msg-font-size)] text-fg md md-doc">
               <MessageBody
