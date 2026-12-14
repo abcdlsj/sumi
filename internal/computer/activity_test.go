@@ -49,11 +49,11 @@ func TestTurnActivityReportsToolsAndStallOnce(t *testing.T) {
 		t.Fatalf("tracker must be in stalled state")
 	}
 
-	// Any runtime event clears the stall; finishing the tool clears the activity.
+	// Any runtime event clears the stall; finishing the tool clears the active tool while retaining turn steps.
 	ta.Observe(driver.Activity{ToolCallID: "t1", Tool: "execute", Done: true})
 	got = log.snapshot()
-	if last := got[len(got)-1]; last != nil {
-		t.Fatalf("finished tool must clear activity, got %+v", last)
+	if last := got[len(got)-1]; last == nil || last.Tool != "" || last.StalledSeconds != 0 || len(last.Steps) != 1 || last.Steps[0].Status != "done" {
+		t.Fatalf("finished tool must clear active tool and record completed step, got %+v", last)
 	}
 
 	ta.Close()
@@ -96,5 +96,34 @@ func TestSanitizeActivityNormalizesAndBoundsTool(t *testing.T) {
 	}
 	if domain.SanitizeActivity(&domain.AgentActivity{Tool: "  \t\n\x00 "}) != nil {
 		t.Fatalf("empty activity must be nil")
+	}
+}
+
+func TestTurnActivityRecordsStepsAndSanitizesOutput(t *testing.T) {
+	log := &activityLog{}
+	ta := newTurnActivity(activityPolicy{minInterval: 0, stallAfter: time.Hour, checkEvery: time.Hour}, log.add)
+	defer ta.Close()
+
+	ta.Observe(driver.Activity{ToolCallID: "c1", Tool: "bash", Input: "lane-cli renew 14835"})
+	ta.Observe(driver.Activity{ToolCallID: "c1", Tool: "bash", Output: "Pushing card...\n"})
+	ta.Observe(driver.Activity{ToolCallID: "c1", Tool: "bash", Output: "Waiting...\n"})
+	ta.Observe(driver.Activity{ToolCallID: "c1", Tool: "bash", Error: "exit 1", DurationMs: 420, Done: true})
+
+	got := log.snapshot()
+	last := got[len(got)-1]
+	if last == nil || len(last.Steps) != 1 {
+		t.Fatalf("expected 1 recorded step, got %+v", last)
+	}
+	step := last.Steps[0]
+	if step.Tool != "bash" || step.Input != "lane-cli renew 14835" || step.Status != "error" || step.Error != "exit 1" || step.DurationMs != 420 {
+		t.Fatalf("unexpected step fields: %+v", step)
+	}
+	if step.Output != "Pushing card...\nWaiting...\n" {
+		t.Fatalf("unexpected step output: %q", step.Output)
+	}
+
+	sanitized := domain.SanitizeActivity(last)
+	if sanitized == nil || len(sanitized.Steps) != 1 || sanitized.Steps[0].Output != "Pushing card...\nWaiting..." {
+		t.Fatalf("unexpected sanitized activity: %+v", sanitized)
 	}
 }

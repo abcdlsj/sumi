@@ -207,17 +207,36 @@ type AgentInfo struct {
 	Activity *AgentActivity `json:"activity,omitempty"`
 }
 
-// AgentActivity names the tool kind an Agent is running, retry context when retrying after a
-// failed turn, and stall duration when silent. It never carries tool arguments or output.
-type AgentActivity struct {
-	Tool           string `json:"tool,omitempty"`
-	StalledSeconds int64  `json:"stalled_seconds,omitempty"`
-	RetryAttempt   int    `json:"retry_attempt,omitempty"`
-	RetryMax       int    `json:"retry_max,omitempty"`
-	RetryReason    string `json:"retry_reason,omitempty"`
+// AgentActivityStep is one bounded, ephemeral tool step within the Agent's active turn.
+type AgentActivityStep struct {
+	ID         string `json:"id,omitempty"`
+	Tool       string `json:"tool"`
+	Input      string `json:"input,omitempty"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
 }
 
-const maxActivityToolRunes = 64
+// AgentActivity names the tool kind an Agent is running, retry context when retrying after a
+// failed turn, stall duration when silent, and bounded ephemeral tool steps for the active turn.
+type AgentActivity struct {
+	Tool           string              `json:"tool,omitempty"`
+	StalledSeconds int64               `json:"stalled_seconds,omitempty"`
+	RetryAttempt   int                 `json:"retry_attempt,omitempty"`
+	RetryMax       int                 `json:"retry_max,omitempty"`
+	RetryReason    string              `json:"retry_reason,omitempty"`
+	Steps          []AgentActivityStep `json:"steps,omitempty"`
+}
+
+const (
+	maxActivityToolRunes   = 64
+	maxActivityInputRunes  = 180
+	maxActivityOutputRunes = 2048
+	maxActivityErrorRunes  = 180
+	maxActivitySteps       = 24
+)
 
 // SanitizeActivity bounds an activity reported by a Computer to safe, short display fields.
 func SanitizeActivity(a *AgentActivity) *AgentActivity {
@@ -232,17 +251,107 @@ func SanitizeActivity(a *AgentActivity) *AgentActivity {
 		retryMax = max(a.RetryMax, 0)
 		retryReason = BoundErrorDetail(a.RetryReason)
 	}
+	steps := sanitizeActivitySteps(a.Steps)
 	out := &AgentActivity{
 		Tool:           tool,
 		StalledSeconds: max(a.StalledSeconds, 0),
 		RetryAttempt:   retryAttempt,
 		RetryMax:       retryMax,
 		RetryReason:    retryReason,
+		Steps:          steps,
 	}
-	if out.Tool == "" && out.StalledSeconds == 0 && out.RetryAttempt == 0 {
+	if out.Tool == "" && out.StalledSeconds == 0 && out.RetryAttempt == 0 && len(out.Steps) == 0 {
 		return nil
 	}
 	return out
+}
+
+func sanitizeActivitySteps(raw []AgentActivityStep) []AgentActivityStep {
+	if len(raw) == 0 {
+		return nil
+	}
+	if len(raw) > maxActivitySteps {
+		raw = raw[len(raw)-maxActivitySteps:]
+	}
+	out := make([]AgentActivityStep, 0, len(raw))
+	for _, s := range raw {
+		tool := sanitizeActivityTool(s.Tool)
+		if tool == "" {
+			continue
+		}
+		status := s.Status
+		switch status {
+		case "running", "done", "error":
+		default:
+			status = "done"
+		}
+		startedAt := strings.TrimSpace(s.StartedAt)
+		if len(startedAt) > 40 {
+			startedAt = startedAt[:40]
+		}
+		id := strings.TrimSpace(s.ID)
+		if len(id) > 64 {
+			id = id[:64]
+		}
+		out = append(out, AgentActivityStep{
+			ID:         id,
+			Tool:       tool,
+			Input:      sanitizeActivityLine(s.Input, maxActivityInputRunes),
+			Output:     sanitizeActivityMultilineTail(s.Output, maxActivityOutputRunes),
+			Error:      sanitizeActivityLine(s.Error, maxActivityErrorRunes),
+			Status:     status,
+			StartedAt:  startedAt,
+			DurationMs: max(s.DurationMs, 0),
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sanitizeActivityLine(raw string, maxRunes int) string {
+	var b strings.Builder
+	inSpace := true
+	for _, r := range raw {
+		switch {
+		case unicode.IsSpace(r):
+			if !inSpace {
+				b.WriteByte(' ')
+				inSpace = true
+			}
+		case unicode.IsControl(r):
+		default:
+			b.WriteRune(r)
+			inSpace = false
+		}
+	}
+	cleaned := strings.TrimSpace(b.String())
+	runes := []rune(cleaned)
+	if len(runes) <= maxRunes {
+		return cleaned
+	}
+	return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…"
+}
+
+func sanitizeActivityMultilineTail(raw string, maxRunes int) string {
+	var b strings.Builder
+	for _, r := range raw {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r':
+		case unicode.IsControl(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	cleaned := strings.TrimSpace(b.String())
+	runes := []rune(cleaned)
+	if len(runes) <= maxRunes {
+		return cleaned
+	}
+	return "…" + string(runes[len(runes)-(maxRunes-1):])
 }
 
 func sanitizeActivityTool(raw string) string {

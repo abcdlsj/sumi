@@ -45,6 +45,7 @@ type turnActivity struct {
 
 	mu        sync.Mutex
 	open      map[string]openCall
+	steps     []domain.AgentActivityStep
 	lastEvent time.Time
 	stalled   bool
 	sent      *domain.AgentActivity
@@ -87,15 +88,86 @@ func (t *turnActivity) Observe(a driver.Activity) {
 	t.stalled = false
 	if a.ToolCallID != "" {
 		if a.Done {
-			delete(t.open, a.ToolCallID)
-		} else if _, ok := t.open[a.ToolCallID]; !ok {
-			t.open[a.ToolCallID] = openCall{tool: a.Tool, started: now}
+			started := now
+			if oc, ok := t.open[a.ToolCallID]; ok {
+				started = oc.started
+				delete(t.open, a.ToolCallID)
+			}
+			durMs := a.DurationMs
+			if durMs <= 0 {
+				durMs = max(0, time.Since(started).Milliseconds())
+			}
+			status := "done"
+			if a.Error != "" {
+				status = "error"
+			}
+			t.upsertStepLocked(a.ToolCallID, a.Tool, a.Input, a.Output, a.Error, status, now, durMs)
+		} else {
+			if _, ok := t.open[a.ToolCallID]; !ok {
+				t.open[a.ToolCallID] = openCall{tool: a.Tool, started: now}
+			}
+			t.upsertStepLocked(a.ToolCallID, a.Tool, a.Input, a.Output, "", "running", now, 0)
 		}
 	}
 	t.scheduleLocked(t.currentLocked(), false)
 }
 
-// currentLocked names the most recently started open tool call.
+const maxTurnSteps = 24
+const maxStepOutputRunes = 2048
+
+func (t *turnActivity) upsertStepLocked(id, tool, input, output, errText, status string, now time.Time, durMs int64) {
+	for i := len(t.steps) - 1; i >= 0; i-- {
+		if t.steps[i].ID == id {
+			if tool != "" && t.steps[i].Tool == "" {
+				t.steps[i].Tool = tool
+			}
+			if input != "" && t.steps[i].Input == "" {
+				t.steps[i].Input = input
+			}
+			if output != "" {
+				combined := t.steps[i].Output + output
+				runes := []rune(combined)
+				if len(runes) > maxStepOutputRunes {
+					combined = string(runes[len(runes)-maxStepOutputRunes:])
+				}
+				t.steps[i].Output = combined
+			}
+			if errText != "" {
+				t.steps[i].Error = errText
+			}
+			t.steps[i].Status = status
+			if durMs > 0 {
+				t.steps[i].DurationMs = durMs
+			}
+			return
+		}
+	}
+	if tool == "" {
+		return
+	}
+	t.steps = append(t.steps, domain.AgentActivityStep{
+		ID:         id,
+		Tool:       tool,
+		Input:      input,
+		Output:     output,
+		Error:      errText,
+		Status:     status,
+		StartedAt:  now.UTC().Format(time.RFC3339),
+		DurationMs: durMs,
+	})
+	if len(t.steps) > maxTurnSteps {
+		t.steps = append([]domain.AgentActivityStep(nil), t.steps[len(t.steps)-maxTurnSteps:]...)
+	}
+}
+
+func (t *turnActivity) cloneStepsLocked() []domain.AgentActivityStep {
+	if len(t.steps) == 0 {
+		return nil
+	}
+	return append([]domain.AgentActivityStep(nil), t.steps...)
+}
+
+// currentLocked names the most recently started open tool call and the turn's recent steps.
 func (t *turnActivity) currentLocked() *domain.AgentActivity {
 	var newest openCall
 	for _, c := range t.open {
@@ -103,10 +175,11 @@ func (t *turnActivity) currentLocked() *domain.AgentActivity {
 			newest = c
 		}
 	}
-	if newest.tool == "" {
+	steps := t.cloneStepsLocked()
+	if newest.tool == "" && len(steps) == 0 {
 		return nil
 	}
-	return &domain.AgentActivity{Tool: newest.tool}
+	return &domain.AgentActivity{Tool: newest.tool, Steps: steps}
 }
 
 func (t *turnActivity) scheduleLocked(next *domain.AgentActivity, urgent bool) {
@@ -153,7 +226,7 @@ func (t *turnActivity) stallLocked() *domain.AgentActivity {
 			oldest = c
 		}
 	}
-	return &domain.AgentActivity{Tool: oldest.tool, StalledSeconds: max(1, int64(time.Since(t.lastEvent)/time.Second))}
+	return &domain.AgentActivity{Tool: oldest.tool, StalledSeconds: max(1, int64(time.Since(t.lastEvent)/time.Second)), Steps: t.cloneStepsLocked()}
 }
 
 func (t *turnActivity) sendLocked(a *domain.AgentActivity) {
@@ -200,5 +273,16 @@ func sameActivity(a, b *domain.AgentActivity) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Tool == b.Tool && (a.StalledSeconds > 0) == (b.StalledSeconds > 0)
+	if a.Tool != b.Tool || (a.StalledSeconds > 0) != (b.StalledSeconds > 0) || len(a.Steps) != len(b.Steps) {
+		return false
+	}
+	for i := range a.Steps {
+		if a.Steps[i].ID != b.Steps[i].ID ||
+			a.Steps[i].Status != b.Steps[i].Status ||
+			a.Steps[i].Error != b.Steps[i].Error ||
+			len(a.Steps[i].Output) != len(b.Steps[i].Output) {
+			return false
+		}
+	}
+	return true
 }

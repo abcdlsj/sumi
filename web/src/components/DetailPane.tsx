@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
@@ -2092,6 +2092,152 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
+function formatStepTime(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function formatStepToolTitle(step: AgentActivityStep): string {
+  const raw = step.tool.trim();
+  const lower = raw.toLowerCase();
+  if (/^(bash|shell|exec|execute|run_command|terminal)$/.test(lower)) return "Running shell";
+  if (/^(read|read_file|view|cat)$/.test(lower)) return "Reading file";
+  if (/^(edit|edit_file|write|write_file|patch)$/.test(lower)) return "Editing file";
+  if (/^(search_web|web_search|fetch)$/.test(lower)) return "Searching web";
+  return raw || "Tool call";
+}
+
+function formatStepDetail(step: AgentActivityStep): string {
+  const parts: string[] = [];
+  if (step.input) parts.push(step.input);
+  if (step.output) parts.push(step.output);
+  if (step.error) parts.push(step.error);
+  return parts.join("\n");
+}
+
+function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast: boolean }) {
+  const detail = formatStepDetail(step);
+  const isLong = detail.length > 140 || detail.includes("\n");
+  const [expanded, setExpanded] = useState(step.status === "running");
+  const pixelStyle =
+    step.status === "running"
+      ? { background: "var(--dot-busy)" }
+      : step.status === "error"
+        ? { background: "var(--dot-error)" }
+        : { background: "var(--dot-online)" };
+  const title = formatStepToolTitle(step);
+  const duration =
+    step.status !== "running" && step.duration_ms && step.duration_ms > 0
+      ? step.duration_ms < 1000
+        ? `${step.duration_ms}ms`
+        : `${(step.duration_ms / 1000).toFixed(1)}s`
+      : null;
+
+  return (
+    <li
+      className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-0 before:bottom-0 before:left-[5px] before:border-l before:border-line first:before:top-[15px] ${
+        isLast ? "before:bottom-auto before:h-[15px]" : ""
+      } only:before:hidden`}
+    >
+      <span
+        aria-hidden
+        style={pixelStyle}
+        className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
+      />
+      <div className="min-w-0">
+        {isLong ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="flex items-center gap-1.5 text-left font-mono text-[12px] leading-[18px] text-fg-2 hover:text-fg transition-colors"
+          >
+            <span className={step.status === "running" ? "text-fg font-medium" : ""}>{title}</span>
+            {step.status === "error" && <span className="text-danger">· failed</span>}
+            {duration && <span className="text-fg-4">{duration}</span>}
+            <span className="text-fg-4 text-[10px]">{expanded ? "▾" : "▸"}</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 font-mono text-[12px] leading-[18px] text-fg-2">
+            <span className={step.status === "running" ? "text-fg font-medium" : ""}>{title}</span>
+            {step.status === "error" && <span className="text-danger">· failed</span>}
+            {duration && <span className="text-fg-4">{duration}</span>}
+          </div>
+        )}
+        {detail && (
+          <p
+            className={`mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 whitespace-pre-wrap [overflow-wrap:anywhere] ${
+              isLong && !expanded ? "line-clamp-2" : ""
+            }`}
+          >
+            {detail}
+          </p>
+        )}
+      </div>
+      <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap tabular">
+        {formatStepTime(step.started_at)}
+      </span>
+    </li>
+  );
+}
+
+function AgentActivityTimeline({
+  working,
+  focusLabel,
+  activity,
+}: {
+  working: boolean;
+  focusLabel?: string;
+  activity?: AgentActivity;
+}) {
+  const steps = activity?.steps ?? [];
+  const hasAny = working || steps.length > 0;
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin bg-card">
+      {!hasAny ? (
+        <div className="px-5 py-8 text-center">
+          <div className="text-callout text-fg-3">No active turn right now.</div>
+          <div className="mt-1 text-caption text-fg-4">Live tool calls and shell activity appear here while the agent is working.</div>
+        </div>
+      ) : (
+        <ol className="list-none m-0 px-5 py-3">
+          {working && (
+            <li
+              className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-[15px] before:bottom-0 before:left-[5px] before:border-l before:border-line ${
+                steps.length === 0 ? "before:hidden" : ""
+              }`}
+            >
+              <span
+                aria-hidden
+                style={{ background: "var(--dot-busy)" }}
+                className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
+              />
+              <div className="min-w-0">
+                <div className="font-mono text-[12px] leading-[18px] text-fg-2">Working</div>
+                {focusLabel && (
+                  <p className="mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 truncate">
+                    Focused on {focusLabel}
+                  </p>
+                )}
+              </div>
+              <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap">live</span>
+            </li>
+          )}
+          {steps.map((step, i) => (
+            <ActivityTimelineRow
+              key={step.id || `${step.tool}-${i}`}
+              step={step}
+              isLast={i === steps.length - 1}
+            />
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function AgentDetail({
   spaceSlug,
   boot,
@@ -2108,7 +2254,7 @@ function AgentDetail({
   spaceSlug: string;
   boot: BootstrapData;
   memberID: string;
-  initialTab?: "overview" | "workspace" | "memory" | "extensions";
+  initialTab?: "overview" | "activity" | "workspace" | "memory" | "extensions";
   initialFilePath?: string;
   openNonce?: number;
   onClose: () => void;
@@ -2134,7 +2280,7 @@ function AgentDetail({
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tplName, setTplName] = useState("");
   const targetFileTab = initialTab === "memory" ? "memory" : "workspace";
-  const [tab, setTab] = useState<"overview" | "workspace" | "memory" | "extensions">(initialFilePath ? targetFileTab : (initialTab ?? "overview"));
+  const [tab, setTab] = useState<"overview" | "activity" | "workspace" | "memory" | "extensions">(initialFilePath ? targetFileTab : (initialTab ?? "overview"));
 
   useEffect(() => {
     if (initialFilePath) setTab(targetFileTab);
@@ -2367,6 +2513,17 @@ function AgentDetail({
           Overview
           {tab === "overview" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("activity")}
+          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+            tab === "activity" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
+          }`}
+        >
+          Activity
+          {st === "working" && <span aria-hidden className="size-1.5 rounded-full bg-busy shrink-0" />}
+          {tab === "activity" && <span aria-hidden className="absolute inset-x-1 bottom-0 h-[2px] bg-accent" />}
+        </button>
         {ag.driver_kind === "acp" && cfg?.provider && (
           <button
             type="button"
@@ -2429,7 +2586,13 @@ function AgentDetail({
           </Button>
         </form>
       )}
-      {tab === "workspace" || tab === "memory" ? (
+      {tab === "activity" ? (
+        <AgentActivityTimeline
+          working={st === "working"}
+          focusLabel={focus?.label}
+          activity={ag.activity}
+        />
+      ) : tab === "workspace" || tab === "memory" ? (
         <AgentWorkspace
           key={`${member.id}:${tab}`}
           scope={tab}
@@ -2538,12 +2701,14 @@ function AgentDetail({
                 <div className="text-callout font-semibold text-fg">{focus?.label ?? "Unknown conversation"}</div>
               )}
               {activityLabel(ag.activity) && (
-                <div
+                <button
+                  type="button"
+                  onClick={() => setTab("activity")}
                   title={ag.activity?.retry_reason || activityLabel(ag.activity) || undefined}
-                  className={`mt-0.5 text-caption font-mono truncate ${activityIsWarning(ag.activity) ? "text-warm" : "text-fg-3"}`}
+                  className={`mt-0.5 text-caption font-mono truncate block max-w-full text-left hover:underline underline-offset-2 ${activityIsWarning(ag.activity) ? "text-warm" : "text-fg-3"}`}
                 >
                   {activityLabel(ag.activity)}
-                </div>
+                </button>
               )}
             </div>
             {canGovern && (

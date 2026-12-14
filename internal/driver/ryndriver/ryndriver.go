@@ -266,14 +266,23 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 				in.Emit(driver.Activity{
 					ToolCallID: ev.ToolCallID,
 					Tool:       ev.ToolName,
+					Input:      ev.ToolInput,
+				})
+			case ryn.EventToolUpdated:
+				in.Emit(driver.Activity{
+					ToolCallID: ev.ToolCallID,
+					Tool:       ev.ToolName,
+					Output:     ev.Text,
 				})
 			case ryn.EventToolEnded:
 				in.Emit(driver.Activity{
 					ToolCallID: ev.ToolCallID,
 					Tool:       ev.ToolName,
+					Error:      ev.ToolError,
+					DurationMs: ev.DurationMs,
 					Done:       true,
 				})
-			case ryn.EventTextDelta, ryn.EventReasoningDelta, ryn.EventToolUpdated, ryn.EventUsage:
+			case ryn.EventTextDelta, ryn.EventReasoningDelta, ryn.EventUsage:
 				in.Emit(driver.Activity{})
 			}
 		},

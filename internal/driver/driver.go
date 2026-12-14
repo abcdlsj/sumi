@@ -22,12 +22,16 @@ type TurnInput struct {
 	OnActivity func(Activity)
 }
 
-// Activity is one runtime progress signal. Tool names a tool kind or builtin tool name, never
-// its arguments or output. An empty ToolCallID means generic progress (model output, updates).
+// Activity is one runtime progress signal. An empty ToolCallID means generic progress
+// (model output, updates). Input/Output/Error carry bounded, redacted previews for live inspection.
 type Activity struct {
-	ToolCallID string
-	Tool       string
-	Done       bool
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Input      string `json:"input,omitempty"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
+	Done       bool   `json:"done,omitempty"`
 }
 
 // Emit forwards a to OnActivity when set.

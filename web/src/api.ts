@@ -139,12 +139,24 @@ export interface AgentInfo {
   activity?: AgentActivity;
 }
 
+export interface AgentActivityStep {
+  id?: string;
+  tool: string;
+  input?: string;
+  output?: string;
+  error?: string;
+  status: "running" | "done" | "error";
+  started_at?: string;
+  duration_ms?: number;
+}
+
 export interface AgentActivity {
   tool?: string;
   stalled_seconds?: number;
   retry_attempt?: number;
   retry_max?: number;
   retry_reason?: string;
+  steps?: AgentActivityStep[];
 }
 
 /** Strips internal driver error wrappers like "ryn[protocol_error/pi/run_turn]: " for compact UI labels. */
