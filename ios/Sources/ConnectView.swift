@@ -157,10 +157,16 @@ struct ConnectView: View {
     @State private var inputURL: String = ""
     @State private var connectingTarget: String?
     @State private var pendingTarget: (candidate: String, targetKey: String)?
+    @State private var didAutoConnectDiscovered = false
     @State private var errorMessage: String?
     @FocusState private var fieldFocused: Bool
 
     private var busy: Bool { connectingTarget != nil }
+
+    private var unlistedDiscoveredServers: [DiscoveredTailnetServer] {
+        let recentSet = Set(store.recentServers)
+        return tailnet.discoveredServers.filter { !recentSet.contains($0.url) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -172,6 +178,9 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         header
                         tailnetSection
+                        if tailnet.enabled && tailnet.status.isRunning && (tailnet.discoveringServers || !unlistedDiscoveredServers.isEmpty) {
+                            discoveredSection
+                        }
                         if !store.recentServers.isEmpty {
                             recentSection
                         }
@@ -196,6 +205,16 @@ struct ConnectView: View {
                 if inputURL.isEmpty && store.recentServers.isEmpty {
                     inputURL = store.activeURL?.absoluteString ?? ""
                 }
+                if tailnet.enabled && tailnet.status.isRunning {
+                    if tailnet.discoveredServers.isEmpty {
+                        tailnet.discoverServers()
+                    } else {
+                        autoConnectDiscoveredIfNeeded()
+                    }
+                }
+            }
+            .onChange(of: tailnet.discoveryCompletedToken) { _ in
+                autoConnectDiscoveredIfNeeded()
             }
             .onChange(of: tailnet.status.isRunning) { running in
                 guard running, tailnet.enabled, !busy else { return }
@@ -402,6 +421,133 @@ struct ConnectView: View {
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
         return nil
+    }
+
+    private var discoveredSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("TAILNET SERVERS")
+                    .font(SumiFont.mono(11.5))
+                    .tracking(0.6)
+                    .foregroundStyle(SumiTheme.fgTertiary)
+                    .padding(.leading, 2)
+
+                Spacer()
+
+                if !tailnet.discoveringServers {
+                    Button("Refresh") {
+                        didAutoConnectDiscovered = false
+                        tailnet.discoverServers()
+                    }
+                    .font(SumiFont.ui(12, weight: .medium))
+                    .foregroundStyle(SumiTheme.fgSecondary)
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                }
+            }
+
+            VStack(spacing: 0) {
+                if tailnet.discoveringServers && unlistedDiscoveredServers.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(SumiTheme.accent)
+                        Text("Searching Tailnet for Sumi servers…")
+                            .font(SumiFont.ui(14))
+                            .foregroundStyle(SumiTheme.fgSecondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                } else {
+                    ForEach(Array(unlistedDiscoveredServers.enumerated()), id: \.element.id) { idx, srv in
+                        let parsed = URL(string: srv.url)
+                        let scheme = parsed?.scheme?.uppercased()
+
+                        Button {
+                            connect(to: srv.url, targetKey: srv.url)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(SumiTheme.online)
+                                    .frame(width: 8, height: 8)
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(srv.host)
+                                            .font(SumiFont.ui(15.5, weight: .semibold))
+                                            .foregroundStyle(SumiTheme.fg)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+
+                                        if let scheme, scheme == "HTTPS" || scheme == "HTTP" {
+                                            Text(scheme)
+                                                .font(SumiFont.mono(10))
+                                                .foregroundStyle(SumiTheme.fgSecondary)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 2)
+                                                .background(SumiTheme.subtle, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        }
+                                    }
+
+                                    Text(srv.url)
+                                        .font(SumiFont.mono(12))
+                                        .foregroundStyle(SumiTheme.fgSecondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+
+                                Spacer(minLength: 4)
+
+                                if connectingTarget == srv.url {
+                                    ProgressView()
+                                        .tint(SumiTheme.accent)
+                                } else {
+                                    Image(systemName: "arrow.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(SumiTheme.fgTertiary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+
+                        if idx < unlistedDiscoveredServers.count - 1 {
+                            Rectangle()
+                                .fill(SumiTheme.line)
+                                .frame(height: 1)
+                                .padding(.leading, 34)
+                        }
+                    }
+                }
+            }
+            .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(SumiTheme.line, lineWidth: 1)
+            )
+        }
+    }
+
+    private func autoConnectDiscoveredIfNeeded() {
+        guard !isModal,
+              !didAutoConnectDiscovered,
+              !busy,
+              !fieldFocused,
+              tailnet.enabled,
+              tailnet.status.isRunning,
+              store.activeURL == nil,
+              store.recentServers.isEmpty,
+              inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              tailnet.discoveredServers.count == 1,
+              let only = tailnet.discoveredServers.first else {
+            return
+        }
+        didAutoConnectDiscovered = true
+        connect(to: only.url, targetKey: only.url)
     }
 
     private var recentSection: some View {

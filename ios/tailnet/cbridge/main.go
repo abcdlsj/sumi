@@ -76,6 +76,12 @@ func SumiTailnetSetTarget(targetURL *C.char) *C.char {
 	return toJSONCString(res)
 }
 
+//export SumiTailnetDiscover
+func SumiTailnetDiscover(timeoutMs C.int) *C.char {
+	res := manager().DiscoverServers(int(timeoutMs))
+	return toJSONCString(res)
+}
+
 //export SumiTailnetLogout
 func SumiTailnetLogout() *C.char {
 	type resp struct {

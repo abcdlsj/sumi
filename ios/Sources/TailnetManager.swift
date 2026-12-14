@@ -105,6 +105,30 @@ struct TailnetStatus: Decodable, Equatable {
     }
 }
 
+struct DiscoveredTailnetServer: Decodable, Identifiable, Equatable {
+    let url: String
+    let host: String
+    let dnsName: String?
+    let os: String?
+    let appVersion: String?
+
+    var id: String { url }
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case host
+        case dnsName = "dns_name"
+        case os
+        case appVersion = "app_version"
+    }
+}
+
+private struct TailnetDiscoverResponse: Decodable {
+    let ok: Bool
+    let servers: [DiscoveredTailnetServer]?
+    let error: String?
+}
+
 private struct TailnetTargetResponse: Decodable {
     let ok: Bool
     let proxyURL: String?
@@ -154,8 +178,12 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     @Published private(set) var status: TailnetStatus = .stopped
     @Published private(set) var authInProgress = false
     @Published private(set) var networkChangeToken = UUID()
+    @Published private(set) var discoveredServers: [DiscoveredTailnetServer] = []
+    @Published private(set) var discoveringServers = false
+    @Published private(set) var discoveryCompletedToken = UUID()
 
     private var pollTask: Task<Void, Never>?
+    private var discoverTask: Task<Void, Never>?
     private var authSession: ASWebAuthenticationSession?
     private var memWarningObserver: NSObjectProtocol?
     private let pathMonitor = NWPathMonitor()
@@ -199,6 +227,7 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
 
     deinit {
         pollTask?.cancel()
+        discoverTask?.cancel()
         pathMonitor.cancel()
         if let observer = memWarningObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -267,6 +296,10 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     func stop() {
         pollTask?.cancel()
         pollTask = nil
+        discoverTask?.cancel()
+        discoverTask = nil
+        discoveringServers = false
+        discoveredServers = []
         authSession?.cancel()
         authSession = nil
         authInProgress = false
@@ -281,6 +314,10 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
     func logout() {
         pollTask?.cancel()
         pollTask = nil
+        discoverTask?.cancel()
+        discoverTask = nil
+        discoveringServers = false
+        discoveredServers = []
         authSession?.cancel()
         authSession = nil
         authInProgress = false
@@ -471,13 +508,35 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
         }
     }
 
+    func discoverServers(timeoutMs: Int32 = 3500) {
+        guard enabled, Self.isAvailable, status.isRunning else { return }
+        if discoveringServers { return }
+        discoverTask?.cancel()
+        discoveringServers = true
+        discoverTask = Task { [weak self] in
+            let res = await Task.detached(priority: .userInitiated) {
+                Self.callDiscover(timeoutMs: timeoutMs)
+            }.value
+            guard let self, !Task.isCancelled, self.enabled else { return }
+            self.discoveringServers = false
+            if res.ok {
+                self.discoveredServers = res.servers ?? []
+            }
+            self.discoveryCompletedToken = UUID()
+        }
+    }
+
     private func applyStatus(_ next: TailnetStatus) {
+        let wasRunning = status.isRunning
         status = next
         if next.isRunning && authInProgress {
             // Auto-dismiss the Tailscale login sheet as soon as the node comes online.
             authSession?.cancel()
             authSession = nil
             authInProgress = false
+        }
+        if next.isRunning && !wasRunning {
+            discoverServers()
         }
         if next.isReady && !loggedReadySummary, let summary = next.metricsSummary {
             loggedReadySummary = true
@@ -612,6 +671,15 @@ final class TailnetManager: NSObject, ObservableObject, ASWebAuthenticationPrese
             ?? TailnetTargetResponse(ok: false, proxyURL: nil, targetURL: nil, error: "Invalid proxy response")
         #else
         return TailnetTargetResponse(ok: false, proxyURL: nil, targetURL: nil, error: TailnetError.unavailable.localizedDescription)
+        #endif
+    }
+
+    private nonisolated static func callDiscover(timeoutMs: Int32) -> TailnetDiscoverResponse {
+        #if canImport(SumiTailnet)
+        return decodeCString(SumiTailnetDiscover(timeoutMs), as: TailnetDiscoverResponse.self)
+            ?? TailnetDiscoverResponse(ok: false, servers: nil, error: "Invalid discover response")
+        #else
+        return TailnetDiscoverResponse(ok: false, servers: nil, error: TailnetError.unavailable.localizedDescription)
         #endif
     }
 
