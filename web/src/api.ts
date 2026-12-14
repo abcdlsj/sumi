@@ -634,6 +634,19 @@ export interface SearchHit {
   created_at: string;
 }
 
+export interface ArtifactSearchHit {
+  artifact_id: string;
+  slug: string;
+  title: string;
+  summary?: string;
+  channel_id?: string;
+  channel_slug?: string;
+  version: number;
+  pinned: boolean;
+  snippet: string;
+  updated_at: string;
+}
+
 export interface RetiredMember {
   id: string;
   kind: MemberKind;
@@ -766,11 +779,17 @@ export const api = {
   },
   listChannelThreads: (spaceSlug: string, convID: string) =>
     request<{ threads: ChannelThread[] }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/threads`),
-  searchMessages: (spaceSlug: string, query: string, opts?: { conversationID?: string; limit?: number }) => {
+  searchMessages: (
+    spaceSlug: string,
+    query: string,
+    opts?: { conversationID?: string; authorMemberID?: string; scope?: "all" | "messages" | "artifacts"; limit?: number },
+  ) => {
     const qs = new URLSearchParams({ q: query });
     if (opts?.conversationID) qs.set("conversation_id", opts.conversationID);
+    if (opts?.authorMemberID) qs.set("author_member_id", opts.authorMemberID);
+    if (opts?.scope) qs.set("scope", opts.scope);
     if (opts?.limit) qs.set("limit", String(opts.limit));
-    return request<{ hits: SearchHit[] }>(`/api/v1/spaces/${spaceSlug}/search?${qs.toString()}`);
+    return request<{ hits: SearchHit[]; artifacts?: ArtifactSearchHit[] }>(`/api/v1/spaces/${spaceSlug}/search?${qs.toString()}`);
   },
   sendMessage: (
     spaceSlug: string,

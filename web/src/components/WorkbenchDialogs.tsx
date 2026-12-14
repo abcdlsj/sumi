@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Hash, Keyboard, Loader2, Lock, MessageSquare, Search } from "lucide-react";
-import { api, channelSlugInput, channelSlugify, formatShortTime, formatTimestamp, slugInput, slugify, type ChannelGroup, type Member, type SearchHit } from "../api";
+import { FileText, Hash, Keyboard, Loader2, Lock, MessageSquare, Search } from "lucide-react";
+import { api, channelSlugInput, channelSlugify, formatShortTime, formatTimestamp, slugInput, slugify, type ArtifactSearchHit, type ChannelGroup, type Conversation, type Member, type SearchHit } from "../api";
 import { isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { MemberAvatar } from "./Avatar";
 import { Button, Field, Modal, MultiSelectList, Segmented, useAction } from "./ui";
@@ -265,18 +265,28 @@ export function JumpDialog({
   onClose,
   items,
   spaceSlug,
+  channels = [],
+  members = [],
   onSelectMessageHit,
+  onSelectArtifactHit,
 }: {
   open: boolean;
   onClose: () => void;
   items: JumpItem[];
   spaceSlug?: string;
+  channels?: Conversation[];
+  members?: Member[];
   onSelectMessageHit?: (hit: SearchHit) => void;
+  onSelectArtifactHit?: (hit: ArtifactSearchHit) => void;
 }) {
   const [q, setQ] = useState("");
   const spellCheck = useSpellCheckAttr();
   const [sel, setSel] = useState(0);
+  const [scope, setScope] = useState<"all" | "messages" | "artifacts" | "jump">("all");
+  const [channelID, setChannelID] = useState("");
+  const [authorID, setAuthorID] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [artifactHits, setArtifactHits] = useState<ArtifactSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pickedRef = useRef(false);
@@ -286,28 +296,43 @@ export function JumpDialog({
       pickedRef.current = false;
       setQ("");
       setSel(0);
+      setScope("all");
+      setChannelID("");
+      setAuthorID("");
       setHits([]);
+      setArtifactHits([]);
       setSearching(false);
     }
   }, [open]);
 
   useEffect(() => {
     const term = q.trim();
-    if (!open || !spaceSlug || !onSelectMessageHit || term.length < 2) {
+    if (!open || !spaceSlug || scope === "jump" || (!onSelectMessageHit && !onSelectArtifactHit) || term.length < 2) {
       setHits([]);
+      setArtifactHits([]);
       setSearching(false);
       return;
     }
     let cancelled = false;
     setSearching(true);
     const timer = window.setTimeout(() => {
+      const apiScope = scope === "messages" ? "messages" : scope === "artifacts" ? "artifacts" : "all";
+      const opts: { conversationID?: string; authorMemberID?: string; scope?: "all" | "messages" | "artifacts"; limit: number } = { limit: 8 };
+      if (channelID) opts.conversationID = channelID;
+      if (authorID && apiScope !== "artifacts") opts.authorMemberID = authorID;
+      if (apiScope !== "all") opts.scope = apiScope;
       void api
-        .searchMessages(spaceSlug, term, { limit: 8 })
+        .searchMessages(spaceSlug, term, opts)
         .then((res) => {
-          if (!cancelled) setHits(res.hits ?? []);
+          if (cancelled) return;
+          setHits(apiScope === "artifacts" ? [] : (res.hits ?? []));
+          setArtifactHits(apiScope === "messages" ? [] : (res.artifacts ?? []));
         })
         .catch(() => {
-          if (!cancelled) setHits([]);
+          if (!cancelled) {
+            setHits([]);
+            setArtifactHits([]);
+          }
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -317,9 +342,10 @@ export function JumpDialog({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, q, spaceSlug, onSelectMessageHit]);
+  }, [open, q, spaceSlug, scope, channelID, authorID, onSelectMessageHit, onSelectArtifactHit]);
 
   const filtered = useMemo(() => {
+    if (scope === "messages" || scope === "artifacts") return [];
     const term = q.trim();
     if (!term) return items.slice(0, 16);
     return items
@@ -331,9 +357,9 @@ export function JumpDialog({
       .sort((a, b) => b.score - a.score)
       .slice(0, 12)
       .map((x) => x.it);
-  }, [items, q]);
+  }, [items, q, scope]);
 
-  const totalCount = filtered.length + hits.length;
+  const totalCount = filtered.length + hits.length + artifactHits.length;
 
   useEffect(() => {
     if (!open) return;
@@ -354,15 +380,26 @@ export function JumpDialog({
       it.run();
       return;
     }
-    const hit = hits[i - filtered.length];
-    if (!hit) return;
+    const msgIdx = i - filtered.length;
+    if (msgIdx < hits.length) {
+      const hit = hits[msgIdx];
+      if (!hit) return;
+      pickedRef.current = true;
+      onClose();
+      onSelectMessageHit?.(hit);
+      return;
+    }
+    const artHit = artifactHits[msgIdx - hits.length];
+    if (!artHit) return;
     pickedRef.current = true;
     onClose();
-    onSelectMessageHit?.(hit);
+    onSelectArtifactHit?.(artHit);
   };
 
+  const hasFilters = Boolean(channelID || authorID || scope !== "all");
+
   return (
-    <Modal open={open} onClose={onClose} label="Command palette" width={580} shouldRestoreFocus={() => !pickedRef.current}>
+    <Modal open={open} onClose={onClose} label="Command palette" width={600} shouldRestoreFocus={() => !pickedRef.current}>
       <div className="border-b border-line flex items-center gap-3 px-4 h-14">
         {searching ? <Loader2 className="size-4.5 text-fg-3 shrink-0 animate-spin" /> : <Search className="size-4.5 text-fg-3 shrink-0" />}
         <input
@@ -385,10 +422,90 @@ export function JumpDialog({
               pick(sel);
             }
           }}
-          placeholder="Search channels, agents, tasks, or messages…"
+          placeholder="Search channels, agents, tasks, artifacts, or messages…"
           className="flex-1 h-full text-subhead bg-transparent outline-none placeholder:text-fg-4 pr-8"
         />
       </div>
+      {(q.trim().length > 0 || hasFilters) && (
+        <div className="px-4 py-2 border-b border-line bg-subtle/40 flex flex-wrap items-center gap-2 text-caption">
+          <div className="flex items-center gap-1" role="tablist" aria-label="Search scope">
+            {(
+              [
+                ["all", "All"],
+                ["messages", "Messages"],
+                ["artifacts", "Artifacts"],
+                ["jump", "Jump"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                role="tab"
+                aria-selected={scope === val}
+                onClick={() => {
+                  setScope(val);
+                  setSel(0);
+                }}
+                className={`px-2 py-0.5 rounded-chip font-medium transition-colors ${
+                  scope === val ? "bg-accent-soft text-accent" : "text-fg-3 hover:text-fg hover:bg-hover"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {scope !== "jump" && channels.length > 0 && (
+            <select
+              aria-label="Filter by channel"
+              value={channelID}
+              onChange={(e) => {
+                setChannelID(e.target.value);
+                setSel(0);
+              }}
+              className="h-6 px-1.5 rounded-chip border border-line bg-card text-fg-2 text-caption outline-none focus:border-accent max-w-[140px]"
+            >
+              <option value="">All channels</option>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  #{c.slug || c.id}
+                </option>
+              ))}
+            </select>
+          )}
+          {scope !== "jump" && scope !== "artifacts" && members.length > 0 && (
+            <select
+              aria-label="Filter by author"
+              value={authorID}
+              onChange={(e) => {
+                setAuthorID(e.target.value);
+                setSel(0);
+              }}
+              className="h-6 px-1.5 rounded-chip border border-line bg-card text-fg-2 text-caption outline-none focus:border-accent max-w-[140px]"
+            >
+              <option value="">Any author</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </select>
+          )}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setScope("all");
+                setChannelID("");
+                setAuthorID("");
+                setSel(0);
+              }}
+              className="ml-auto text-fg-4 hover:text-fg transition-colors"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
       <div className="max-h-[400px] overflow-y-auto scroll-thin p-2">
         {totalCount === 0 && !searching ? (
           <div className="py-10 text-center text-callout text-fg-3">No matches</div>
@@ -455,6 +572,49 @@ export function JumpDialog({
                         <span className="mt-0.5 block text-footnote text-fg-2 truncate font-body">
                           <HighlightText text={h.snippet} query={q} />
                         </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {artifactHits.length > 0 && (
+              <div>
+                <div className="px-2.5 pt-2.5 pb-1 text-caption font-semibold uppercase tracking-[0.04em] text-fg-4">Artifacts</div>
+                {artifactHits.map((a, idx) => {
+                  const rowIdx = filtered.length + hits.length + idx;
+                  return (
+                    <button
+                      key={a.artifact_id}
+                      ref={(el) => {
+                        rowRefs.current[rowIdx] = el;
+                      }}
+                      type="button"
+                      onMouseEnter={() => setSel(rowIdx)}
+                      onClick={() => pick(rowIdx)}
+                      className={`w-full px-2.5 py-2 rounded-container flex items-start gap-2.5 text-left transition-colors ${
+                        rowIdx === sel ? "bg-accent-soft text-fg" : "text-fg-2 hover:bg-hover"
+                      }`}
+                    >
+                      <span className="size-5 mt-0.5 flex items-center justify-center text-fg-3 shrink-0">
+                        <FileText className="size-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-caption text-fg-3 min-w-0">
+                          <span className="font-semibold text-fg min-w-0 truncate">
+                            <HighlightText text={a.title} query={q} />
+                          </span>
+                          {a.channel_slug && <span className="font-mono text-fg-3 shrink-0">#{a.channel_slug}</span>}
+                          <span className="font-mono text-fg-4 shrink-0">v{a.version}</span>
+                          <span className="ml-auto tabular text-label text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(a.updated_at)}>
+                            {formatShortTime(a.updated_at)}
+                          </span>
+                        </span>
+                        {a.snippet && (
+                          <span className="mt-0.5 block text-footnote text-fg-2 truncate font-body">
+                            <HighlightText text={a.snippet} query={q} />
+                          </span>
+                        )}
                       </span>
                     </button>
                   );

@@ -384,6 +384,7 @@ func (s *Server) handleSearchMessages(w http.ResponseWriter, r *http.Request, ac
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	query := r.URL.Query().Get("q")
 	convID := strings.TrimSpace(r.URL.Query().Get("conversation_id"))
+	authorID := strings.TrimSpace(r.URL.Query().Get("author_member_id"))
 	scope := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("scope")))
 	if scope == "" {
 		scope = "all"
@@ -400,6 +401,7 @@ func (s *Server) handleSearchMessages(w http.ResponseWriter, r *http.Request, ac
 		hits, err = s.svc.SearchMessages(r.Context(), actor, app.SearchMessagesInput{
 			Query:          query,
 			ConversationID: convID,
+			AuthorMemberID: authorID,
 			Limit:          limit,
 		})
 		if err != nil {

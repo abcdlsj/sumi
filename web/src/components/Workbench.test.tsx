@@ -353,7 +353,8 @@ describe("Workbench", () => {
     const palette = await screen.findByRole("dialog", { name: "Command palette" });
     fireEvent.change(within(palette).getByPlaceholderText(/Search channels/i), { target: { value: "Split" } });
     await waitFor(() => expect(searchSpy).toHaveBeenCalledWith("studio", "Split", { limit: 8 }));
-    expect(await within(palette).findByText("Messages")).toBeTruthy();
+    expect(await within(palette).findByText("into tasks")).toBeTruthy();
+    expect(within(palette).getByRole("tab", { name: "Artifacts" })).toBeTruthy();
   });
 
   it("opens the same New agent form prefilled when copying an existing agent", async () => {

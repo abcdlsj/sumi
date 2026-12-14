@@ -14,6 +14,7 @@ import (
 type SearchMessagesInput struct {
 	Query          string
 	ConversationID string
+	AuthorMemberID string
 	Limit          int
 }
 
@@ -77,6 +78,11 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		convClause = " AND msg.conversation_id = ?"
 		args = append(args, convFilter)
 	}
+	authorClause := ""
+	if authorID := strings.TrimSpace(in.AuthorMemberID); authorID != "" {
+		authorClause = " AND msg.author_member_id = ?"
+		args = append(args, authorID)
+	}
 
 	// Trigram FTS5 accelerates 3+ rune CJK/ASCII substring searches by narrowing candidates
 	// before applying exact lower-case substring filtering and visibility checks.
@@ -112,7 +118,7 @@ func (s *Service) SearchMessages(ctx context.Context, viewer domain.Member, in S
 		       (c.kind = 'artifact' AND c.parent_conversation_id IS NULL)
 		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
-		   )`+convClause+ftsClause+`
+		   )`+convClause+authorClause+ftsClause+`
 		   AND instr(lower(msg.body_markdown), ?) > 0
 		 ORDER BY msg.created_at DESC, msg.seq DESC
 		 LIMIT ?`,

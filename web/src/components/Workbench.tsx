@@ -2495,8 +2495,15 @@ export function Workbench({
         open={dialog === "jump"}
         onClose={() => setDialog(null)}
         spaceSlug={spaceSlug}
+        channels={boot.conversations.filter((c) => (c.kind === "public" || c.kind === "private") && !c.archived_at)}
+        members={boot.members}
+        onSelectArtifactHit={(hit) => {
+          setDetail({ kind: "artifact", artifactID: hit.artifact_id });
+        }}
         onSelectMessageHit={(hit: SearchHit) => {
-          if (hit.conversation_kind === "task" && hit.task_id) {
+          if (hit.conversation_kind === "artifact" && hit.artifact_id) {
+            setDetail({ kind: "artifact", artifactID: hit.artifact_id });
+          } else if (hit.conversation_kind === "task" && hit.task_id) {
             setDetail({ kind: "task", taskID: hit.task_id });
           } else if (hit.conversation_kind === "thread") {
             if (hit.parent_conversation_id) {
