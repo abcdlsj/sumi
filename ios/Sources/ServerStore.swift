@@ -12,6 +12,7 @@ final class ServerStore: ObservableObject {
     @Published var preparingTailnet = false
     @Published var tailnetPrepError: String?
     @Published var recentServers: [String] = []
+    @Published var lastConnectedToken = UUID()
 
     var webViewURL: URL? {
         guard let activeURL else { return nil }
@@ -161,6 +162,7 @@ final class ServerStore: ObservableObject {
         activeURL = url
         proxyURL = tailnet.enabled ? probeBase : nil
         tailnetPrepError = nil
+        lastConnectedToken = UUID()
         UserDefaults.standard.set(url.absoluteString, forKey: Self.activeKey)
         remember(url.absoluteString)
         return url

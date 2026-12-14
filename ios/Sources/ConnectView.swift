@@ -156,6 +156,7 @@ struct ConnectView: View {
 
     @State private var inputURL: String = ""
     @State private var connectingTarget: String?
+    @State private var pendingTarget: (candidate: String, targetKey: String)?
     @State private var errorMessage: String?
     @FocusState private var fieldFocused: Bool
 
@@ -194,6 +195,29 @@ struct ConnectView: View {
             .onAppear {
                 if inputURL.isEmpty && store.recentServers.isEmpty {
                     inputURL = store.activeURL?.absoluteString ?? ""
+                }
+            }
+            .onChange(of: tailnet.status.isRunning) { running in
+                guard running, tailnet.enabled, !busy else { return }
+                if let pending = pendingTarget {
+                    pendingTarget = nil
+                    connect(to: pending.candidate, targetKey: pending.targetKey)
+                    return
+                }
+                if fieldFocused {
+                    return
+                }
+                let trimmedInput = inputURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                if isModal, let active = store.activeURL, trimmedInput.isEmpty {
+                    connect(to: active.absoluteString, targetKey: active.absoluteString)
+                    return
+                }
+                if !isModal {
+                    if !trimmedInput.isEmpty {
+                        connect(to: trimmedInput, targetKey: "custom")
+                    } else if let recent = store.recentServers.first {
+                        connect(to: recent, targetKey: recent)
+                    }
                 }
             }
         }
@@ -506,6 +530,7 @@ struct ConnectView: View {
                     if !inputURL.isEmpty {
                         Button {
                             inputURL = ""
+                            pendingTarget = nil
                             errorMessage = nil
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -575,6 +600,7 @@ struct ConnectView: View {
         let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !busy else { return }
         connectingTarget = targetKey
+        pendingTarget = nil
         errorMessage = nil
         fieldFocused = false
         Task {
@@ -583,6 +609,9 @@ struct ConnectView: View {
                 connectingTarget = nil
                 onDismiss?()
             } catch {
+                if tailnet.enabled && !tailnet.status.isRunning {
+                    pendingTarget = (trimmed, targetKey)
+                }
                 errorMessage = error.localizedDescription
                 connectingTarget = nil
             }

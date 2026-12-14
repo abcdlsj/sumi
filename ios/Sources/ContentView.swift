@@ -64,6 +64,11 @@ struct ContentView: View {
             webReady = false
             webError = nil
         }
+        .onChange(of: store.lastConnectedToken) { _ in
+            webReady = false
+            webError = nil
+            webReloadToken = UUID()
+        }
         .onChange(of: tailnet.enabled) { _ in
             webReady = false
             webError = nil
@@ -73,6 +78,11 @@ struct ContentView: View {
             guard ready, store.activeURL != nil else { return }
             if store.webViewURL == nil {
                 store.prepareActiveConnectionIfNeeded()
+            } else if store.tailnetPrepError != nil || webError != nil {
+                store.tailnetPrepError = nil
+                webError = nil
+                webReady = false
+                webReloadToken = UUID()
             } else if webReady {
                 webResumeToken = UUID()
             }
@@ -108,6 +118,10 @@ struct ContentView: View {
         webError = nil
         if tailnet.enabled && (store.webViewURL == nil || store.tailnetPrepError != nil) {
             store.prepareActiveConnectionIfNeeded()
+            if store.webViewURL != nil {
+                webReady = false
+                webReloadToken = UUID()
+            }
         } else {
             webReady = false
             webReloadToken = UUID()
