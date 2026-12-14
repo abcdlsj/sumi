@@ -401,6 +401,9 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		_ = wsConn.Close(websocket.StatusInternalError, "failed to mark computer online")
 		return
 	}
+	if env.Hello.Metrics != nil {
+		s.svc.SetComputerMetrics(comp.ID, env.Hello.Metrics)
+	}
 	s.logger.Info("Computer connected", "computer_id", comp.ID, "daemon_session_id", cc.daemonSessionID,
 		"protocol_version", env.Hello.ProtocolVersion, "capabilities", strings.Join(cc.capabilities, ","))
 
@@ -441,6 +444,7 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		close(cc.sendCh)
 		<-writerDone
 		if s.hub.Unregister(cc) {
+			s.svc.SetComputerMetrics(comp.ID, nil)
 			_, _ = s.svc.SetComputerStatus(context.Background(), comp.ID, "offline", nil)
 			s.logger.Info("Computer disconnected", "computer_id", comp.ID)
 		}
@@ -460,6 +464,9 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		switch frame.Type {
 		case protocol.TypeHeartbeat:
 			if frame.Heartbeat != nil && frame.Heartbeat.DaemonSessionID == cc.daemonSessionID {
+				if frame.Heartbeat.Metrics != nil {
+					s.svc.SetComputerMetrics(comp.ID, frame.Heartbeat.Metrics)
+				}
 				_, _ = s.svc.SetComputerStatus(r.Context(), comp.ID, "online", nil)
 			}
 		case protocol.TypeAgentState:

@@ -359,6 +359,9 @@ func unsetEnv(env []string, key string) []string {
 
 func (d *Daemon) handleControl(ctx context.Context, ctrl protocol.AgentControlFrame) {
 	switch ctrl.Action {
+	case "upgrade_computer":
+		go d.runRemoteUpgrade()
+		return
 	case "provision":
 		if ctrl.Spec != nil {
 			d.provisionAndWake(ctx, *ctrl.Spec, "provisioned")

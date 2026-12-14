@@ -247,6 +247,16 @@ export interface Member {
   created_at: string;
 }
 
+export interface ComputerMetrics {
+  cpu_count?: number;
+  load1?: number;
+  mem_total_mb?: number;
+  mem_used_mb?: number;
+  disk_free_gb?: number;
+  disk_total_gb?: number;
+  updated_at?: string;
+}
+
 export interface Computer {
   id: string;
   /** The owner's member id in this Space; absent when the owner has left it. */
@@ -257,6 +267,7 @@ export interface Computer {
   connection_status: "online" | "offline";
   daemon_version?: string;
   acp_providers?: ACPProvider[];
+  metrics?: ComputerMetrics;
   last_seen_at?: string;
   created_at: string;
 }
@@ -1054,6 +1065,10 @@ export const api = {
   deleteComputer: (spaceSlug: string, computerID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}`, {
       method: "DELETE",
+    }),
+  upgradeComputer: (spaceSlug: string, computerID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}/upgrade`, {
+      method: "POST",
     }),
   controlAgent: (spaceSlug: string, agentID: string, action: "restart" | "reset_session" | "reset_memory" | "stop_turn") =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/control`, {

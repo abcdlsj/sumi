@@ -89,8 +89,9 @@ type HelloFrame struct {
 	Hostname        string `json:"hostname"`
 	OS              string `json:"os"`
 	// ACPProviders lists ACP providers whose commands resolve on the Computer's PATH.
-	ACPProviders []string `json:"acp_providers"`
-	Capabilities []string `json:"capabilities,omitempty"`
+	ACPProviders []string                `json:"acp_providers"`
+	Capabilities []string                `json:"capabilities,omitempty"`
+	Metrics      *domain.ComputerMetrics `json:"metrics,omitempty"`
 }
 
 type HelloAckFrame struct {
@@ -111,7 +112,8 @@ type AssignedAgentSpec struct {
 }
 
 type HeartbeatFrame struct {
-	DaemonSessionID string `json:"daemon_session_id"`
+	DaemonSessionID string                  `json:"daemon_session_id"`
+	Metrics         *domain.ComputerMetrics `json:"metrics,omitempty"`
 }
 
 type WakeFrame struct {

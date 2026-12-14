@@ -27,6 +27,9 @@ type Service struct {
 	activityMu sync.Mutex
 	activity   map[string]domain.AgentActivity
 
+	computerMetricsMu sync.RWMutex
+	computerMetrics   map[string]domain.ComputerMetrics
+
 	// nowFn overrides wall time in deterministic tests; nil uses time.Now().UTC().
 	nowFn func() time.Time
 }
@@ -46,10 +49,11 @@ func NewService(s *store.Store, hub *EventHub, notifier ComputerNotifier) *Servi
 		notifier = noopNotifier{}
 	}
 	return &Service{
-		store:    s,
-		hub:      hub,
-		notifier: notifier,
-		activity: make(map[string]domain.AgentActivity),
+		store:           s,
+		hub:             hub,
+		notifier:        notifier,
+		activity:        make(map[string]domain.AgentActivity),
+		computerMetrics: make(map[string]domain.ComputerMetrics),
 	}
 }
 

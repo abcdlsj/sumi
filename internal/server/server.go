@@ -148,6 +148,7 @@ func (s *Server) registerRoutes() {
 		r.Get("/computers/tailnet", s.asHuman(s.handleDiscoverTailnetComputers))
 		r.Post("/computers/tailnet/connect", s.asHuman(s.handleConnectTailnetComputer))
 		r.Get("/computers/{computerID}/extensions", s.asHuman(s.handleDiscoverComputerExtensions))
+		r.Post("/computers/{computerID}/upgrade", s.asHuman(s.handleUpgradeComputer))
 		r.Delete("/computers/{computerID}", s.asHuman(s.handleDeleteComputer))
 
 		r.Post("/agents", s.asHuman(s.handleCreateAgent))

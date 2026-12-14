@@ -379,19 +379,30 @@ func sanitizeActivityTool(raw string) string {
 	return strings.TrimRight(string(runes[:maxActivityToolRunes-1]), " ") + "…"
 }
 
+type ComputerMetrics struct {
+	CPUCount    int     `json:"cpu_count,omitempty"`
+	Load1       float64 `json:"load1,omitempty"`
+	MemTotalMB  uint64  `json:"mem_total_mb,omitempty"`
+	MemUsedMB   uint64  `json:"mem_used_mb,omitempty"`
+	DiskFreeGB  uint64  `json:"disk_free_gb,omitempty"`
+	DiskTotalGB uint64  `json:"disk_total_gb,omitempty"`
+	UpdatedAt   string  `json:"updated_at,omitempty"`
+}
+
 type Computer struct {
 	ID string `json:"id"`
 	// OwnerUserID is never sent to browsers; OwnerMemberID is the owner's member id in the viewing Space.
-	OwnerUserID      string     `json:"-"`
-	OwnerMemberID    string     `json:"owner_member_id,omitempty"`
-	Name             string     `json:"name"`
-	Hostname         string     `json:"hostname"`
-	OS               string     `json:"os"`
-	ConnectionStatus string     `json:"connection_status"`
-	DaemonVersion    string     `json:"daemon_version,omitempty"`
-	ACPProviders     []string   `json:"acp_providers"`
-	LastSeenAt       *time.Time `json:"last_seen_at,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
+	OwnerUserID      string           `json:"-"`
+	OwnerMemberID    string           `json:"owner_member_id,omitempty"`
+	Name             string           `json:"name"`
+	Hostname         string           `json:"hostname"`
+	OS               string           `json:"os"`
+	ConnectionStatus string           `json:"connection_status"`
+	DaemonVersion    string           `json:"daemon_version,omitempty"`
+	ACPProviders     []string         `json:"acp_providers"`
+	Metrics          *ComputerMetrics `json:"metrics,omitempty"`
+	LastSeenAt       *time.Time       `json:"last_seen_at,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
 }
 
 type Conversation struct {

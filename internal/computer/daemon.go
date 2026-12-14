@@ -273,6 +273,7 @@ type Daemon struct {
 	proxyRetryDelays []time.Duration
 	logger           *slog.Logger
 	daemonSessionID  string
+	remoteUpgrading  bool
 	httpClient       *http.Client
 	proxyProbeFn     func(context.Context, string) (time.Duration, error)
 
@@ -707,6 +708,7 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 			OS:              hostOS(),
 			ACPProviders:    detectACPProviders(),
 			Capabilities:    protocol.Supported,
+			Metrics:         collectHostMetrics(d.cfg.DataDir),
 		},
 	}
 	helloBytes, _ := json.Marshal(hello)
@@ -786,8 +788,11 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 				return
 			case <-hb.C:
 				raw, _ := json.Marshal(protocol.Envelope{
-					Type:      protocol.TypeHeartbeat,
-					Heartbeat: &protocol.HeartbeatFrame{DaemonSessionID: d.daemonSessionID},
+					Type: protocol.TypeHeartbeat,
+					Heartbeat: &protocol.HeartbeatFrame{
+						DaemonSessionID: d.daemonSessionID,
+						Metrics:         collectHostMetrics(d.cfg.DataDir),
+					},
 				})
 				wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
 				err := conn.Write(wctx, websocket.MessageText, raw)

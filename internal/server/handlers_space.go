@@ -194,6 +194,14 @@ func (s *Server) handleDeleteComputer(w http.ResponseWriter, r *http.Request, ac
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleUpgradeComputer(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.UpgradeComputer(r.Context(), actor, chi.URLParam(r, "computerID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+}
+
 func (s *Server) handlePairComputer(w http.ResponseWriter, r *http.Request) {
 	user, err := s.requireUser(r)
 	if err != nil {

@@ -1708,16 +1708,36 @@ export function AdminPanel({
                 <span className="w-[160px] shrink-0">Coding agents</span>
                 <span className="w-[108px] shrink-0">Agents</span>
                 <span className="w-[120px] shrink-0 text-right">Status</span>
-                <span className="w-8 shrink-0" />
+                <span className="w-16 shrink-0" />
               </div>
               <div className="divide-y divide-line border-b border-line">
                 {boot.computers.map((c) => {
                   const hosted = agents.filter((a) => a.agent?.computer_id === c.id);
                   const online = c.connection_status === "online";
                   const isMine = c.owner_member_id === boot.current_member.id;
+                  const canManage = isMine || boot.current_member.access_level === "owner" || boot.current_member.access_level === "admin";
                   const ownerLabel = isMine
                     ? "Yours"
                     : `${boot.members.find((m) => m.id === c.owner_member_id)?.display_name ?? "Former member"}'s`;
+                  const metricsParts: string[] = [];
+                  if (c.daemon_version) metricsParts.push(`v${c.daemon_version.replace(/^v/, "")}`);
+                  if (online && c.metrics) {
+                    if (typeof c.metrics.load1 === "number" && c.metrics.load1 > 0) {
+                      metricsParts.push(`load ${c.metrics.load1.toFixed(1)}`);
+                    }
+                    if (c.metrics.mem_total_mb) {
+                      const totalGB = Math.round(c.metrics.mem_total_mb / 1024);
+                      if (c.metrics.mem_used_mb) {
+                        const usedGB = Math.round(c.metrics.mem_used_mb / 1024);
+                        metricsParts.push(`${usedGB}/${totalGB} GB`);
+                      } else {
+                        metricsParts.push(`${totalGB} GB RAM`);
+                      }
+                    }
+                    if (typeof c.metrics.disk_free_gb === "number" && c.metrics.disk_free_gb > 0) {
+                      metricsParts.push(`${c.metrics.disk_free_gb} GB free`);
+                    }
+                  }
                   return (
                     <div key={c.id} className="px-6 py-3 flex items-center gap-3 hover:bg-subtle/60 transition-colors">
                       <span className="size-9 rounded-control bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
@@ -1731,6 +1751,9 @@ export function AdminPanel({
                             {" "}
                             · {c.hostname} · {c.os === "macos" ? "macOS" : "Linux"}
                           </span>
+                          {metricsParts.length > 0 && (
+                            <span className="font-mono text-caption text-fg-4"> · {metricsParts.join(" · ")}</span>
+                          )}
                         </div>
                       </div>
                       <div className="hidden @[700px]:block w-[180px] shrink-0 min-w-0">
@@ -1781,7 +1804,22 @@ export function AdminPanel({
                           {online ? "Online" : c.last_seen_at ? `Seen ${formatDay(c.last_seen_at)} ${formatClock(c.last_seen_at)}` : "Offline"}
                         </Badge>
                       </div>
-                      <div className="w-8 flex justify-end shrink-0">
+                      <div className="w-16 flex items-center justify-end gap-0.5 shrink-0">
+                        {online && canManage && (
+                          <IconButton
+                            label={`Upgrade sumi on ${c.name}`}
+                            onClick={async () => {
+                              try {
+                                await api.upgradeComputer(boot.space.slug, c.id);
+                                toast(`Sent remote upgrade to ${c.name}`, "success");
+                              } catch (err) {
+                                toast(err instanceof Error ? err.message : "Upgrade failed", "error");
+                              }
+                            }}
+                          >
+                            <RefreshCw />
+                          </IconButton>
+                        )}
                         {isMine && (
                           <IconButton
                             label={hosted.length > 0 ? `Retire active agents on ${c.name} before deleting` : `Delete ${c.name}`}

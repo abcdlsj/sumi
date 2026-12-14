@@ -192,9 +192,76 @@ func (s *Service) ListComputers(ctx context.Context, spaceID string) ([]domain.C
 			return nil, err
 		}
 		c.OwnerMemberID = ownerMember
+		if c.ConnectionStatus == "online" {
+			if m := s.GetComputerMetrics(c.ID); m != nil {
+				c.Metrics = m
+			}
+		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// SetComputerMetrics stores the latest ephemeral host metrics reported by a Computer daemon.
+func (s *Service) SetComputerMetrics(computerID string, metrics *domain.ComputerMetrics) {
+	if computerID == "" {
+		return
+	}
+	s.computerMetricsMu.Lock()
+	if metrics == nil {
+		delete(s.computerMetrics, computerID)
+	} else {
+		cp := *metrics
+		s.computerMetrics[computerID] = cp
+	}
+	s.computerMetricsMu.Unlock()
+}
+
+// GetComputerMetrics returns the latest host metrics for a Computer, if available.
+func (s *Service) GetComputerMetrics(computerID string) *domain.ComputerMetrics {
+	s.computerMetricsMu.RLock()
+	m, ok := s.computerMetrics[computerID]
+	s.computerMetricsMu.RUnlock()
+	if !ok {
+		return nil
+	}
+	return &m
+}
+
+// UpgradeComputer dispatches a remote self-upgrade control frame to an online Computer.
+func (s *Service) UpgradeComputer(ctx context.Context, actor domain.Member, computerID string) error {
+	if actor.RetiredAt != nil || actor.Kind != domain.MemberKindHuman {
+		return domain.NewError(domain.CodePermissionDenied, "only active human members can upgrade computers")
+	}
+	computerID = strings.TrimSpace(computerID)
+	if computerID == "" {
+		return domain.NewError(domain.CodeInvalidArgument, "computer id is required")
+	}
+	var ownerUserID, connStatus string
+	err := s.store.ReadDB().QueryRowContext(ctx,
+		`SELECT owner_user_id, connection_status FROM computers WHERE id = ? AND deleted_at IS NULL`,
+		computerID,
+	).Scan(&ownerUserID, &connStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.NewError(domain.CodeNotFound, "computer not found")
+	}
+	if err != nil {
+		return domain.WrapError(domain.CodeInternal, "lookup computer", err)
+	}
+	var actorUserID string
+	_ = s.store.ReadDB().QueryRowContext(ctx, `SELECT COALESCE(user_id, '') FROM members WHERE id = ?`, actor.ID).Scan(&actorUserID)
+	isOwner := actorUserID != "" && actorUserID == ownerUserID
+	isSpaceAdmin := actor.AccessLevel == domain.AccessOwner || actor.AccessLevel == domain.AccessAdmin
+	if !isOwner && !isSpaceAdmin {
+		return domain.NewError(domain.CodePermissionDenied, "only the computer owner or a space admin can upgrade this computer")
+	}
+	if connStatus != "online" {
+		return domain.NewError(domain.CodeConflict, "computer is offline")
+	}
+	s.notifier.SendControl(computerID, protocol.AgentControlFrame{
+		Action: "upgrade_computer",
+	})
+	return nil
 }
 
 // DeleteComputer soft-deletes a Computer owned by the acting human once it hosts no active Agents.
