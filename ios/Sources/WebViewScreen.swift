@@ -1,5 +1,8 @@
+import AVFoundation
 import ObjectiveC.runtime
+import Speech
 import SwiftUI
+import UserNotifications
 import WebKit
 
 struct WebViewScreen: View {
@@ -81,6 +84,7 @@ private struct SumiWebView: UIViewRepresentable {
         webView.scrollView.canCancelContentTouches = true
         webView.hideInputAccessoryView()
 
+        context.coordinator.webView = webView
         context.coordinator.loadedDisplayURL = displayURL
         context.coordinator.lastReloadToken = reloadToken
         context.coordinator.lastResumeToken = resumeToken
@@ -104,7 +108,8 @@ private struct SumiWebView: UIViewRepresentable {
             webView.configuration.userContentController.removeAllUserScripts()
             webView.configuration.userContentController.addUserScript(Self.bridgeUserScript(for: displayURL))
             context.coordinator.loadedURL = url
-            context.coordinator.loadedDisplayURL = displayURL
+            context.coordinator.webView = webView
+        context.coordinator.loadedDisplayURL = displayURL
             context.coordinator.lastReloadToken = reloadToken
             context.coordinator.lastResumeToken = resumeToken
             webView.load(URLRequest(url: url))
@@ -150,11 +155,21 @@ private struct SumiWebView: UIViewRepresentable {
         window.__SUMI_IOS__ = {
           serverLabel: "\(label)",
           serverUrl: "\(raw)",
+          speechSupported: true,
           openServerPicker: function() {
             window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "switchServer" });
           },
           reload: function() {
             window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "reload" });
+          },
+          startSpeech: function() {
+            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "startSpeech" });
+          },
+          stopSpeech: function() {
+            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "stopSpeech" });
+          },
+          notify: function(opts) {
+            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sumiIOS && window.webkit.messageHandlers.sumiIOS.postMessage({ action: "notify", title: (opts && opts.title) || "Sumi", body: (opts && opts.body) || "" });
           }
         };
         """
@@ -170,6 +185,10 @@ private struct SumiWebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
+        weak var webView: WKWebView?
+        private lazy var speech = SpeechDictationController { [weak self] payload in
+            self?.emitSpeechEvent(payload)
+        }
         var serverOrigin: String
         var loadedURL: URL?
         var loadedDisplayURL: URL?
@@ -209,7 +228,36 @@ private struct SumiWebView: UIViewRepresentable {
                     self.onSwitchServer()
                 } else if action == "reload" {
                     self.onReload()
+                } else if action == "startSpeech" {
+                    self.speech.start()
+                } else if action == "stopSpeech" {
+                    self.speech.stop()
+                } else if action == "notify" {
+                    let title = (body["title"] as? String) ?? "Sumi"
+                    let text = (body["body"] as? String) ?? ""
+                    Self.postLocalNotification(title: title, body: text)
                 }
+            }
+        }
+
+        private func emitSpeechEvent(_ payload: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async {
+                self.webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('sumi:speech', { detail: \(json) }));")
+            }
+        }
+
+        private static func postLocalNotification(title: String, body: String) {
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                guard granted else { return }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+                center.add(req, withCompletionHandler: nil)
             }
         }
 
@@ -360,5 +408,120 @@ private extension WKWebView {
         }
 
         object_setClass(target, subclass)
+    }
+}
+
+private final class SpeechDictationController {
+    private let emit: ([String: Any]) -> Void
+    private let audioEngine = AVAudioEngine()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+    private var isRecording = false
+
+    init(emit: @escaping ([String: Any]) -> Void) {
+        self.emit = emit
+    }
+
+    func start() {
+        if isRecording {
+            stop()
+            return
+        }
+        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard authStatus == .authorized else {
+                    self.emit(["recording": false, "error": "Speech recognition permission denied."])
+                    return
+                }
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    DispatchQueue.main.async {
+                        guard granted else {
+                            self.emit(["recording": false, "error": "Microphone permission denied."])
+                            return
+                        }
+                        self.beginRecording()
+                    }
+                }
+            }
+        }
+    }
+
+    private func beginRecording() {
+        stopInternal(notifyStop: false)
+
+        let preferredLocale = Locale.preferredLanguages.first.map(Locale.init(identifier:)) ?? Locale.current
+        let rec = SFSpeechRecognizer(locale: preferredLocale) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")) ?? SFSpeechRecognizer()
+        guard let rec, rec.isAvailable else {
+            emit(["recording": false, "error": "Speech recognition is unavailable right now."])
+            return
+        }
+        recognizer = rec
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            recognitionRequest = request
+
+            let inputNode = audioEngine.inputNode
+            let format = inputNode.outputFormat(forBus: 0)
+            inputNode.removeTap(onBus: 0)
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak request] buffer, _ in
+                request?.append(buffer)
+            }
+
+            audioEngine.prepare()
+            try audioEngine.start()
+            isRecording = true
+            emit(["recording": true, "text": "", "isFinal": false])
+
+            recognitionTask = rec.recognitionTask(with: request) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let result {
+                        let text = result.bestTranscription.formattedString
+                        self.emit(["recording": !result.isFinal, "text": text, "isFinal": result.isFinal])
+                        if result.isFinal {
+                            self.stopInternal(notifyStop: false)
+                        }
+                    } else if let error {
+                        let wasRecording = self.isRecording
+                        self.stopInternal(notifyStop: false)
+                        if wasRecording {
+                            self.emit(["recording": false, "error": error.localizedDescription])
+                        }
+                    }
+                }
+            }
+        } catch {
+            stopInternal(notifyStop: false)
+            emit(["recording": false, "error": error.localizedDescription])
+        }
+    }
+
+    func stop() {
+        stopInternal(notifyStop: true)
+    }
+
+    private func stopInternal(notifyStop: Bool) {
+        let wasRecording = isRecording
+        isRecording = false
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if notifyStop && wasRecording {
+            emit(["recording": false, "isFinal": true])
+        }
     }
 }

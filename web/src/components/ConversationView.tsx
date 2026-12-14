@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
 import { readDraft, writeDraft } from "../drafts";
+import { enqueueOutboxMessage, isRetryableSendError, listOutboxMessages, removeOutboxMessage, subscribeOutbox, type QueuedMessage } from "../outbox";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
@@ -654,10 +655,39 @@ function MessageComposer({
     }
 
     let sentMsg: Message | null = null;
+    let sendErr: unknown = null;
     const ok = await send.run(async () => {
-      const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, replyID, attachmentIDs);
-      sentMsg = res.message;
+      try {
+        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, replyID, attachmentIDs);
+        sentMsg = res.message;
+      } catch (err) {
+        sendErr = err;
+        if (isRetryableSendError(err)) {
+          return;
+        }
+        throw err;
+      }
     });
+    if (sendErr && isRetryableSendError(sendErr)) {
+      if (tempID) {
+        removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
+      }
+      enqueueOutboxMessage({
+        spaceSlug,
+        convID: conv.id,
+        bodyMarkdown: payloadBody,
+        replyToMessageID: replyID,
+        attachmentIDs,
+      });
+      if (!canOptimistic) {
+        setComposerValue("");
+        onCancelReply();
+        draft.clear();
+        mentions.close();
+      }
+      toast("Offline — queued to send on reconnect", "info");
+      return;
+    }
     if (!ok) {
       if (tempID) {
         removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
@@ -705,6 +735,155 @@ function MessageComposer({
   const mobile = useIsMobile();
   const [focused, setFocused] = useState(false);
 
+  // Weak-network / offline outbox queue with automatic flush on reconnect.
+  const [queued, setQueued] = useState<QueuedMessage[]>(() => listOutboxMessages(spaceSlug, conv.id));
+  const flushingRef = useRef(false);
+
+  useEffect(() => {
+    setQueued(listOutboxMessages(spaceSlug, conv.id));
+    return subscribeOutbox(() => {
+      setQueued(listOutboxMessages(spaceSlug, conv.id));
+    });
+  }, [spaceSlug, conv.id]);
+
+  const flushOutbox = useCallback(async () => {
+    if (flushingRef.current) return;
+    const pending = listOutboxMessages(spaceSlug, conv.id);
+    if (pending.length === 0) return;
+    flushingRef.current = true;
+    let sentAny = false;
+    try {
+      for (const item of pending) {
+        try {
+          const res = await api.sendMessage(item.spaceSlug, item.convID, item.bodyMarkdown, item.replyToMessageID, item.attachmentIDs);
+          removeOutboxMessage(item.id);
+          if (!item.replyToMessageID && res.message.conversation_id === item.convID) {
+            mergeMessageIntoCache(qc, item.spaceSlug, item.convID, res.message);
+          }
+          sentAny = true;
+        } catch (err) {
+          if (isRetryableSendError(err)) break;
+          removeOutboxMessage(item.id);
+          toast(err instanceof Error ? err.message : "Failed to send queued message", "error");
+        }
+      }
+      if (sentAny) {
+        void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, conv.id] });
+        void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [spaceSlug, conv.id, qc, toast]);
+
+  useEffect(() => {
+    const onReconnect = () => {
+      void flushOutbox();
+    };
+    window.addEventListener("online", onReconnect);
+    window.addEventListener("sumi:resume", onReconnect);
+    return () => {
+      window.removeEventListener("online", onReconnect);
+      window.removeEventListener("sumi:resume", onReconnect);
+    };
+  }, [flushOutbox]);
+
+  // Voice dictation: native iOS SFSpeechRecognizer bridge or Web SpeechRecognition fallback.
+  const [dictating, setDictating] = useState(false);
+  const speechPrefixRef = useRef("");
+  const webSpeechRef = useRef<{ stop: () => void } | null>(null);
+  const iosBridge = typeof window !== "undefined"
+    ? (window as unknown as { __SUMI_IOS__?: { speechSupported?: boolean; startSpeech?: () => void; stopSpeech?: () => void } }).__SUMI_IOS__
+    : undefined;
+  const webSpeechCtor = typeof window !== "undefined"
+    ? ((window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)
+    : undefined;
+  const speechAvailable = Boolean(iosBridge?.speechSupported || webSpeechCtor);
+
+  useEffect(() => {
+    const onSpeech = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string; isFinal?: boolean; recording?: boolean; error?: string }>).detail;
+      if (!detail) return;
+      if (detail.error) {
+        setDictating(false);
+        toast(detail.error, "error");
+        return;
+      }
+      if (typeof detail.recording === "boolean") {
+        setDictating(detail.recording);
+      }
+      if (typeof detail.text === "string" && detail.text.length > 0) {
+        const prefix = speechPrefixRef.current;
+        const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+        setComposerValue(prefix + sep + detail.text);
+      }
+    };
+    window.addEventListener("sumi:speech", onSpeech);
+    return () => window.removeEventListener("sumi:speech", onSpeech);
+  }, [setComposerValue, toast]);
+
+  function toggleDictation() {
+    if (dictating) {
+      if (iosBridge?.stopSpeech) {
+        iosBridge.stopSpeech();
+      } else {
+        webSpeechRef.current?.stop();
+        webSpeechRef.current = null;
+      }
+      setDictating(false);
+      return;
+    }
+    speechPrefixRef.current = composerRef.current;
+    if (iosBridge?.startSpeech) {
+      iosBridge.startSpeech();
+      setDictating(true);
+      return;
+    }
+    if (typeof webSpeechCtor === "function") {
+      try {
+        const Rec = webSpeechCtor as new () => {
+          continuous: boolean;
+          interimResults: boolean;
+          lang: string;
+          onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+          onerror: ((e: { error?: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+        const rec = new Rec();
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.lang = navigator.language || "zh-CN";
+        rec.onresult = (e) => {
+          let full = "";
+          for (let i = 0; i < e.results.length; i++) {
+            full += e.results[i][0]?.transcript ?? "";
+          }
+          if (full) {
+            const prefix = speechPrefixRef.current;
+            const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+            setComposerValue(prefix + sep + full);
+          }
+        };
+        rec.onerror = (e) => {
+          setDictating(false);
+          if (e.error && e.error !== "aborted") toast(`Speech input: ${e.error}`, "error");
+        };
+        rec.onend = () => {
+          setDictating(false);
+          webSpeechRef.current = null;
+        };
+        webSpeechRef.current = rec;
+        rec.start();
+        setDictating(true);
+      } catch {
+        setDictating(false);
+      }
+    }
+  }
+
   return (
     <form
       onSubmit={(e) => void handleSend(e)}
@@ -721,6 +900,30 @@ function MessageComposer({
         }`}
       >
         <MentionPopup picker={mentions} />
+        {queued.length > 0 && (
+          <div className="mx-2 mt-2 px-3 py-2 rounded-chip bg-subtle border border-line flex items-center gap-2 text-footnote animate-fade-in">
+            <Clock className="size-3.5 text-fg-3 shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-fg-2">
+              {queued.length} queued {queued.length === 1 ? "message" : "messages"} · will send on reconnect
+            </span>
+            <button
+              type="button"
+              onClick={() => void flushOutbox()}
+              className="text-caption font-medium text-accent hover:underline shrink-0"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                for (const qItem of queued) removeOutboxMessage(qItem.id);
+              }}
+              className="text-caption text-fg-4 hover:text-danger shrink-0"
+            >
+              Discard
+            </button>
+          </div>
+        )}
         {outsideMentions.length > 0 && (
           <div className="mx-2 mt-2 px-3 py-2 rounded-chip bg-busy-soft/60 border border-busy/25 flex items-center gap-2 text-footnote text-fg-2 animate-fade-in">
             <UserPlus className="size-3.5 text-busy shrink-0" />
@@ -824,6 +1027,26 @@ function MessageComposer({
             >
               <AtSign className="size-[18px]" />
             </button>
+            {speechAvailable && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleDictation}
+                title={dictating ? "Stop voice input" : "Voice input"}
+                aria-label={dictating ? "Stop voice input" : "Voice input"}
+                className={`size-[30px] rounded-control flex items-center justify-center transition-colors ${
+                  dictating
+                    ? "bg-danger-soft text-danger animate-pulse"
+                    : "hover:bg-hover text-fg-3 hover:text-fg"
+                }`}
+              >
+                <svg viewBox="0 0 24 24" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0" />
+                  <path d="M12 18v3" />
+                </svg>
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1.5 md:gap-3">
             <span className={`font-kbd text-label text-fg-4 hidden ${composer ? "" : "md:inline"}`}>
