@@ -725,6 +725,7 @@ export function Workbench({
           else void qc.invalidateQueries({ queryKey: ["messages", spaceSlug] });
           if (parentConvID && parentConvID !== convID) {
             void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, parentConvID] });
+            void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug, parentConvID] });
           }
 
           // Patch known channel/DM unread counts & next_seq in place instead of refetching the full

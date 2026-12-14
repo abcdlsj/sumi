@@ -1,9 +1,9 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { clearAgentActivityCache, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
-import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
@@ -38,10 +38,11 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Segm
 export type DetailTarget =
   | { kind: "task"; taskID: string }
   | { kind: "artifact"; artifactID: string; fromChannelID?: string }
-  | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string }
+  | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string; fromChannelID?: string }
   | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory" | "extensions"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
   | { kind: "members"; convID: string }
+  | { kind: "channel_threads"; convID: string }
   | { kind: "channel_tasks"; convID: string }
   | { kind: "channel_artifacts"; convID: string };
 
@@ -54,6 +55,7 @@ export function isCompactDetailTarget(target: DetailTarget): boolean {
   return (
     target.kind === "members" ||
     target.kind === "human" ||
+    target.kind === "channel_threads" ||
     target.kind === "channel_tasks" ||
     target.kind === "channel_artifacts"
   );
@@ -609,12 +611,19 @@ export function DetailPane({
           boot={boot}
           threadConvID={target.threadConvID}
           parentSlug={target.parentSlug}
+          fromChannelID={target.fromChannelID}
+          onBack={
+            target.fromChannelID
+              ? () => onSelectTarget({ kind: "channel_threads", convID: target.fromChannelID! })
+              : undefined
+          }
           onClose={onClose}
           onSelectTarget={onSelectTarget}
           onReviewAgentProposal={onReviewAgentProposal}
         />
       )}
       {target.kind === "members" && <MembersDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
+      {target.kind === "channel_threads" && <ChannelThreadsDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
       {target.kind === "channel_tasks" && <ChannelTasksDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
       {target.kind === "channel_artifacts" && <ChannelArtifactsDetail spaceSlug={spaceSlug} boot={boot} convID={target.convID} onClose={onClose} onSelectTarget={onSelectTarget} />}
       {target.kind === "agent" && (
@@ -644,6 +653,256 @@ export function DetailPane({
       )}
     </aside>
     </DetailPaneLayoutContext.Provider>
+  );
+}
+
+export function workingAgentsByThread(members: Member[]): Map<string, Member> {
+  const map = new Map<string, Member>();
+  for (const m of members) {
+    if (m.kind === "agent" && m.agent?.runtime_state === "working" && m.agent.focus_conversation_id) {
+      map.set(m.agent.focus_conversation_id, m);
+    }
+  }
+  return map;
+}
+
+export function isChannelThreadActive(t: ChannelThread, workingByThread: Map<string, Member>): boolean {
+  return t.active || workingByThread.has(t.thread_conversation_id);
+}
+
+function ChannelThreadsDetail({
+  spaceSlug,
+  boot,
+  convID,
+  onClose,
+  onSelectTarget,
+}: {
+  spaceSlug: string;
+  boot: BootstrapData;
+  convID: string;
+  onClose: () => void;
+  onSelectTarget: (t: DetailTarget) => void;
+}) {
+  const qc = useQueryClient();
+  const act = useAction();
+  const [scope, setScope] = useState<"active" | "all">("active");
+
+  const conv = boot.conversations.find((c) => c.id === convID);
+  const threadsQ = useQuery({
+    queryKey: ["channel-threads", spaceSlug, convID],
+    queryFn: () => api.listChannelThreads(spaceSlug, convID).then((r) => r.threads),
+  });
+  const allThreads = threadsQ.data ?? [];
+  const workingByThread = useMemo(() => workingAgentsByThread(boot.members), [boot.members]);
+
+  const sortedAll = useMemo(() => {
+    return [...allThreads].sort((a, b) => {
+      const aWork = workingByThread.has(a.thread_conversation_id) ? 1 : 0;
+      const bWork = workingByThread.has(b.thread_conversation_id) ? 1 : 0;
+      if (aWork !== bWork) return bWork - aWork;
+      const aUnread = a.unread_count > 0 ? 1 : 0;
+      const bUnread = b.unread_count > 0 ? 1 : 0;
+      if (aUnread !== bUnread) return bUnread - aUnread;
+      return b.last_reply_at.localeCompare(a.last_reply_at);
+    });
+  }, [allThreads, workingByThread]);
+
+  const activeThreads = useMemo(
+    () => sortedAll.filter((t) => isChannelThreadActive(t, workingByThread)),
+    [sortedAll, workingByThread],
+  );
+  const visible = scope === "active" ? activeThreads : sortedAll;
+
+  function toggleDone(t: ChannelThread, nextDone: boolean) {
+    const key = ["channel-threads", spaceSlug, convID];
+    const prev = qc.getQueryData<ChannelThread[]>(key);
+    if (prev) {
+      qc.setQueryData<ChannelThread[]>(
+        key,
+        prev.map((row) =>
+          row.thread_conversation_id === t.thread_conversation_id
+            ? {
+                ...row,
+                done: nextDone,
+                active: nextDone ? false : true,
+                unread_count: nextDone ? 0 : row.unread_count,
+                following: nextDone ? row.following : true,
+              }
+            : row,
+        ),
+      );
+    }
+    void act.run(async () => {
+      try {
+        if (nextDone) await api.markDone(spaceSlug, t.thread_conversation_id);
+        else await api.unmarkDone(spaceSlug, t.thread_conversation_id);
+      } catch (err) {
+        if (prev) qc.setQueryData(key, prev);
+        throw err;
+      }
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, t.thread_conversation_id] });
+      void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+      void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+    });
+  }
+
+  return (
+    <>
+      <PaneHeader onClose={onClose}>
+        <MessageSquare className="size-4 text-fg-3 shrink-0" />
+        <span className="font-semibold text-fg shrink-0">Threads</span>
+        {conv?.slug && (
+          <span className="text-fg-3 min-w-0 flex items-center gap-1" title={`#${conv.slug}`}>
+            <Hash className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{conv.slug}</span>
+          </span>
+        )}
+      </PaneHeader>
+      <div className="px-4 py-2.5 border-b border-line flex items-center justify-between gap-2 shrink-0">
+        <Segmented
+          value={scope}
+          onChange={(v) => setScope(v as "active" | "all")}
+          options={[
+            {
+              value: "active",
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Active</span>
+                  <span className="font-mono text-caption text-fg-3 tabular">{activeThreads.length}</span>
+                </span>
+              ),
+            },
+            {
+              value: "all",
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>All</span>
+                  <span className="font-mono text-caption text-fg-4 tabular">{allThreads.length}</span>
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-2 py-2">
+        {threadsQ.isLoading && !threadsQ.data ? (
+          <DetailSkeleton />
+        ) : threadsQ.isError && !threadsQ.data ? (
+          <ErrorState
+            compact
+            title="Couldn't load threads"
+            message={threadsQ.error instanceof Error ? threadsQ.error.message : undefined}
+            onRetry={() => void threadsQ.refetch()}
+          />
+        ) : visible.length === 0 ? (
+          <EmptyState
+            icon={<MessageSquare className="size-5" />}
+            title={scope === "active" ? "No active threads" : "No threads yet"}
+            body={
+              scope === "active"
+                ? allThreads.length > 0
+                  ? "All caught up. Switch to All to browse done threads."
+                  : "Reply on any message in this channel to start a focused thread."
+                : "Reply on any message in this channel to start a focused thread."
+            }
+          />
+        ) : (
+          <div className="space-y-0.5">
+            {visible.map((t) => {
+              const workingAgent = workingByThread.get(t.thread_conversation_id);
+              const isUnread = t.unread_count > 0;
+              return (
+                <div
+                  key={t.thread_conversation_id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() =>
+                    onSelectTarget({
+                      kind: "thread",
+                      threadConvID: t.thread_conversation_id,
+                      rootMessageID: t.root_message_id,
+                      parentSlug: conv?.slug ?? "",
+                      fromChannelID: convID,
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelectTarget({
+                        kind: "thread",
+                        threadConvID: t.thread_conversation_id,
+                        rootMessageID: t.root_message_id,
+                        parentSlug: conv?.slug ?? "",
+                        fromChannelID: convID,
+                      });
+                    }
+                  }}
+                  className="group px-2.5 py-2 rounded-chip hover:bg-hover cursor-pointer flex items-start gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
+                  <span className="mt-1.5 w-3.5 flex items-center justify-center shrink-0">
+                    {workingAgent ? (
+                      <span
+                        className="size-1.5 rounded-full bg-dot-busy ring-1 ring-ink"
+                        title={`${workingAgent.display_name} is working`}
+                      />
+                    ) : isUnread ? (
+                      <span className="size-1.5 rounded-full bg-accent" title={`${t.unread_count} unread`} />
+                    ) : (
+                      <MessageSquare className="size-3.5 text-fg-4 -mt-0.5" />
+                    )}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className={`text-footnote truncate ${isUnread || workingAgent ? "font-medium text-fg" : "text-fg-2"}`}>
+                        {t.root_preview || "Thread"}
+                      </span>
+                      <span className="font-mono text-caption text-fg-4 tabular shrink-0">
+                        {formatShortTime(t.last_reply_at)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <span className="text-caption text-fg-3 truncate">
+                        {t.last_reply_author ? (
+                          <>
+                            <span className="text-fg-2 font-medium">{t.last_reply_author}:</span>{" "}
+                            {t.last_reply_preview}
+                          </>
+                        ) : (
+                          t.last_reply_preview || `${t.reply_count} ${t.reply_count === 1 ? "reply" : "replies"}`
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {workingAgent ? (
+                          <span className="font-mono text-caption text-busy">working</span>
+                        ) : isUnread ? (
+                          <span className="font-mono text-caption text-accent-text font-medium tabular">+{t.unread_count}</span>
+                        ) : (
+                          <span className="font-mono text-caption text-fg-4 tabular">{t.reply_count}</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={act.busy}
+                          title={t.done ? "Restore to active" : "Mark thread done"}
+                          aria-label={t.done ? "Restore thread to active" : "Mark thread done"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleDone(t, !t.done);
+                          }}
+                          className="size-5 rounded flex items-center justify-center text-fg-3 hover:text-online hover:bg-panel opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        >
+                          {t.done ? <RotateCcw className="size-3" /> : <Check className="size-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -1677,6 +1936,8 @@ function ThreadDetail({
   boot,
   threadConvID,
   parentSlug,
+  fromChannelID,
+  onBack,
   onClose,
   onSelectTarget,
   onReviewAgentProposal,
@@ -1685,6 +1946,8 @@ function ThreadDetail({
   boot: BootstrapData;
   threadConvID: string;
   parentSlug: string;
+  fromChannelID?: string;
+  onBack?: () => void;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
@@ -1699,6 +1962,7 @@ function ThreadDetail({
   });
   const reactions = useReactionToggle(spaceSlug, threadConvID, undefined, boot.current_member.id);
   const following = msgsQ.data?.following;
+  const done = msgsQ.data?.done;
   const threadMsgs = msgsQ.data?.messages;
   const threadInInbox = boot.inbox.some((i) => i.conversation_id === threadConvID);
   useEffect(() => {
@@ -1709,6 +1973,14 @@ function ThreadDetail({
     void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["me"] });
   }, [threadConvID, threadInInbox, msgsQ.isFetchedAfterMount, msgsQ.isFetching, qc, spaceSlug]);
+  useEffect(() => {
+    if (!msgsQ.isFetchedAfterMount || msgsQ.isFetching) return;
+    if (fromChannelID) {
+      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug, fromChannelID] });
+    } else {
+      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug] });
+    }
+  }, [threadConvID, fromChannelID, msgsQ.isFetchedAfterMount, msgsQ.isFetching, qc, spaceSlug]);
   const agentReadMap = useMemo(
     () => buildAgentReadMap(threadMsgs, msgsQ.data?.agent_reads, boot.members),
     [threadMsgs, msgsQ.data?.agent_reads, boot.members],
@@ -1736,32 +2008,74 @@ function ThreadDetail({
         onClose={onClose}
         actions={
           following === undefined ? null : (
-            <IconButton
-              label={following ? "Following" : "Follow"}
-              active={following}
-              disabled={act.busy}
-              onClick={() => {
-                const nextFollowing = !following;
-                const key = ["messages", spaceSlug, threadConvID];
-                const prev = qc.getQueryData<{ messages: Message[]; read_seq: number; following: boolean; has_more?: boolean }>(key);
-                if (prev) qc.setQueryData(key, { ...prev, following: nextFollowing });
-                void act.run(async () => {
-                  try {
-                    await api.setFollowing(spaceSlug, threadConvID, nextFollowing);
-                  } catch (err) {
-                    if (prev) qc.setQueryData(key, prev);
-                    throw err;
-                  }
-                  await qc.invalidateQueries({ queryKey: key });
-                  void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
-                });
-              }}
-            >
-              {following ? <Bell className="text-accent-text" /> : <BellOff />}
-            </IconButton>
+            <>
+              <IconButton
+                label={done ? "Restore to active threads" : "Mark thread done"}
+                active={Boolean(done)}
+                disabled={act.busy}
+                onClick={() => {
+                  const nextDone = !done;
+                  const key = ["messages", spaceSlug, threadConvID];
+                  const prev = qc.getQueryData<{ messages: Message[]; read_seq: number; following: boolean; done?: boolean; has_more?: boolean }>(key);
+                  if (prev) qc.setQueryData(key, { ...prev, done: nextDone, following: nextDone ? prev.following : true });
+                  void act.run(async () => {
+                    try {
+                      if (nextDone) await api.markDone(spaceSlug, threadConvID);
+                      else await api.unmarkDone(spaceSlug, threadConvID);
+                    } catch (err) {
+                      if (prev) qc.setQueryData(key, prev);
+                      throw err;
+                    }
+                    await qc.invalidateQueries({ queryKey: key });
+                    if (fromChannelID) {
+                      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug, fromChannelID] });
+                    } else {
+                      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug] });
+                    }
+                    void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+                    void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                  });
+                }}
+              >
+                <Check className={done ? "text-online" : ""} />
+              </IconButton>
+              <IconButton
+                label={following ? "Following" : "Follow"}
+                active={following}
+                disabled={act.busy}
+                onClick={() => {
+                  const nextFollowing = !following;
+                  const key = ["messages", spaceSlug, threadConvID];
+                  const prev = qc.getQueryData<{ messages: Message[]; read_seq: number; following: boolean; done?: boolean; has_more?: boolean }>(key);
+                  if (prev) qc.setQueryData(key, { ...prev, following: nextFollowing });
+                  void act.run(async () => {
+                    try {
+                      await api.setFollowing(spaceSlug, threadConvID, nextFollowing);
+                    } catch (err) {
+                      if (prev) qc.setQueryData(key, prev);
+                      throw err;
+                    }
+                    await qc.invalidateQueries({ queryKey: key });
+                    if (fromChannelID) {
+                      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug, fromChannelID] });
+                    } else {
+                      void qc.invalidateQueries({ queryKey: ["channel-threads", spaceSlug] });
+                    }
+                    void qc.invalidateQueries({ queryKey: ["inbox", spaceSlug] });
+                  });
+                }}
+              >
+                {following ? <Bell className="text-accent-text" /> : <BellOff />}
+              </IconButton>
+            </>
           )
         }
       >
+        {onBack && (
+          <IconButton label="Back to threads" onClick={onBack}>
+            <ArrowLeft />
+          </IconButton>
+        )}
         <MessageSquare className="size-4 text-fg-3 shrink-0" />
         <span className="font-semibold text-fg shrink-0">Thread</span>
         {parentSlug && (

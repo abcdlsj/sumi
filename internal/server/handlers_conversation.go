@@ -303,6 +303,23 @@ func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request, actor do
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleUnmarkDone(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.UnmarkDone(r.Context(), actor, chi.URLParam(r, "convID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListChannelThreads(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	threads, err := s.svc.ListChannelThreads(r.Context(), actor, chi.URLParam(r, "convID"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"threads": threads})
+}
+
 func (s *Server) handleSetNotifyLevel(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	var body struct {
 		Level domain.NotifyLevel `json:"level"`

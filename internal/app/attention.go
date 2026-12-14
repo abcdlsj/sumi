@@ -120,6 +120,26 @@ func (s *Service) MarkDone(ctx context.Context, actor domain.Member, convID stri
 	})
 }
 
+func (s *Service) UnmarkDone(ctx context.Context, actor domain.Member, convID string) error {
+	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		c, err := canAccessConversation(ctx, tx, actor, convID)
+		if err != nil {
+			return err
+		}
+		now := store.FormatTime(time.Now().UTC())
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO conversation_states (conversation_id, member_id, read_seq, notify_level, following, done_seq, updated_at)
+			 VALUES (?, ?, 0, ?, 1, 0, ?)
+			 ON CONFLICT(conversation_id, member_id) DO UPDATE SET
+			   done_seq = 0,
+			   following = 1,
+			   updated_at = excluded.updated_at`,
+			c.ID, actor.ID, string(defaultNotifyLevel(actor.Kind, c.Kind, c.Slug)), now,
+		)
+		return err
+	})
+}
+
 func (s *Service) SetNotifyLevel(ctx context.Context, actor domain.Member, convID string, level domain.NotifyLevel) error {
 	if err := domain.ValidateNotifyLevel(level); err != nil {
 		return err

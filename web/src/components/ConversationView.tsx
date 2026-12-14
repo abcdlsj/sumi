@@ -46,7 +46,7 @@ import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
-import { memberDetailTarget, type DetailTarget } from "./DetailPane";
+import { isChannelThreadActive, memberDetailTarget, workingAgentsByThread, type DetailTarget } from "./DetailPane";
 import { AgentReadReceipts, buildAgentReadMap, MemberHoverCard, WorkingAgentsPopover } from "./AgentVisibility";
 import { agentFocus, agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
 import {
@@ -1179,7 +1179,13 @@ const MessageRow = memo(function MessageRow({
                 lastReplyAt={m.last_reply_at}
                 replies={m.latest_replies}
                 onOpen={() =>
-                  onOpenDetail({ kind: "thread", threadConvID: m.thread_conversation_id!, rootMessageID: m.id, parentSlug: convSlug })
+                  onOpenDetail({
+                    kind: "thread",
+                    threadConvID: m.thread_conversation_id!,
+                    rootMessageID: m.id,
+                    parentSlug: convSlug,
+                    fromChannelID: convSlug ? m.conversation_id : undefined,
+                  })
                 }
               />
             ) : null}
@@ -1565,6 +1571,26 @@ export function ConversationView({
     () => (boot.artifacts ?? []).filter((a) => a.channel_id === conv.id).length,
     [boot.artifacts, conv.id],
   );
+  const channelThreadsQ = useQuery({
+    queryKey: ["channel-threads", spaceSlug, conv.id],
+    queryFn: () => api.listChannelThreads(spaceSlug, conv.id).then((r) => r.threads),
+    enabled: isChannel,
+  });
+  const workingByThread = useMemo(() => workingAgentsByThread(boot.members), [boot.members]);
+  const channelThreadsSummary = useMemo(() => {
+    const list = channelThreadsQ.data ?? [];
+    let activeCount = 0;
+    let hasUnread = false;
+    let hasWorking = false;
+    for (const t of list) {
+      if (workingByThread.has(t.thread_conversation_id)) hasWorking = true;
+      if (isChannelThreadActive(t, workingByThread)) {
+        activeCount++;
+        if (t.unread_count > 0) hasUnread = true;
+      }
+    }
+    return { activeCount, hasUnread, hasWorking };
+  }, [channelThreadsQ.data, workingByThread]);
   const clearReply = useCallback(() => setReplyingTo(null), []);
   const quickEmoji = useQuickReactionEmoji();
   const memberByID = useMemo(() => new Map(boot.members.map((m) => [m.id, m])), [boot.members]);
@@ -1875,6 +1901,27 @@ export function ConversationView({
           )}
           {!compactMobileChannelHeader && isChannel && (
             <button
+              onClick={() => onOpenDetail({ kind: "channel_threads", convID: conv.id })}
+              aria-label="Channel threads"
+              aria-pressed={activeDetail?.kind === "channel_threads" && activeDetail.convID === conv.id}
+              title="Active threads"
+              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
+                activeDetail?.kind === "channel_threads" && activeDetail.convID === conv.id
+                  ? "bg-subtle border-line-strong text-fg font-medium"
+                  : "border-transparent text-fg-2 hover:bg-hover"
+              }`}
+            >
+              <MessageSquare className="size-4 text-fg-3 shrink-0" />
+              <span className="tabular leading-none min-w-[1ch] text-center">{channelThreadsSummary.activeCount}</span>
+              {channelThreadsSummary.hasWorking ? (
+                <span className="size-1.5 rounded-full bg-dot-busy ring-1 ring-ink shrink-0" />
+              ) : channelThreadsSummary.hasUnread ? (
+                <span className="size-1.5 rounded-full bg-accent shrink-0" />
+              ) : null}
+            </button>
+          )}
+          {!compactMobileChannelHeader && isChannel && (
+            <button
               onClick={() => onOpenDetail({ kind: "channel_artifacts", convID: conv.id })}
               aria-label="Channel artifacts"
               aria-pressed={activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id}
@@ -1971,6 +2018,18 @@ export function ConversationView({
                           }}
                         >
                           Search in channel
+                        </MenuItem>
+                        <MenuItem
+                          icon={<MessageSquare />}
+                          onSelect={() => {
+                            close();
+                            onOpenDetail({ kind: "channel_threads", convID: conv.id });
+                          }}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>Threads</span>
+                            <span className="font-mono text-label text-fg-3 tabular">{channelThreadsSummary.activeCount}</span>
+                          </span>
                         </MenuItem>
                         <MenuItem
                           icon={<FileText />}

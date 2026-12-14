@@ -482,6 +482,27 @@ type ThreadReplyPreview struct {
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
+// ChannelThread summarizes a thread conversation inside a channel or DM for the
+// channel Threads switcher, including the viewer's unread / following / done state.
+type ChannelThread struct {
+	ThreadConvID     string    `json:"thread_conversation_id"`
+	RootMessageID    string    `json:"root_message_id"`
+	RootAuthorID     string    `json:"root_author_id"`
+	RootAuthorName   string    `json:"root_author_name,omitempty"`
+	RootPreview      string    `json:"root_preview"`
+	ReplyCount       int64     `json:"reply_count"`
+	LatestSeq        int64     `json:"latest_seq"`
+	ReadSeq          int64     `json:"read_seq"`
+	DoneSeq          int64     `json:"done_seq"`
+	UnreadCount      int64     `json:"unread_count"`
+	Following        bool      `json:"following"`
+	Done             bool      `json:"done"`
+	Active           bool      `json:"active"`
+	LastReplyAt      time.Time `json:"last_reply_at"`
+	LastReplyAuthor  string    `json:"last_reply_author,omitempty"`
+	LastReplyPreview string    `json:"last_reply_preview,omitempty"`
+}
+
 type Task struct {
 	ID               string     `json:"id"`
 	SpaceID          string     `json:"space_id"`

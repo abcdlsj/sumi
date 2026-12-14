@@ -1106,11 +1106,74 @@ describe("HumanDetail and thread @mentions", () => {
   it("classifies lightweight drawers as compact detail targets", () => {
     expect(isCompactDetailTarget({ kind: "members", convID: "c1" })).toBe(true);
     expect(isCompactDetailTarget({ kind: "human", memberID: "m1" })).toBe(true);
+    expect(isCompactDetailTarget({ kind: "channel_threads", convID: "c1" })).toBe(true);
     expect(isCompactDetailTarget({ kind: "channel_tasks", convID: "c1" })).toBe(true);
     expect(isCompactDetailTarget({ kind: "channel_artifacts", convID: "c1" })).toBe(true);
     expect(isCompactDetailTarget({ kind: "agent", memberID: "a1" })).toBe(false);
     expect(isCompactDetailTarget({ kind: "artifact", artifactID: "art1" })).toBe(false);
     expect(isCompactDetailTarget({ kind: "task", taskID: "t1" })).toBe(false);
     expect(isCompactDetailTarget({ kind: "thread", threadConvID: "th1", rootMessageID: "msg1", parentSlug: "eng" })).toBe(false);
+  });
+
+  it("renders ChannelThreadsDetail with Active/All filtering and mark-done toggle", async () => {
+    vi.spyOn(api, "listChannelThreads").mockResolvedValue({
+      threads: [
+        {
+          thread_conversation_id: "th-active",
+          root_message_id: "msg-1",
+          root_author_id: lisi.id,
+          root_author_name: lisi.display_name,
+          root_preview: "Active thread topic",
+          reply_count: 3,
+          latest_seq: 3,
+          read_seq: 1,
+          done_seq: 0,
+          unread_count: 2,
+          following: true,
+          done: false,
+          active: true,
+          last_reply_at: new Date().toISOString(),
+          last_reply_author: lin.display_name,
+          last_reply_preview: "Latest reply preview",
+        },
+        {
+          thread_conversation_id: "th-done",
+          root_message_id: "msg-2",
+          root_author_id: lisi.id,
+          root_author_name: lisi.display_name,
+          root_preview: "Done thread topic",
+          reply_count: 1,
+          latest_seq: 1,
+          read_seq: 1,
+          done_seq: 1,
+          unread_count: 0,
+          following: true,
+          done: true,
+          active: false,
+          last_reply_at: new Date(Date.now() - 60_000).toISOString(),
+          last_reply_author: lin.display_name,
+          last_reply_preview: "Finished earlier",
+        },
+      ],
+    });
+    const markDone = vi.spyOn(api, "markDone").mockResolvedValue({ ok: true });
+    const data = {
+      ...roster,
+      conversations: [{ id: "conv-eng", space_id: "s", kind: "private", slug: "eng", unread_count: 0, notify_level: "all" }],
+    } as unknown as BootstrapData;
+
+    renderPane({ kind: "channel_threads", convID: "conv-eng" }, data);
+
+    expect(await screen.findByText("Active thread topic")).toBeTruthy();
+    expect(screen.getByText("Latest reply preview")).toBeTruthy();
+    expect(screen.queryByText("Done thread topic")).toBeNull();
+
+    // Switch to All tab shows done thread too.
+    fireEvent.click(screen.getByText("All"));
+    expect(await screen.findByText("Done thread topic")).toBeTruthy();
+
+    // Mark active thread done.
+    fireEvent.click(screen.getByRole("button", { name: "Mark thread done" }));
+    await waitFor(() => expect(markDone).toHaveBeenCalledWith("s", "th-active"));
   });
 });

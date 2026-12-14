@@ -139,6 +139,25 @@ export interface AgentInfo {
   activity?: AgentActivity;
 }
 
+export interface ChannelThread {
+  thread_conversation_id: string;
+  root_message_id: string;
+  root_author_id: string;
+  root_author_name?: string;
+  root_preview: string;
+  reply_count: number;
+  latest_seq: number;
+  read_seq: number;
+  done_seq: number;
+  unread_count: number;
+  following: boolean;
+  done: boolean;
+  active: boolean;
+  last_reply_at: string;
+  last_reply_author?: string;
+  last_reply_preview?: string;
+}
+
 export interface AgentActivityStep {
   id?: string;
   tool: string;
@@ -641,10 +660,12 @@ export const api = {
     const params = opts?.beforeSeq
       ? `before_seq=${opts.beforeSeq}&limit=${limit}&mark_read=false`
       : `latest=true&limit=${limit}&mark_read=${markRead}`;
-    return request<{ messages: Message[]; read_seq: number; following: boolean; has_more?: boolean; agent_reads?: AgentReadProgress[] }>(
+    return request<{ messages: Message[]; read_seq: number; following: boolean; done?: boolean; has_more?: boolean; agent_reads?: AgentReadProgress[] }>(
       `/api/v1/spaces/${spaceSlug}/conversations/${convID}/messages?${params}`,
     );
   },
+  listChannelThreads: (spaceSlug: string, convID: string) =>
+    request<{ threads: ChannelThread[] }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/threads`),
   searchMessages: (spaceSlug: string, query: string, opts?: { conversationID?: string; limit?: number }) => {
     const qs = new URLSearchParams({ q: query });
     if (opts?.conversationID) qs.set("conversation_id", opts.conversationID);
@@ -696,6 +717,8 @@ export const api = {
     }),
   markDone: (spaceSlug: string, convID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/done`, { method: "POST" }),
+  unmarkDone: (spaceSlug: string, convID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/done`, { method: "DELETE" }),
   markAllTasksRead: (spaceSlug: string) =>
     request<{ marked: number }>(`/api/v1/spaces/${spaceSlug}/tasks/mark_read`, { method: "POST" }),
   setNotifyLevel: (spaceSlug: string, convID: string, level: NotifyLevel) =>

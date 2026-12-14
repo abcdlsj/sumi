@@ -769,6 +769,7 @@ type MessagePage struct {
 	Messages   []domain.Message    `json:"messages"`
 	ReadSeq    int64               `json:"read_seq"`
 	Following  bool                `json:"following"`
+	Done       bool                `json:"done,omitempty"`
 	HasMore    bool                `json:"has_more,omitempty"`
 	AgentReads []AgentReadProgress `json:"agent_reads,omitempty"`
 	Task       *domain.TaskSummary `json:"task,omitempty"`
@@ -779,12 +780,12 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	if err != nil {
 		return MessagePage{}, err
 	}
-	var currentReadSeq int64
+	var currentReadSeq, doneSeq int64
 	var following bool
 	_ = s.store.ReadDB().QueryRowContext(ctx,
-		`SELECT read_seq, following FROM conversation_states WHERE conversation_id = ? AND member_id = ?`,
+		`SELECT read_seq, following, done_seq FROM conversation_states WHERE conversation_id = ? AND member_id = ?`,
 		c.ID, viewer.ID,
-	).Scan(&currentReadSeq, &following)
+	).Scan(&currentReadSeq, &following, &doneSeq)
 
 	var msgs []domain.Message
 	var hasMore bool
@@ -820,7 +821,8 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	if c.Kind == domain.ConversationTask && c.TaskID != "" {
 		taskSummary = s.loadTaskSummary(ctx, c.TaskID)
 	}
-	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary}, nil
+	done := doneSeq > 0 && (c.NextSeq-1) <= doneSeq
+	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, Done: done, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary}, nil
 }
 
 func (s *Service) loadTaskSummary(ctx context.Context, taskID string) *domain.TaskSummary {

@@ -116,6 +116,99 @@ func TestThreadReplyPreviewTruncatesLongBodies(t *testing.T) {
 	}
 }
 
+func TestListChannelThreadsLifecycle(t *testing.T) {
+	svc, _, _, owner, _ := setupTestService(t)
+	ctx := context.Background()
+	conv, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "threads-test", Kind: domain.ConversationPublic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: conv.ID, BodyMarkdown: "Design active threads switcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Channel with no thread replies returns empty list.
+	threads, err := svc.ListChannelThreads(ctx, owner, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(threads) != 0 {
+		t.Fatalf("expected 0 threads before replies, got %d", len(threads))
+	}
+
+	// First reply creates thread and auto-follows root author -> active=true, done=false.
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID:   conv.ID,
+		ReplyToMessageID: root.Message.ID,
+		BodyMarkdown:     "First reply in thread",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	threads, err = svc.ListChannelThreads(ctx, owner, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(threads) != 1 {
+		t.Fatalf("expected 1 thread, got %d", len(threads))
+	}
+	got := threads[0]
+	if !got.Active || got.Done || !got.Following {
+		t.Fatalf("expected active=true done=false following=true, got %+v", got)
+	}
+	if got.RootPreview != "Design active threads switcher" || got.LastReplyPreview != "First reply in thread" {
+		t.Fatalf("unexpected previews: %+v", got)
+	}
+
+	// MarkDone hides thread from active list and reflects Done=true on ListMessages.
+	if err := svc.MarkDone(ctx, owner, got.ThreadConvID); err != nil {
+		t.Fatal(err)
+	}
+	threads, err = svc.ListChannelThreads(ctx, owner, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if threads[0].Active || !threads[0].Done {
+		t.Fatalf("expected active=false done=true after MarkDone, got %+v", threads[0])
+	}
+	page, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: got.ThreadConvID, Latest: true, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !page.Done {
+		t.Fatalf("expected MessagePage.Done=true after MarkDone")
+	}
+
+	// UnmarkDone restores thread to active list.
+	if err := svc.UnmarkDone(ctx, owner, got.ThreadConvID); err != nil {
+		t.Fatal(err)
+	}
+	threads, err = svc.ListChannelThreads(ctx, owner, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !threads[0].Active || threads[0].Done {
+		t.Fatalf("expected active=true done=false after UnmarkDone, got %+v", threads[0])
+	}
+
+	// MarkDone again, then post a new reply -> auto-restores to active!
+	if err := svc.MarkDone(ctx, owner, got.ThreadConvID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{
+		ConversationID: got.ThreadConvID,
+		BodyMarkdown:   "New reply wakes thread back up",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	threads, err = svc.ListChannelThreads(ctx, owner, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !threads[0].Active || threads[0].Done || threads[0].LastReplyPreview != "New reply wakes thread back up" {
+		t.Fatalf("expected auto-restore on new reply, got %+v", threads[0])
+	}
+}
+
 func threadConvID(t *testing.T, svc *Service, rootMessageID string) string {
 	t.Helper()
 	var threadID string

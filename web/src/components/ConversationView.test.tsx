@@ -391,7 +391,13 @@ describe("thread reply summary", () => {
     expect(within(summary).queryByText(/^Last /)).toBeNull();
 
     fireEvent.click(within(summary).getByText("then the rest"));
-    expect(onOpenDetail).toHaveBeenCalledWith({ kind: "thread", threadConvID: "th-1", rootMessageID: "msg-1", parentSlug: "engineering" });
+    expect(onOpenDetail).toHaveBeenCalledWith({
+      kind: "thread",
+      threadConvID: "th-1",
+      rootMessageID: "msg-1",
+      parentSlug: "engineering",
+      fromChannelID: "conv-eng",
+    });
   });
 
   it("keeps the count and fallback time when a thread has no text replies to preview", async () => {
