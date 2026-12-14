@@ -42,6 +42,10 @@ func DispatchServiceCommand(args []string) (int, bool) {
 		return RunStatus(args[1:]), true
 	case "upgrade":
 		return RunUpgrade(args[1:]), true
+	case "backup":
+		return RunBackup(args[1:]), true
+	case "restore":
+		return RunRestore(args[1:]), true
 	default:
 		return 0, false
 	}

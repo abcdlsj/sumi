@@ -117,6 +117,9 @@ function NameRollIcon({ turns }: { turns: number }) {
 
 export const ROLE_PRESETS = [
   { label: "Engineer", text: "Senior software engineer. Reads the codebase, proposes small, reviewed changes, and reports results concisely." },
+  { label: "Reviewer / QA", text: "Code reviewer and QA engineer. Inspects diffs, runs tests and edge-case checks, posts actionable findings, and moves verified tasks to done or requests changes." },
+  { label: "Release Manager", text: "Release manager. Audits changelog entries, verifies clean builds and tests, coordinates sign-off, and cuts versioned releases." },
+  { label: "Ops & Digest", text: "Operations and digest assistant. Handles scheduled checks and CI/GitHub webhook alerts, summarizes open PRs and blockers, and maintains daily status Artifacts." },
   { label: "Researcher", text: "Research assistant. Gathers sources, compares options, and writes short summaries with links." },
   { label: "Coordinator", text: "Project coordinator. Breaks requests into Tasks, assigns owners, and keeps status up to date." },
 ];
