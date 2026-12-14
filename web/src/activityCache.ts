@@ -1,7 +1,7 @@
 import type { AgentActivityStep } from "./api";
 
 const STORAGE_KEY = "sumi:activity-cache:v1";
-const MAX_STEPS_PER_AGENT = 30;
+export const MAX_STEPS_PER_AGENT = 100;
 const MAX_CACHED_AGENTS = 24;
 
 export interface CachedAgentActivity {

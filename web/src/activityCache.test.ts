@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearAgentActivityCache, clearAllActivityCacheForTests, readAgentActivityCache, recordAgentActivityCache } from "./activityCache";
+import {
+  clearAgentActivityCache,
+  clearAllActivityCacheForTests,
+  MAX_STEPS_PER_AGENT,
+  readAgentActivityCache,
+  recordAgentActivityCache,
+} from "./activityCache";
 
 afterEach(() => {
   clearAllActivityCacheForTests();
@@ -41,5 +47,22 @@ describe("activityCache", () => {
 
     clearAgentActivityCache("studio", "ag-1");
     expect(readAgentActivityCache("studio", "ag-1")).toBeNull();
+  });
+
+  it("retains up to 100 most recent steps per agent", () => {
+    expect(MAX_STEPS_PER_AGENT).toBe(100);
+    const total = 120;
+    const steps = Array.from({ length: total }, (_, i) => ({
+      id: `s-${i + 1}`,
+      tool: "bash",
+      input: `cmd ${i + 1}`,
+      status: "done" as const,
+    }));
+    recordAgentActivityCache("studio", "ag-2", { working: false, steps });
+
+    const cached = readAgentActivityCache("studio", "ag-2");
+    expect(cached?.steps).toHaveLength(100);
+    expect(cached?.steps[0].id).toBe("s-21");
+    expect(cached?.steps[99].id).toBe("s-120");
   });
 });
