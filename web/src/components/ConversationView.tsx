@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Clock,
   Copy,
   CornerUpLeft,
   FileText,
@@ -43,6 +44,7 @@ import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
+import { ChannelSchedulesModal } from "./ChannelSchedulesModal";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
@@ -1351,6 +1353,7 @@ export function ConversationView({
   const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [mobileSheetMsg, setMobileSheetMsg] = useState<Message | null>(null);
   const isMobile = useIsMobile();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -2147,15 +2150,26 @@ export function ConversationView({
                       </>
                     )}
                     {!isArchived && canGovern && (
-                      <MenuItem
-                        icon={<Webhook />}
-                        onSelect={() => {
-                          close();
-                          setWebhooksOpen(true);
-                        }}
-                      >
-                        Incoming webhooks
-                      </MenuItem>
+                      <>
+                        <MenuItem
+                          icon={<Clock />}
+                          onSelect={() => {
+                            close();
+                            setSchedulesOpen(true);
+                          }}
+                        >
+                          Scheduled triggers
+                        </MenuItem>
+                        <MenuItem
+                          icon={<Webhook />}
+                          onSelect={() => {
+                            close();
+                            setWebhooksOpen(true);
+                          }}
+                        >
+                          Incoming webhooks
+                        </MenuItem>
+                      </>
                     )}
                     {!isArchived && canGovern && <div className="my-1 border-t border-line" />}
                     {!isArchived && canGovern && (
@@ -2530,13 +2544,22 @@ export function ConversationView({
         />
       )}
       {isChannel && !isArchived && canGovern && (
-        <ChannelWebhooksModal
-          open={webhooksOpen}
-          onClose={() => setWebhooksOpen(false)}
-          spaceSlug={spaceSlug}
-          convID={conv.id}
-          channelSlug={conv.slug ?? ""}
-        />
+        <>
+          <ChannelSchedulesModal
+            open={schedulesOpen}
+            onClose={() => setSchedulesOpen(false)}
+            spaceSlug={spaceSlug}
+            convID={conv.id}
+            channelSlug={conv.slug ?? ""}
+          />
+          <ChannelWebhooksModal
+            open={webhooksOpen}
+            onClose={() => setWebhooksOpen(false)}
+            spaceSlug={spaceSlug}
+            convID={conv.id}
+            channelSlug={conv.slug ?? ""}
+          />
+        </>
       )}
     </section>
   );

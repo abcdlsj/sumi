@@ -307,6 +307,24 @@ export interface ChannelWebhook {
   created_at: string;
 }
 
+export interface ChannelSchedule {
+  id: string;
+  space_id: string;
+  conversation_id: string;
+  name: string;
+  cron_expr: string;
+  timezone: string;
+  prompt_markdown: string;
+  enabled: boolean;
+  created_by_member_id: string;
+  created_by_display_name?: string;
+  last_run_at?: string;
+  next_run_at: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Conversation {
   id: string;
   space_id: string;
@@ -706,6 +724,31 @@ export const api = {
     }),
   deleteChannelWebhook: (spaceSlug: string, convID: string, webhookID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/webhooks/${webhookID}`, { method: "DELETE" }),
+  listChannelSchedules: (spaceSlug: string, convID: string) =>
+    request<{ schedules: ChannelSchedule[] }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/schedules`),
+  createChannelSchedule: (
+    spaceSlug: string,
+    convID: string,
+    body: { name: string; cron_expr: string; timezone: string; prompt_markdown: string },
+  ) =>
+    request<{ schedule: ChannelSchedule }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/schedules`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateChannelSchedule: (
+    spaceSlug: string,
+    convID: string,
+    scheduleID: string,
+    body: { name?: string; cron_expr?: string; timezone?: string; prompt_markdown?: string; enabled?: boolean },
+  ) =>
+    request<{ schedule: ChannelSchedule }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/schedules/${scheduleID}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteChannelSchedule: (spaceSlug: string, convID: string, scheduleID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/schedules/${scheduleID}`, { method: "DELETE" }),
+  runChannelScheduleNow: (spaceSlug: string, convID: string, scheduleID: string) =>
+    request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/schedules/${scheduleID}/run`, { method: "POST" }),
   bootstrap: (spaceSlug: string) => request<BootstrapData>(`/api/v1/spaces/${spaceSlug}/bootstrap`),
   listMessages: (
     spaceSlug: string,

@@ -70,7 +70,7 @@ export function ChannelWebhooksModal({
       }}
       label="Incoming webhooks"
       title={`Webhooks for #${channelSlug}`}
-      description="Post CI alerts, PR updates, or cron notifications into this channel. Mentions like @Ink wake agents normally."
+      description="Post CI alerts, GitHub webhooks, or cron notifications into this channel. Supports GitHub X-GitHub-Event payloads natively and optional ?mention=AgentName to wake agents."
       width={540}
     >
       <div className="px-6 pb-6 pt-3 space-y-4">

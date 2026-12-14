@@ -142,6 +142,7 @@ func (r *ServerRunner) startServing(ln net.Listener) error {
 	svc := app.NewService(st, app.NewEventHub(), nil)
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	svc.StartObjectGC(gcCtx, r.logger)
+	svc.StartScheduler(gcCtx, r.logger)
 	srv := server.New(svc, server.Config{
 		WebOrigin:  r.cfg.WebOrigin,
 		StaticFS:   r.cfg.StaticFS,

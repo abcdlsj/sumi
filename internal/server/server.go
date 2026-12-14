@@ -198,6 +198,11 @@ func (s *Server) registerRoutes() {
 		r.Get("/conversations/{convID}/webhooks", s.asHuman(s.handleListChannelWebhooks))
 		r.Post("/conversations/{convID}/webhooks", s.asHuman(s.handleCreateChannelWebhook))
 		r.Delete("/conversations/{convID}/webhooks/{webhookID}", s.asHuman(s.handleDeleteChannelWebhook))
+		r.Get("/conversations/{convID}/schedules", s.asHuman(s.handleListChannelSchedules))
+		r.Post("/conversations/{convID}/schedules", s.asHuman(s.handleCreateChannelSchedule))
+		r.Patch("/conversations/{convID}/schedules/{scheduleID}", s.asHuman(s.handleUpdateChannelSchedule))
+		r.Delete("/conversations/{convID}/schedules/{scheduleID}", s.asHuman(s.handleDeleteChannelSchedule))
+		r.Post("/conversations/{convID}/schedules/{scheduleID}/run", s.asHuman(s.handleRunChannelScheduleNow))
 
 		r.Get("/inbox", s.asHuman(s.handleListInbox))
 		r.Get("/search", s.asHuman(s.handleSearchMessages))
