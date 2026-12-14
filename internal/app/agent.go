@@ -606,6 +606,9 @@ func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agent
 				return domain.WrapError(domain.CodeInternal, "update agent runtime state", err)
 			}
 		}
+		if err := persistAgentActivityStepsTx(ctx, tx, spaceID, agentMemberID, state, focusConvID, activity, now); err != nil {
+			return err
+		}
 		payload := map[string]any{
 			"member_id":             agentMemberID,
 			"runtime_state":         state,
@@ -661,6 +664,171 @@ func (s *Service) ControlAgent(ctx context.Context, actor domain.Member, agentMe
 		Action:        action,
 	})
 	return nil
+}
+
+const maxPersistedActivityStepsPerAgent = 120
+
+// AgentActivityHistory is the server-persisted recent tool activity timeline for an agent.
+type AgentActivityHistory struct {
+	Steps               []domain.AgentActivityStep `json:"steps"`
+	FocusConversationID string                     `json:"focus_conversation_id,omitempty"`
+	UpdatedAt           string                     `json:"updated_at,omitempty"`
+}
+
+func persistAgentActivityStepsTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	spaceID, memberID string,
+	state domain.RuntimeState,
+	focusConvID string,
+	activity *domain.AgentActivity,
+	now time.Time,
+) error {
+	nowStr := store.FormatTime(now)
+	if activity != nil && len(activity.Steps) > 0 {
+		for _, step := range activity.Steps {
+			stepID := strings.TrimSpace(step.ID)
+			if stepID == "" {
+				stepID = step.StartedAt + ":" + step.Tool
+			}
+			startedAt := step.StartedAt
+			if startedAt == "" {
+				startedAt = nowStr
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO agent_activity_steps (
+					space_id, member_id, step_id, tool, input, output, error, status,
+					started_at, duration_ms, focus_conversation_id, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT(space_id, member_id, step_id) DO UPDATE SET
+					tool = excluded.tool,
+					input = CASE WHEN excluded.input != '' THEN excluded.input ELSE agent_activity_steps.input END,
+					output = CASE WHEN excluded.output != '' THEN excluded.output ELSE agent_activity_steps.output END,
+					error = CASE WHEN excluded.error != '' THEN excluded.error ELSE agent_activity_steps.error END,
+					status = excluded.status,
+					started_at = CASE WHEN agent_activity_steps.started_at != '' THEN agent_activity_steps.started_at ELSE excluded.started_at END,
+					duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE agent_activity_steps.duration_ms END,
+					focus_conversation_id = CASE WHEN excluded.focus_conversation_id != '' THEN excluded.focus_conversation_id ELSE agent_activity_steps.focus_conversation_id END,
+					updated_at = excluded.updated_at
+			`, spaceID, memberID, stepID, step.Tool, step.Input, step.Output, step.Error, step.Status,
+				startedAt, step.DurationMs, focusConvID, nowStr); err != nil {
+				return domain.WrapError(domain.CodeInternal, "persist agent activity step", err)
+			}
+		}
+		// Keep per-agent history bounded to the newest maxPersistedActivityStepsPerAgent rows.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM agent_activity_steps
+			WHERE space_id = ? AND member_id = ?
+			  AND step_id NOT IN (
+				SELECT step_id FROM agent_activity_steps
+				WHERE space_id = ? AND member_id = ?
+				ORDER BY started_at DESC, updated_at DESC
+				LIMIT ?
+			  )
+		`, spaceID, memberID, spaceID, memberID, maxPersistedActivityStepsPerAgent); err != nil {
+			return domain.WrapError(domain.CodeInternal, "trim agent activity history", err)
+		}
+	}
+
+	if state != domain.RuntimeWorking {
+		finalStatus := "done"
+		if state == domain.RuntimeError {
+			finalStatus = "error"
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE agent_activity_steps
+			SET status = ?, updated_at = ?
+			WHERE space_id = ? AND member_id = ? AND status = 'running'
+		`, finalStatus, nowStr, spaceID, memberID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "finalize agent activity steps", err)
+		}
+	}
+	return nil
+}
+
+// ListAgentActivity returns server-persisted recent tool activity steps for an agent (newest first).
+func (s *Service) ListAgentActivity(ctx context.Context, actor domain.Member, agentMemberID string, limit int) (AgentActivityHistory, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > maxPersistedActivityStepsPerAgent {
+		limit = maxPersistedActivityStepsPerAgent
+	}
+	var exists int
+	err := s.store.ReadDB().QueryRowContext(ctx,
+		`SELECT 1 FROM agents a JOIN members m ON m.id = a.member_id WHERE a.member_id = ? AND a.space_id = ? AND m.retired_at IS NULL`,
+		agentMemberID, actor.SpaceID,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AgentActivityHistory{}, domain.NewError(domain.CodeNotFound, "agent not found")
+	}
+	if err != nil {
+		return AgentActivityHistory{}, domain.WrapError(domain.CodeInternal, "check agent", err)
+	}
+
+	rows, err := s.store.ReadDB().QueryContext(ctx, `
+		SELECT step_id, tool, input, output, error, status, started_at, duration_ms, focus_conversation_id, updated_at
+		FROM agent_activity_steps
+		WHERE space_id = ? AND member_id = ?
+		ORDER BY started_at DESC, updated_at DESC
+		LIMIT ?
+	`, actor.SpaceID, agentMemberID, limit)
+	if err != nil {
+		return AgentActivityHistory{}, domain.WrapError(domain.CodeInternal, "list agent activity", err)
+	}
+	defer rows.Close()
+
+	out := AgentActivityHistory{Steps: []domain.AgentActivityStep{}}
+	for rows.Next() {
+		var step domain.AgentActivityStep
+		var focusConvID, updatedAt string
+		if err := rows.Scan(
+			&step.ID, &step.Tool, &step.Input, &step.Output, &step.Error,
+			&step.Status, &step.StartedAt, &step.DurationMs, &focusConvID, &updatedAt,
+		); err != nil {
+			return AgentActivityHistory{}, domain.WrapError(domain.CodeInternal, "scan agent activity", err)
+		}
+		if out.UpdatedAt == "" || updatedAt > out.UpdatedAt {
+			out.UpdatedAt = updatedAt
+		}
+		if out.FocusConversationID == "" && focusConvID != "" {
+			out.FocusConversationID = focusConvID
+		}
+		out.Steps = append(out.Steps, step)
+	}
+	if err := rows.Err(); err != nil {
+		return AgentActivityHistory{}, domain.WrapError(domain.CodeInternal, "iterate agent activity", err)
+	}
+	// Reverse into chronological order (oldest -> newest) to match live activity.steps.
+	for i, j := 0, len(out.Steps)-1; i < j; i, j = i+1, j-1 {
+		out.Steps[i], out.Steps[j] = out.Steps[j], out.Steps[i]
+	}
+	return out, nil
+}
+
+// ClearAgentActivity deletes persisted activity history for an agent in the actor's space.
+func (s *Service) ClearAgentActivity(ctx context.Context, actor domain.Member, agentMemberID string) error {
+	var exists int
+	err := s.store.ReadDB().QueryRowContext(ctx,
+		`SELECT 1 FROM agents a JOIN members m ON m.id = a.member_id WHERE a.member_id = ? AND a.space_id = ? AND m.retired_at IS NULL`,
+		agentMemberID, actor.SpaceID,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.NewError(domain.CodeNotFound, "agent not found")
+	}
+	if err != nil {
+		return domain.WrapError(domain.CodeInternal, "check agent", err)
+	}
+	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`DELETE FROM agent_activity_steps WHERE space_id = ? AND member_id = ?`,
+			actor.SpaceID, agentMemberID,
+		)
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "clear agent activity", err)
+		}
+		return nil
+	})
 }
 
 // UpdateSpace renames a Space and/or changes its accent; empty fields keep their value.

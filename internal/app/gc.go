@@ -23,6 +23,9 @@ const (
 	// DefaultIdempotencyRetentionAge cleans up expired idempotency records.
 	DefaultIdempotencyRetentionAge = 24 * time.Hour
 
+	// DefaultActivityRetentionAge keeps persisted agent tool activity lean across turns.
+	DefaultActivityRetentionAge = 7 * 24 * time.Hour
+
 	// DefaultOrphanObjectGCInitialDelay keeps startup fast and quiet.
 	DefaultOrphanObjectGCInitialDelay = 10 * time.Minute
 
@@ -33,9 +36,10 @@ const (
 type MetadataGCResult struct {
 	EventsRemoved      int64
 	IdempotencyRemoved int64
+	ActivityRemoved    int64
 }
 
-// GCStaleMetadata prunes expired idempotency records and aged SSE replay events.
+// GCStaleMetadata prunes expired idempotency records, aged SSE replay events, and old agent activity steps.
 func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempotencyRetention time.Duration) (MetadataGCResult, error) {
 	var res MetadataGCResult
 	if s.store == nil {
@@ -44,6 +48,7 @@ func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempote
 	now := time.Now().UTC()
 	eventsCutoff := store.FormatTime(now.Add(-eventsRetention))
 	idemCutoff := store.FormatTime(now.Add(-idempotencyRetention))
+	activityCutoff := store.FormatTime(now.Add(-DefaultActivityRetentionAge))
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		if eventsRetention > 0 {
 			r, err := tx.ExecContext(ctx, `DELETE FROM events WHERE created_at < ?`, eventsCutoff)
@@ -58,6 +63,9 @@ func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempote
 				return err
 			}
 			res.IdempotencyRemoved, _ = r.RowsAffected()
+		}
+		if r, err := tx.ExecContext(ctx, `DELETE FROM agent_activity_steps WHERE updated_at < ?`, activityCutoff); err == nil {
+			res.ActivityRemoved, _ = r.RowsAffected()
 		}
 		return nil
 	})

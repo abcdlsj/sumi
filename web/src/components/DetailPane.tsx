@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { clearAgentActivityCache, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
+import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
@@ -2500,19 +2500,37 @@ function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast
 
 function AgentActivityTimeline({
   spaceSlug,
+  boot,
   memberID,
   working,
   focusLabel,
   activity,
 }: {
   spaceSlug: string;
+  boot: BootstrapData;
   memberID: string;
   working: boolean;
   focusLabel?: string;
   activity?: AgentActivity;
 }) {
+  const qc = useQueryClient();
   const [cacheVersion, setCacheVersion] = useState(0);
+  const prevWorkingRef = useRef(working);
   const liveSteps = activity?.steps ?? [];
+
+  const historyQ = useQuery({
+    queryKey: ["agent-activity", spaceSlug, memberID],
+    queryFn: () => api.listAgentActivity(spaceSlug, memberID, 100),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (prevWorkingRef.current && !working) {
+      qc.invalidateQueries({ queryKey: ["agent-activity", spaceSlug, memberID] });
+    }
+    prevWorkingRef.current = working;
+  }, [working, qc, spaceSlug, memberID]);
 
   useEffect(() => {
     if (liveSteps.length > 0 || !working) {
@@ -2529,9 +2547,28 @@ function AgentActivityTimeline({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [spaceSlug, memberID, working, liveSteps, cacheVersion],
   );
-  const showingCached = !working && liveSteps.length === 0 && Boolean(cached?.steps.length);
-  const steps = liveSteps.length > 0 ? liveSteps : (cached?.steps ?? []);
-  const effectiveFocus = focusLabel || cached?.focusLabel;
+
+  const serverSteps = historyQ.data?.steps ?? [];
+  const serverFocusLabel = useMemo(() => {
+    const cid = historyQ.data?.focus_conversation_id;
+    if (!cid) return undefined;
+    const conv = boot.conversations.find((c) => c.id === cid);
+    if (!conv) return undefined;
+    if (conv.kind === "public" || conv.kind === "private") return `#${conv.slug || conv.id}`;
+    if (conv.kind === "dm") return "DM";
+    if (conv.kind === "task") return "Task";
+    if (conv.kind === "thread") return "Thread";
+    return conv.slug || conv.topic || undefined;
+  }, [historyQ.data?.focus_conversation_id, boot.conversations]);
+
+  const steps = useMemo(() => {
+    const base = serverSteps.length > 0 ? serverSteps : (cached?.steps ?? []);
+    return liveSteps.length > 0 ? mergeAgentActivitySteps(base, liveSteps) : base;
+  }, [serverSteps, cached?.steps, liveSteps]);
+
+  const showingHistory = !working && liveSteps.length === 0 && steps.length > 0;
+  const effectiveFocus = focusLabel || serverFocusLabel || cached?.focusLabel;
+  const updatedAtISO = historyQ.data?.updated_at || (cached ? new Date(cached.updatedAt).toISOString() : undefined);
   const hasAny = working || steps.length > 0;
 
   return (
@@ -2543,16 +2580,22 @@ function AgentActivityTimeline({
         </div>
       ) : (
         <>
-          {showingCached && cached && (
+          {showingHistory && (
             <div className="px-5 py-2 border-b border-line flex items-center justify-between gap-2 text-caption text-fg-4">
               <span className="truncate font-mono">
-                Recent{effectiveFocus ? ` · ${effectiveFocus}` : ""} · {formatClock(new Date(cached.updatedAt).toISOString())}
+                Recent{effectiveFocus ? ` · ${effectiveFocus}` : ""}{updatedAtISO ? ` · ${formatClock(updatedAtISO)}` : ""}
               </span>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   clearAgentActivityCache(spaceSlug, memberID);
                   setCacheVersion((v) => v + 1);
+                  try {
+                    await api.clearAgentActivity(spaceSlug, memberID);
+                  } catch {
+                    // Best-effort clear; local cache is already cleared.
+                  }
+                  qc.setQueryData(["agent-activity", spaceSlug, memberID], { steps: [] });
                 }}
                 className="text-fg-3 hover:text-fg transition-colors shrink-0"
               >
@@ -2948,6 +2991,7 @@ function AgentDetail({
       {tab === "activity" ? (
         <AgentActivityTimeline
           spaceSlug={spaceSlug}
+          boot={boot}
           memberID={member.id}
           working={st === "working"}
           focusLabel={focus?.label}

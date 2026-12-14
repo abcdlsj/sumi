@@ -155,6 +155,8 @@ func (s *Server) registerRoutes() {
 		r.Delete("/agents/{agentID}", s.asHuman(s.handleRetireAgent))
 		r.Post("/action-cards/{messageID}/dismiss", s.asHuman(s.handleDismissActionCard))
 		r.Post("/agents/{agentID}/control", s.asHuman(s.handleControlAgent))
+		r.Get("/agents/{agentID}/activity", s.asHuman(s.handleListAgentActivity))
+		r.Delete("/agents/{agentID}/activity", s.asHuman(s.handleClearAgentActivity))
 		r.Put("/agents/{agentID}/driver", s.asHuman(s.handleUpdateAgentDriver))
 		r.Put("/agents/{agentID}/extensions", s.asHuman(s.handleUpdateAgentExtensions))
 		r.Get("/agents/{agentID}/workspace", s.asHuman(s.handleListAgentWorkspace))

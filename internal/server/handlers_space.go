@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -326,6 +327,24 @@ func (s *Server) handleControlAgent(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 	if err := s.svc.ControlAgent(r.Context(), actor, chi.URLParam(r, "agentID"), body.Action); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListAgentActivity(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	history, err := s.svc.ListAgentActivity(r.Context(), actor, chi.URLParam(r, "agentID"), limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
+}
+
+func (s *Server) handleClearAgentActivity(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.ClearAgentActivity(r.Context(), actor, chi.URLParam(r, "agentID")); err != nil {
 		writeError(w, err)
 		return
 	}

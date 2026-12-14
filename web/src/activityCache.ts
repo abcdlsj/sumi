@@ -45,7 +45,7 @@ function writeStore(store: CacheStore): void {
   }
 }
 
-function mergeSteps(existing: AgentActivityStep[], incoming: AgentActivityStep[]): AgentActivityStep[] {
+export function mergeAgentActivitySteps(existing: AgentActivityStep[], incoming: AgentActivityStep[]): AgentActivityStep[] {
   if (incoming.length === 0) return existing;
   const out = existing.slice();
   for (const step of incoming) {
@@ -78,7 +78,7 @@ export function recordAgentActivityCache(
   const incoming = update.steps ?? [];
   if (incoming.length === 0 && !prev) return;
 
-  let merged = mergeSteps(prev?.steps ?? [], incoming);
+  let merged = mergeAgentActivitySteps(prev?.steps ?? [], incoming);
   if (!update.working) {
     merged = merged.map((s) => (s.status === "running" ? { ...s, status: "done" } : s));
   }

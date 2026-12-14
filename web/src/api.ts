@@ -178,6 +178,12 @@ export interface AgentActivity {
   steps?: AgentActivityStep[];
 }
 
+export interface AgentActivityHistory {
+  steps: AgentActivityStep[];
+  focus_conversation_id?: string;
+  updated_at?: string;
+}
+
 /** Strips common Markdown syntax into a clean single-line plain-text preview. */
 export function stripMarkdownPreview(body: string): string {
   return body
@@ -991,6 +997,12 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/control`, {
       method: "POST",
       body: JSON.stringify({ action }),
+    }),
+  listAgentActivity: (spaceSlug: string, agentID: string, limit = 100) =>
+    request<AgentActivityHistory>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/activity?limit=${limit}`),
+  clearAgentActivity: (spaceSlug: string, agentID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/activity`, {
+      method: "DELETE",
     }),
   setPermission: (spaceSlug: string, memberID: string, perm: Permission, granted: boolean) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/members/${memberID}/permissions/${perm}`, {

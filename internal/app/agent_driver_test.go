@@ -277,3 +277,66 @@ func TestControlAgentAcceptsStopTurnAndEnforcesAccess(t *testing.T) {
 		t.Fatalf("want permission_denied, got %v", err)
 	}
 }
+
+func TestAgentActivityPersistsFinalizesAndClears(t *testing.T) {
+	svc, _, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName: "Lin", ComputerID: comp.ID, DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Step 1 starts running, then finishes while step 2 starts running.
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "conv-1", "", "", &domain.AgentActivity{
+		Tool: "read_file",
+		Steps: []domain.AgentActivityStep{
+			{ID: "s1", Tool: "read_file", Input: "main.go", Status: "running", StartedAt: "2026-12-14T10:00:00Z"},
+		},
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "conv-1", "", "", &domain.AgentActivity{
+		Tool: "run_command",
+		Steps: []domain.AgentActivityStep{
+			{ID: "s1", Tool: "read_file", Input: "main.go", Output: "ok", Status: "done", StartedAt: "2026-12-14T10:00:00Z", DurationMs: 42},
+			{ID: "s2", Tool: "run_command", Input: "go test ./...", Status: "running", StartedAt: "2026-12-14T10:00:05Z"},
+		},
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Transition to idle must finalize leftover running steps to done.
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	hist, err := svc.ListAgentActivity(ctx, owner, lin.ID, 50)
+	if err != nil {
+		t.Fatalf("ListAgentActivity: %v", err)
+	}
+	if len(hist.Steps) != 2 {
+		t.Fatalf("expected 2 persisted steps, got %d: %+v", len(hist.Steps), hist.Steps)
+	}
+	if hist.Steps[0].ID != "s1" || hist.Steps[0].Output != "ok" || hist.Steps[0].DurationMs != 42 {
+		t.Fatalf("expected s1 first and updated in place, got %+v", hist.Steps[0])
+	}
+	if hist.Steps[1].ID != "s2" || hist.Steps[1].Status != "done" {
+		t.Fatalf("expected newest step s2 finalized to done, got %+v", hist.Steps[1])
+	}
+	if hist.FocusConversationID != "conv-1" {
+		t.Fatalf("expected focus_conversation_id conv-1, got %q", hist.FocusConversationID)
+	}
+
+	// Clear deletes all persisted history for the agent.
+	if err := svc.ClearAgentActivity(ctx, owner, lin.ID); err != nil {
+		t.Fatalf("ClearAgentActivity: %v", err)
+	}
+	hist, err = svc.ListAgentActivity(ctx, owner, lin.ID, 50)
+	if err != nil {
+		t.Fatalf("ListAgentActivity after clear: %v", err)
+	}
+	if len(hist.Steps) != 0 {
+		t.Fatalf("expected 0 steps after clear, got %d", len(hist.Steps))
+	}
+}
