@@ -824,7 +824,7 @@ function MessageComposer({
             </button>
           </div>
           <div className="flex items-center gap-1.5 md:gap-3">
-            <span className={`font-mono text-label text-fg-4 hidden ${composer ? "" : "md:inline"}`}>
+            <span className={`font-kbd text-label text-fg-4 hidden ${composer ? "" : "md:inline"}`}>
               {sendKey === "mod_enter" ? (
                 <>
                   <kbd>{isMacPlatform() ? "⌘" : "Ctrl"}+Enter</kbd> send · <kbd>Enter</kbd> newline

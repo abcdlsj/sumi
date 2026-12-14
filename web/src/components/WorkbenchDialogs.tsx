@@ -417,7 +417,7 @@ export function JumpDialog({
                   </span>
                   {it.badge}
                   {it.shortcut && (
-                    <kbd className="text-label font-mono px-1.5 py-0.5 rounded-chip bg-subtle border border-line text-fg-3 shrink-0">{it.shortcut}</kbd>
+                    <kbd className="text-label font-kbd font-medium tracking-[0.04em] px-1.5 py-0.5 rounded-chip bg-subtle border border-line text-fg-3 leading-none shrink-0">{it.shortcut}</kbd>
                   )}
                 </button>
               </div>
@@ -465,8 +465,8 @@ export function JumpDialog({
         )}
       </div>
       <div className="px-4 py-2 border-t border-line bg-subtle/40 flex items-center justify-between text-caption text-fg-4">
-        <span>↑↓ Navigate · ↵ Select · Esc Close</span>
-        <span>{isMacPlatform() ? "⌘K" : "Ctrl+K"}</span>
+        <span className="font-kbd">↑↓ Navigate · ↵ Select · Esc Close</span>
+        <span className="font-kbd tracking-[0.04em]">{isMacPlatform() ? "⌘K" : "Ctrl+K"}</span>
       </div>
     </Modal>
   );
@@ -512,7 +512,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
               {g.rows.map((r) => (
                 <div key={r.label} className="px-3.5 h-10 flex items-center justify-between gap-3 text-callout">
                   <span className="text-fg-2">{r.label}</span>
-                  <kbd className="font-mono text-caption px-2 py-0.5 rounded-chip bg-subtle border border-line text-fg shrink-0">
+                  <kbd className="font-kbd font-medium tracking-[0.04em] text-caption px-2 py-0.5 rounded-chip bg-subtle border border-line text-fg leading-none shrink-0">
                     {r.keys}
                   </kbd>
                 </div>

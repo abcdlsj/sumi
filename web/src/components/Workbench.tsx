@@ -1833,7 +1833,7 @@ export function Workbench({
           >
             <Search className="size-3.5 shrink-0" />
             <span className="flex-1 min-w-0 truncate text-left">Jump to…</span>
-            <kbd className="text-label font-mono px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center shrink-0">
+            <kbd className="text-label font-kbd font-medium tracking-[0.04em] px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center leading-none shrink-0">
               {isMacPlatform() ? "⌘K" : "Ctrl+K"}
             </kbd>
           </button>

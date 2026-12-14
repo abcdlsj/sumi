@@ -323,6 +323,7 @@
   --font-body: var(--font-ui);
   --font-display: var(--font-ui);
   --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
+  --font-kbd: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --base-font-size: 14px;
   --msg-font-size: 14px;
   --msg-line-height: 22px;
@@ -494,6 +495,11 @@ html.desktop .titlebar-drag textarea {
 
 .font-mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+kbd,
+.font-kbd {
+  font-family: var(--font-kbd);
   font-variant-numeric: tabular-nums;
 }
 .tabular {

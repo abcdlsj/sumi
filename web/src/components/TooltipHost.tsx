@@ -199,7 +199,7 @@ export function TooltipHost() {
     >
       <span>{label}</span>
       {shortcut && (
-        <kbd className="ml-1.5 font-mono text-label text-fg-3 bg-subtle border border-line rounded px-1 py-0.5">
+        <kbd className="ml-1.5 font-kbd font-medium tracking-[0.04em] text-label text-fg-3 bg-subtle border border-line rounded px-1 py-0.5 leading-none">
           {shortcut}
         </kbd>
       )}
