@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { activityLabel, api, ownComputers, type AgentCreateProposal, type BootstrapData, type ChannelGroup, type Conversation, type Member, type NotifyLevel, type SearchHit, type Space } from "../api";
 import { accentForeground, accentSwatch, applyAccent } from "../accent";
+import { recordAgentActivityCache } from "../activityCache";
 import { readAllDrafts, useDraftConvIDs } from "../drafts";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
 import { useIsMobile } from "../mobile";
@@ -643,6 +644,13 @@ export function Workbench({
               const errDetail = typeof p.error_detail === "string" && p.error_detail ? p.error_detail : undefined;
               const runtimeModel = typeof p.runtime_model === "string" && p.runtime_model ? p.runtime_model : undefined;
               const activity = p.activity && typeof p.activity === "object" ? (p.activity as NonNullable<Member["agent"]>["activity"]) : undefined;
+              const focusConv = focusID ? prev.conversations.find((c) => c.id === focusID) : undefined;
+              const focusLabel = focusConv ? (focusConv.slug ? `#${focusConv.slug}` : focusConv.peer_display_name || undefined) : undefined;
+              recordAgentActivityCache(spaceSlug, memberID, {
+                steps: activity?.steps,
+                focusLabel,
+                working: runtimeState === "working",
+              });
               return {
                 ...prev,
                 members: prev.members.map((m) =>

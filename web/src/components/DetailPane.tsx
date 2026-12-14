@@ -2,6 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
+import { clearAgentActivityCache, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
@@ -2184,16 +2185,41 @@ function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast
 }
 
 function AgentActivityTimeline({
+  spaceSlug,
+  memberID,
   working,
   focusLabel,
   activity,
 }: {
+  spaceSlug: string;
+  memberID: string;
   working: boolean;
   focusLabel?: string;
   activity?: AgentActivity;
 }) {
-  const steps = activity?.steps ?? [];
+  const [cacheVersion, setCacheVersion] = useState(0);
+  const liveSteps = activity?.steps ?? [];
+
+  useEffect(() => {
+    if (liveSteps.length > 0 || !working) {
+      recordAgentActivityCache(spaceSlug, memberID, {
+        steps: liveSteps,
+        focusLabel,
+        working,
+      });
+    }
+  }, [spaceSlug, memberID, working, focusLabel, liveSteps]);
+
+  const cached = useMemo(
+    () => readAgentActivityCache(spaceSlug, memberID),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaceSlug, memberID, working, liveSteps, cacheVersion],
+  );
+  const showingCached = !working && liveSteps.length === 0 && Boolean(cached?.steps.length);
+  const steps = liveSteps.length > 0 ? liveSteps : (cached?.steps ?? []);
+  const effectiveFocus = focusLabel || cached?.focusLabel;
   const hasAny = working || steps.length > 0;
+
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin bg-card">
       {!hasAny ? (
@@ -2202,37 +2228,56 @@ function AgentActivityTimeline({
           <div className="mt-1 text-caption text-fg-4">Live tool calls and shell activity appear here while the agent is working.</div>
         </div>
       ) : (
-        <ol className="list-none m-0 px-5 py-3">
-          {working && (
-            <li
-              className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-[15px] before:bottom-0 before:left-[5px] before:border-l before:border-line ${
-                steps.length === 0 ? "before:hidden" : ""
-              }`}
-            >
-              <span
-                aria-hidden
-                style={{ background: "var(--dot-busy)" }}
-                className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
-              />
-              <div className="min-w-0">
-                <div className="font-mono text-[12px] leading-[18px] text-fg-2">Working</div>
-                {focusLabel && (
-                  <p className="mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 truncate">
-                    Focused on {focusLabel}
-                  </p>
-                )}
-              </div>
-              <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap">live</span>
-            </li>
+        <>
+          {showingCached && cached && (
+            <div className="px-5 py-2 border-b border-line flex items-center justify-between gap-2 text-caption text-fg-4">
+              <span className="truncate font-mono">
+                Recent{effectiveFocus ? ` · ${effectiveFocus}` : ""} · {formatClock(new Date(cached.updatedAt).toISOString())}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearAgentActivityCache(spaceSlug, memberID);
+                  setCacheVersion((v) => v + 1);
+                }}
+                className="text-fg-3 hover:text-fg transition-colors shrink-0"
+              >
+                Clear
+              </button>
+            </div>
           )}
-          {steps.map((step, i) => (
-            <ActivityTimelineRow
-              key={step.id || `${step.tool}-${i}`}
-              step={step}
-              isLast={i === steps.length - 1}
-            />
-          ))}
-        </ol>
+          <ol className="list-none m-0 px-5 py-3">
+            {working && (
+              <li
+                className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-[15px] before:bottom-0 before:left-[5px] before:border-l before:border-line ${
+                  steps.length === 0 ? "before:hidden" : ""
+                }`}
+              >
+                <span
+                  aria-hidden
+                  style={{ background: "var(--dot-busy)" }}
+                  className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
+                />
+                <div className="min-w-0">
+                  <div className="font-mono text-[12px] leading-[18px] text-fg-2">Working</div>
+                  {effectiveFocus && (
+                    <p className="mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 truncate">
+                      Focused on {effectiveFocus}
+                    </p>
+                  )}
+                </div>
+                <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap">live</span>
+              </li>
+            )}
+            {steps.map((step, i) => (
+              <ActivityTimelineRow
+                key={step.id || `${step.tool}-${i}`}
+                step={step}
+                isLast={i === steps.length - 1}
+              />
+            ))}
+          </ol>
+        </>
       )}
     </div>
   );
@@ -2588,6 +2633,8 @@ function AgentDetail({
       )}
       {tab === "activity" ? (
         <AgentActivityTimeline
+          spaceSlug={spaceSlug}
+          memberID={member.id}
           working={st === "working"}
           focusLabel={focus?.label}
           activity={ag.activity}
