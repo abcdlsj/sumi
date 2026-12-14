@@ -254,7 +254,13 @@ export function ArtifactRefCard({
 interface DiffLine {
   kind: "same" | "add" | "del";
   text: string;
+  oldNum?: number;
+  newNum?: number;
 }
+
+type DiffChunk =
+  | { kind: "line"; line: DiffLine; index: number }
+  | { kind: "gap"; id: string; hidden: DiffLine[]; startIndex: number };
 
 function computeLineDiff(before: string, after: string): { lines: DiffLine[]; added: number; removed: number } {
   const a = before.replace(/\r\n/g, "\n").split("\n");
@@ -265,8 +271,8 @@ function computeLineDiff(before: string, after: string): { lines: DiffLine[]; ad
   // Guard LCS memory for very large documents with a simple fallback.
   if (m * n > 250000) {
     const lines: DiffLine[] = [
-      ...a.map((text): DiffLine => ({ kind: "del", text })),
-      ...b.map((text): DiffLine => ({ kind: "add", text })),
+      ...a.map((text, idx): DiffLine => ({ kind: "del", text, oldNum: idx + 1 })),
+      ...b.map((text, idx): DiffLine => ({ kind: "add", text, newNum: idx + 1 })),
     ];
     return { lines, added: n, removed: m };
   }
@@ -286,69 +292,275 @@ function computeLineDiff(before: string, after: string): { lines: DiffLine[]; ad
   let j = 0;
   while (i < m && j < n) {
     if (a[i] === b[j]) {
-      lines.push({ kind: "same", text: a[i] });
+      lines.push({ kind: "same", text: a[i], oldNum: i + 1, newNum: j + 1 });
       i++;
       j++;
     } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      lines.push({ kind: "del", text: a[i] });
+      lines.push({ kind: "del", text: a[i], oldNum: i + 1 });
       removed++;
       i++;
     } else {
-      lines.push({ kind: "add", text: b[j] });
+      lines.push({ kind: "add", text: b[j], newNum: j + 1 });
       added++;
       j++;
     }
   }
   while (i < m) {
-    lines.push({ kind: "del", text: a[i++] });
+    lines.push({ kind: "del", text: a[i], oldNum: i + 1 });
     removed++;
+    i++;
   }
   while (j < n) {
-    lines.push({ kind: "add", text: b[j++] });
+    lines.push({ kind: "add", text: b[j], newNum: j + 1 });
     added++;
+    j++;
   }
   return { lines, added, removed };
 }
 
-function ArtifactDiffView({ fromRev, toRev }: { fromRev: ArtifactRevision; toRev: ArtifactRevision }) {
+function buildDiffChunks(lines: DiffLine[], showFull: boolean, context = 3): DiffChunk[] {
+  if (showFull) {
+    return lines.map((line, index) => ({ kind: "line", line, index }));
+  }
+  const keep = new Array<boolean>(lines.length).fill(false);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].kind !== "same") {
+      const start = Math.max(0, i - context);
+      const end = Math.min(lines.length - 1, i + context);
+      for (let k = start; k <= end; k++) keep[k] = true;
+    }
+  }
+  const chunks: DiffChunk[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (keep[i]) {
+      chunks.push({ kind: "line", line: lines[i], index: i });
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < lines.length && !keep[i]) i++;
+    const hidden = lines.slice(start, i);
+    if (hidden.length <= 2) {
+      for (let k = start; k < i; k++) {
+        chunks.push({ kind: "line", line: lines[k], index: k });
+      }
+    } else {
+      chunks.push({ kind: "gap", id: `${start}-${i}`, hidden, startIndex: start });
+    }
+  }
+  return chunks;
+}
+
+interface SplitRow {
+  left?: DiffLine;
+  right?: DiffLine;
+}
+
+function buildSplitRows(lines: DiffLine[]): SplitRow[] {
+  const rows: SplitRow[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].kind === "same") {
+      rows.push({ left: lines[i], right: lines[i] });
+      i++;
+      continue;
+    }
+    const dels: DiffLine[] = [];
+    const adds: DiffLine[] = [];
+    while (i < lines.length && lines[i].kind === "del") dels.push(lines[i++]);
+    while (i < lines.length && lines[i].kind === "add") adds.push(lines[i++]);
+    const count = Math.max(dels.length, adds.length);
+    for (let k = 0; k < count; k++) {
+      rows.push({ left: dels[k], right: adds[k] });
+    }
+  }
+  return rows;
+}
+
+function ArtifactDiffView({
+  revisions,
+  fromRev,
+  toRev,
+  onChangeFromVersion,
+  allowSplit = false,
+}: {
+  revisions: ArtifactRevision[];
+  fromRev: ArtifactRevision;
+  toRev: ArtifactRevision;
+  onChangeFromVersion?: (version: number) => void;
+  allowSplit?: boolean;
+}) {
+  const [showFull, setShowFull] = useState(false);
+  const [layout, setLayout] = useState<"unified" | "split">("unified");
+  const [expandedGaps, setExpandedGaps] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setExpandedGaps({});
+  }, [fromRev.version, toRev.version]);
+
   const diff = useMemo(() => computeLineDiff(fromRev.body_markdown, toRev.body_markdown), [fromRev.body_markdown, toRev.body_markdown]);
+  const earlierRevs = useMemo(
+    () => revisions.filter((r) => r.version < toRev.version).sort((a, b) => b.version - a.version),
+    [revisions, toRev.version],
+  );
+  const chunks = useMemo(() => buildDiffChunks(diff.lines, showFull), [diff.lines, showFull]);
+  const visibleLines = useMemo(() => {
+    const out: DiffLine[] = [];
+    for (const ch of chunks) {
+      if (ch.kind === "line") out.push(ch.line);
+      else if (expandedGaps[ch.id]) out.push(...ch.hidden);
+    }
+    return out;
+  }, [chunks, expandedGaps]);
+  const splitRows = useMemo(() => (layout === "split" && allowSplit ? buildSplitRows(visibleLines) : []), [layout, allowSplit, visibleLines]);
+  const hasChanges = diff.added > 0 || diff.removed > 0;
+  const effectiveLayout = allowSplit ? layout : "unified";
+
   return (
     <div className="rounded-container border border-line overflow-hidden bg-panel">
-      <div className="px-3 py-2 border-b border-line bg-subtle/50 flex items-center justify-between gap-2 text-caption font-mono">
-        <span className="text-fg-3">
-          Comparing v{fromRev.version} → v{toRev.version}
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="text-ok">+{diff.added}</span>
-          <span className="text-danger">-{diff.removed}</span>
-        </span>
+      <div className="px-3 py-2 border-b border-line bg-subtle/50 flex flex-wrap items-center justify-between gap-2 text-caption font-mono">
+        <div className="flex items-center gap-1.5 text-fg-3 min-w-0">
+          {earlierRevs.length > 1 && onChangeFromVersion ? (
+            <>
+              <span>Comparing</span>
+              <select
+                aria-label="Base version"
+                value={fromRev.version}
+                onChange={(e) => onChangeFromVersion(Number(e.target.value))}
+                className="h-6 px-1.5 rounded border border-line bg-card text-fg text-caption font-mono outline-none focus:border-accent"
+              >
+                {earlierRevs.map((rev) => (
+                  <option key={rev.version} value={rev.version}>
+                    v{rev.version}
+                  </option>
+                ))}
+              </select>
+              <span>→</span>
+              <span className="text-fg-2">v{toRev.version}</span>
+            </>
+          ) : (
+            <span>
+              Comparing v{fromRev.version} → v{toRev.version}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="flex items-center gap-1.5">
+            <span className="text-ok">+{diff.added}</span>
+            <span className="text-danger">-{diff.removed}</span>
+          </span>
+          {hasChanges && (
+            <button
+              type="button"
+              onClick={() => setShowFull((v) => !v)}
+              className="px-1.5 py-0.5 rounded border border-line bg-card text-fg-3 hover:text-fg transition-colors"
+            >
+              {showFull ? "Changes" : "Full"}
+            </button>
+          )}
+          {allowSplit && hasChanges && (
+            <button
+              type="button"
+              onClick={() => setLayout((v) => (v === "unified" ? "split" : "unified"))}
+              className="px-1.5 py-0.5 rounded border border-line bg-card text-fg-3 hover:text-fg transition-colors"
+            >
+              {effectiveLayout === "split" ? "Unified" : "Split"}
+            </button>
+          )}
+        </div>
       </div>
-      <div className="divide-y divide-line/30 font-mono text-footnote leading-relaxed overflow-x-auto">
-        {diff.lines.map((line, idx) => {
-          if (line.kind === "del") {
-            return (
-              <div key={idx} className="px-3 py-0.5 bg-danger-soft/70 text-danger flex gap-2 whitespace-pre-wrap break-words">
-                <span className="select-none shrink-0 w-3">-</span>
-                <span className="line-through opacity-85 flex-1">{line.text || " "}</span>
+
+      {!hasChanges ? (
+        <div className="px-4 py-6 text-center text-caption text-fg-3 font-mono">
+          No content changes between v{fromRev.version} and v{toRev.version}.
+        </div>
+      ) : effectiveLayout === "split" ? (
+        <div className="divide-y divide-line/30 font-mono text-footnote leading-relaxed overflow-x-auto">
+          {splitRows.map((row, idx) => (
+            <div key={idx} className="grid grid-cols-2 divide-x divide-line">
+              <div
+                className={`px-2.5 py-0.5 flex gap-2 whitespace-pre-wrap break-words min-w-0 ${
+                  row.left?.kind === "del" ? "bg-danger-soft/70 text-danger" : "text-fg-2"
+                }`}
+              >
+                <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{row.left?.oldNum ?? ""}</span>
+                <span className="select-none shrink-0 w-3">{row.left?.kind === "del" ? "-" : " "}</span>
+                <span className={`flex-1 min-w-0 ${row.left?.kind === "del" ? "line-through opacity-85" : ""}`}>
+                  {row.left ? row.left.text || " " : " "}
+                </span>
               </div>
-            );
-          }
-          if (line.kind === "add") {
+              <div
+                className={`px-2.5 py-0.5 flex gap-2 whitespace-pre-wrap break-words min-w-0 ${
+                  row.right?.kind === "add" ? "bg-ok-soft/70 text-fg" : "text-fg-2"
+                }`}
+              >
+                <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{row.right?.newNum ?? ""}</span>
+                <span className={`select-none shrink-0 w-3 ${row.right?.kind === "add" ? "text-ok" : "text-fg-4"}`}>
+                  {row.right?.kind === "add" ? "+" : " "}
+                </span>
+                <span className="flex-1 min-w-0">{row.right ? row.right.text || " " : " "}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="divide-y divide-line/30 font-mono text-footnote leading-relaxed overflow-x-auto">
+          {chunks.map((chunk) => {
+            if (chunk.kind === "gap") {
+              if (expandedGaps[chunk.id]) {
+                return chunk.hidden.map((line, offset) => (
+                  <div key={`${chunk.id}:${offset}`} className="px-3 py-0.5 text-fg-2 flex gap-2 whitespace-pre-wrap break-words">
+                    <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{line.oldNum ?? ""}</span>
+                    <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{line.newNum ?? ""}</span>
+                    <span className="select-none shrink-0 w-3 text-fg-4"> </span>
+                    <span className="flex-1">{line.text || " "}</span>
+                  </div>
+                ));
+              }
+              return (
+                <button
+                  key={chunk.id}
+                  type="button"
+                  onClick={() => setExpandedGaps((prev) => ({ ...prev, [chunk.id]: true }))}
+                  className="w-full px-3 py-1.5 bg-subtle/40 hover:bg-subtle text-left text-caption text-fg-3 transition-colors"
+                >
+                  ⋯ Show {chunk.hidden.length} unchanged lines
+                </button>
+              );
+            }
+            const { line, index } = chunk;
+            if (line.kind === "del") {
+              return (
+                <div key={index} className="px-3 py-0.5 bg-danger-soft/70 text-danger flex gap-2 whitespace-pre-wrap break-words">
+                  <span className="select-none shrink-0 w-7 text-right text-danger/60 tabular">{line.oldNum ?? ""}</span>
+                  <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular" />
+                  <span className="select-none shrink-0 w-3">-</span>
+                  <span className="line-through opacity-85 flex-1">{line.text || " "}</span>
+                </div>
+              );
+            }
+            if (line.kind === "add") {
+              return (
+                <div key={index} className="px-3 py-0.5 bg-ok-soft/70 text-fg flex gap-2 whitespace-pre-wrap break-words">
+                  <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular" />
+                  <span className="select-none shrink-0 w-7 text-right text-ok/70 tabular">{line.newNum ?? ""}</span>
+                  <span className="select-none shrink-0 w-3 text-ok">+</span>
+                  <span className="flex-1">{line.text || " "}</span>
+                </div>
+              );
+            }
             return (
-              <div key={idx} className="px-3 py-0.5 bg-ok-soft/70 text-fg flex gap-2 whitespace-pre-wrap break-words">
-                <span className="select-none shrink-0 w-3 text-ok">+</span>
+              <div key={index} className="px-3 py-0.5 text-fg-2 flex gap-2 whitespace-pre-wrap break-words">
+                <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{line.oldNum ?? ""}</span>
+                <span className="select-none shrink-0 w-7 text-right text-fg-4 tabular">{line.newNum ?? ""}</span>
+                <span className="select-none shrink-0 w-3 text-fg-4"> </span>
                 <span className="flex-1">{line.text || " "}</span>
               </div>
             );
-          }
-          return (
-            <div key={idx} className="px-3 py-0.5 text-fg-2 flex gap-2 whitespace-pre-wrap break-words">
-              <span className="select-none shrink-0 w-3 text-fg-4"> </span>
-              <span className="flex-1">{line.text || " "}</span>
-            </div>
-          );
-        })}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -750,6 +962,7 @@ export function ArtifactDetail({
   const shareAct = useAction();
 
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [diffFromVersion, setDiffFromVersion] = useState<number | null>(null);
   const [diffMode, setDiffMode] = useState(false);
   const [editing, setEditing] = useState(false);
   const [permDeleteOpen, setPermDeleteOpen] = useState(false);
@@ -795,10 +1008,10 @@ export function ArtifactDetail({
     () => revisions.find((r) => r.version === activeVersion) ?? null,
     [revisions, activeVersion],
   );
-  const prevRev = useMemo(
-    () => revisions.find((r) => r.version === activeVersion - 1) ?? null,
-    [revisions, activeVersion],
-  );
+  const prevRev = useMemo(() => {
+    const targetFrom = diffFromVersion !== null && diffFromVersion < activeVersion ? diffFromVersion : activeVersion - 1;
+    return revisions.find((r) => r.version === targetFrom) ?? revisions.find((r) => r.version === activeVersion - 1) ?? null;
+  }, [revisions, activeVersion, diffFromVersion]);
 
   const convID = art?.conversation_id || "";
   const msgsQ = useQuery({
@@ -810,6 +1023,7 @@ export function ArtifactDetail({
 
   useEffect(() => {
     setSelectedVersion(null);
+    setDiffFromVersion(null);
     setDiffMode(false);
     setEditing(false);
     setPendingAnnotation(null);
@@ -1445,7 +1659,13 @@ export function ArtifactDetail({
                     }}
                   >
                     {diffMode && prevRev && activeRev ? (
-                      <ArtifactDiffView fromRev={prevRev} toRev={activeRev} />
+                      <ArtifactDiffView
+                        revisions={revisions}
+                        fromRev={prevRev}
+                        toRev={activeRev}
+                        onChangeFromVersion={setDiffFromVersion}
+                        allowSplit={mode === "expanded"}
+                      />
                     ) : displayBody.trim() ? (
                       <div
                         ref={bodyContentRef}

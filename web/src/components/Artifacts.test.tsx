@@ -396,4 +396,88 @@ describe("Artifacts", () => {
       expect(onClose).toHaveBeenCalled();
     });
   });
+
+  it("compares arbitrary artifact revisions with collapsible context and split layout", async () => {
+    const rev1Body = [
+      "Line 1",
+      "Line 2",
+      "Line 3",
+      "Line 4",
+      "Line 5",
+      "Line 6",
+      "Line 7",
+      "Line 8",
+      "Line 9",
+      "Original tail",
+    ].join("\n");
+    const rev2Body = rev1Body.replace("Original tail", "Middle tail");
+    const rev3Body = rev1Body.replace("Original tail", "Final tail");
+
+    vi.spyOn(api, "getArtifact").mockResolvedValue({
+      artifact: {
+        id: "a1",
+        space_id: "s1",
+        slug: "sumi-ui-guidelines",
+        title: "Sumi UI Guidelines",
+        summary: "Design principles",
+        current_version: 3,
+        pinned: true,
+        message_count: 0,
+        conversation_id: "c-art-1",
+        creator_member_id: "m1",
+        updated_by_member_id: "m1",
+        created_at: "2026-12-14T10:00:00Z",
+        updated_at: "2026-12-14T12:00:00Z",
+        body_markdown: rev3Body,
+      },
+    });
+    vi.spyOn(api, "listArtifactRevisions").mockResolvedValue({
+      revisions: [
+        { id: "r3", artifact_id: "a1", version: 3, title: "Sumi UI Guidelines", summary: "Final", body_markdown: rev3Body, author_member_id: "m1", created_at: "2026-12-14T12:00:00Z" },
+        { id: "r2", artifact_id: "a1", version: 2, title: "Sumi UI Guidelines", summary: "Mid", body_markdown: rev2Body, author_member_id: "m1", created_at: "2026-12-14T11:00:00Z" },
+        { id: "r1", artifact_id: "a1", version: 1, title: "Sumi UI Guidelines", summary: "Init", body_markdown: rev1Body, author_member_id: "m1", created_at: "2026-12-14T10:00:00Z" },
+      ],
+    });
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [], read_seq: 0, following: false, has_more: false });
+
+    wrap(
+      <ArtifactDetail
+        spaceSlug="studio"
+        artifactID="a1"
+        boot={baseBoot}
+        mode="expanded"
+        onClose={vi.fn()}
+        onSelectTarget={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Final tail/)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Diff" }) as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Diff" }));
+
+    // Defaults to v2 -> v3 and collapses leading unchanged lines.
+    await waitFor(() => {
+      expect(screen.getByText(/Show \d+ unchanged lines/)).toBeTruthy();
+      expect(screen.getByText("Middle tail")).toBeTruthy();
+      expect(screen.getByText("Final tail")).toBeTruthy();
+    });
+
+    // Switch base version to v1 -> v3.
+    const baseSelect = screen.getByLabelText("Base version") as HTMLSelectElement;
+    fireEvent.change(baseSelect, { target: { value: "1" } });
+    await waitFor(() => {
+      expect(screen.getByText("Original tail")).toBeTruthy();
+      expect(screen.getByText("Final tail")).toBeTruthy();
+    });
+
+    // Expand collapsed unchanged lines.
+    fireEvent.click(screen.getByText(/Show \d+ unchanged lines/));
+    expect(screen.getByText("Line 1")).toBeTruthy();
+
+    // Toggle Split layout.
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    expect(screen.getByRole("button", { name: "Unified" })).toBeTruthy();
+  });
 });
