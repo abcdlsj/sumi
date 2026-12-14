@@ -315,6 +315,46 @@
   }
 }
 
+/* Inline-code alias of Space Mono scaled via size-adjust so Latin code stays
+   visually matched to Space Grotesk (~0.88em) while CJK fallback (PingFang SC,
+   etc.) stays at 1em and does not shrink smaller than surrounding Chinese prose. */
+@font-face {
+  font-family: "Space Mono Inline";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 88%;
+  src: url("@fontsource/space-mono/files/space-mono-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Mono Inline";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 88%;
+  src: url("@fontsource/space-mono/files/space-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "Space Mono Inline";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 88%;
+  src: url("@fontsource/space-mono/files/space-mono-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Mono Inline";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 88%;
+  src: url("@fontsource/space-mono/files/space-mono-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
 /* Two faces, bundled with the app (main.tsx): Space Grotesk for what people say,
    Space Mono for what machines write (times, counts, code). Arial sits before the
    CJK faces so Cyrillic does not pick up wide CJK glyphs. */
@@ -322,7 +362,8 @@
   --font-ui: "Space Grotesk Variable", Arial, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-body: var(--font-ui);
   --font-display: var(--font-ui);
-  --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
+  --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", monospace;
+  --font-mono-inline: "Space Mono Inline", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", monospace;
   --font-kbd: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --base-font-size: 14px;
   --msg-font-size: 14px;
@@ -675,8 +716,8 @@ kbd,
   vertical-align: middle;
 }
 .md code {
-  font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-family: var(--font-mono-inline);
+  font-size: 1em;
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--hover);
@@ -692,6 +733,7 @@ kbd,
   line-height: var(--code-line-height);
 }
 .md pre code {
+  font-family: var(--font-mono);
   color: inherit;
   padding: 0;
   border: 0;
