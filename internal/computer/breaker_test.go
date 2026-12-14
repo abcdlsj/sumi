@@ -352,3 +352,40 @@ func TestRetryTurnReportsRetryActivity(t *testing.T) {
 		t.Fatalf("unexpected retry activity: %+v", foundRetry)
 	}
 }
+
+func TestTransientNetworkFailureUsesShorterProbeDelay(t *testing.T) {
+	d := NewDaemon(Config{DataDir: t.TempDir()}, nil)
+	d.breaker = breakerPolicy{
+		threshold:           2,
+		firstProbe:          10 * time.Minute,
+		transientFirstProbe: 2 * time.Minute,
+		maxProbe:            2 * time.Hour,
+		firstRetry:          10 * time.Second,
+		maxRetry:            time.Minute,
+	}
+	defer d.Stop()
+	ag := d.provisionAgent(builtinSpec("m1"))
+	ctx := context.Background()
+
+	if !isTransientNetworkFailure(domain.AgentErrModelUnreachable, "Connection error.: read ECONNRESET") {
+		t.Fatal("expected ECONNRESET model_unreachable to be classified as transient network failure")
+	}
+	if !isTransientNetworkFailure(domain.AgentErrModelUnreachable, "Request timed out.: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)") {
+		t.Fatal("expected UND_ERR_CONNECT_TIMEOUT model_unreachable to be classified as transient network failure")
+	}
+	if isTransientNetworkFailure(domain.AgentErrModelUnreachable, "402 insufficient_balance") {
+		t.Fatal("expected 402 insufficient_balance not to be classified as transient network failure")
+	}
+
+	if _, paused := d.recordFailure(ctx, ag, true); paused {
+		t.Fatal("first failure should not pause")
+	}
+	delay, paused := d.recordFailure(ctx, ag, true)
+	if !paused || delay != 2*time.Minute {
+		t.Fatalf("expected transient pause with 2m delay, got paused=%v delay=%v", paused, delay)
+	}
+	delay2, paused2 := d.recordFailure(ctx, ag, true)
+	if !paused2 || delay2 != 4*time.Minute {
+		t.Fatalf("expected second transient probe delay to double to 4m, got paused=%v delay=%v", paused2, delay2)
+	}
+}

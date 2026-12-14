@@ -305,15 +305,23 @@ type Daemon struct {
 }
 
 type breakerPolicy struct {
-	threshold  int
-	firstProbe time.Duration
-	maxProbe   time.Duration
+	threshold           int
+	firstProbe          time.Duration
+	transientFirstProbe time.Duration
+	maxProbe            time.Duration
 	// firstRetry/maxRetry back off re-running a failed turn below the threshold.
 	firstRetry time.Duration
 	maxRetry   time.Duration
 }
 
-var defaultBreakerPolicy = breakerPolicy{threshold: 3, firstProbe: 10 * time.Minute, maxProbe: 2 * time.Hour, firstRetry: 10 * time.Second, maxRetry: 5 * time.Minute}
+var defaultBreakerPolicy = breakerPolicy{
+	threshold:           3,
+	firstProbe:          10 * time.Minute,
+	transientFirstProbe: 2 * time.Minute,
+	maxProbe:            2 * time.Hour,
+	firstRetry:          10 * time.Second,
+	maxRetry:            5 * time.Minute,
+}
 
 // maxStalledReplacements bounds consecutive stalledWithWork turn replacements before pausing.
 const maxStalledReplacements = 2

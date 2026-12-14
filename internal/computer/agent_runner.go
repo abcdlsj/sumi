@@ -1094,7 +1094,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			ag.lastFailDetail = detail
 			ag.mu.Unlock()
 			d.logger.Warn("Agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
-			if delay, paused := d.recordFailure(ctx, ag); paused {
+			if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 				d.logger.Warn("Agent paused after consecutive failures", "agent_id", spec.MemberID, "error_code", code, "probe_in", delay.String())
 				detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
 			} else {
@@ -1255,7 +1255,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 		ag.lastFailDetail = detail
 		ag.mu.Unlock()
 		d.logger.Warn("Re-attached agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
-		if delay, paused := d.recordFailure(ctx, ag); paused {
+		if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 			detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
 		} else {
 			delay := d.armRetry(ctx, ag)
@@ -1291,18 +1291,27 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	d.runAgentLoop(ctx, ag)
 }
 
+func isTransientNetworkFailure(code, detail string) bool {
+	return code == domain.AgentErrModelUnreachable && classifyNetworkError(detail) != networkErrorNone
+}
+
 // recordFailure counts a failed turn and, at the threshold, pauses the Agent and arms one probe
-// wake. Each failure while at the threshold doubles the probe delay up to maxProbe.
-func (d *Daemon) recordFailure(ctx context.Context, ag *hostedAgent) (time.Duration, bool) {
+// wake. Each failure while at the threshold doubles the probe delay up to maxProbe. Transient
+// network blips start from transientFirstProbe when configured.
+func (d *Daemon) recordFailure(ctx context.Context, ag *hostedAgent, transientNetwork bool) (time.Duration, bool) {
 	ag.mu.Lock()
 	defer ag.mu.Unlock()
 	ag.failStreak++
 	if ag.failStreak < d.breaker.threshold {
 		return 0, false
 	}
+	initialProbe := d.breaker.firstProbe
+	if transientNetwork && d.breaker.transientFirstProbe > 0 {
+		initialProbe = d.breaker.transientFirstProbe
+	}
 	switch {
 	case ag.probeDelay == 0:
-		ag.probeDelay = d.breaker.firstProbe
+		ag.probeDelay = initialProbe
 	case ag.probeDelay < d.breaker.maxProbe:
 		ag.probeDelay = min(ag.probeDelay*2, d.breaker.maxProbe)
 	}

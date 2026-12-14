@@ -23,9 +23,9 @@ type activityPolicy struct {
 
 var defaultActivityPolicy = activityPolicy{
 	minInterval:        5 * time.Second,
-	stallAfter:         10 * time.Minute,
-	cancelIdle:         15 * time.Minute,
-	cancelIdleOpenTool: 60 * time.Minute,
+	stallAfter:         5 * time.Minute,
+	cancelIdle:         10 * time.Minute,
+	cancelIdleOpenTool: 45 * time.Minute,
 	checkEvery:         30 * time.Second,
 }
 

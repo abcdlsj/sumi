@@ -171,12 +171,23 @@ func classifyNetworkError(detail string) networkErrorKind {
 	case strings.Contains(lower, "context deadline exceeded"),
 		strings.Contains(lower, "i/o timeout"),
 		strings.Contains(lower, "tls handshake timeout"),
-		strings.Contains(lower, "client.timeout"):
+		strings.Contains(lower, "client.timeout"),
+		strings.Contains(lower, "connect timeout"),
+		strings.Contains(lower, "request timed out"),
+		strings.Contains(lower, "und_err_connect_timeout"),
+		strings.Contains(lower, "und_err_body_timeout"),
+		strings.Contains(lower, "und_err_headers_timeout"),
+		strings.Contains(lower, "etimedout"):
 		return networkErrorTimeout
 	case strings.Contains(lower, "connection refused"),
 		strings.Contains(lower, "no such host"),
 		strings.Contains(lower, "network is unreachable"),
-		strings.Contains(lower, "connection reset by peer"),
+		strings.Contains(lower, "connection reset"),
+		strings.Contains(lower, "econnreset"),
+		strings.Contains(lower, "epipe"),
+		strings.Contains(lower, "broken pipe"),
+		strings.Contains(lower, "und_err_socket"),
+		strings.Contains(lower, "other side closed"),
 		strings.Contains(lower, "unexpected eof"),
 		strings.Contains(lower, "proxyconnect"):
 		return networkErrorTransport
