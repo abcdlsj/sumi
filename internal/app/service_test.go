@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 	"github.com/abcdlsj/sumi/internal/protocol"
@@ -12,9 +14,10 @@ import (
 )
 
 type spyNotifier struct {
-	mu       sync.Mutex
-	wakes    []protocol.WakeFrame
-	controls []protocol.AgentControlFrame
+	mu           sync.Mutex
+	wakes        []protocol.WakeFrame
+	controls     []protocol.AgentControlFrame
+	disconnected []string
 }
 
 func (n *spyNotifier) SendWake(_ string, f protocol.WakeFrame) {
@@ -26,6 +29,12 @@ func (n *spyNotifier) SendWake(_ string, f protocol.WakeFrame) {
 func (n *spyNotifier) SendControl(_ string, f protocol.AgentControlFrame) {
 	n.mu.Lock()
 	n.controls = append(n.controls, f)
+	n.mu.Unlock()
+}
+
+func (n *spyNotifier) DisconnectComputer(computerID, _ string) {
+	n.mu.Lock()
+	n.disconnected = append(n.disconnected, computerID)
 	n.mu.Unlock()
 }
 
@@ -467,4 +476,85 @@ func TestListConversationsMentionCountIncludesMentionAll(t *testing.T) {
 	if convs[0].MentionCount != 3 {
 		t.Fatalf("expected mention_count=3 (including @all without double count), got %d", convs[0].MentionCount)
 	}
+}
+
+func TestDeleteComputerLifecycle(t *testing.T) {
+	svc, spy, sp, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	// Pair a second computer owned by owner so we also have its raw token to verify revocation.
+	var ownerUserID string
+	if err := svc.Store().ReadDB().QueryRowContext(ctx, `SELECT user_id FROM members WHERE id = ?`, owner.ID).Scan(&ownerUserID); err != nil {
+		t.Fatalf("query owner user id: %v", err)
+	}
+	extra, rawToken, err := svc.PairComputerDirect(ctx, ownerUserID, "Extra Mac", "extra.local", "macos")
+	if err != nil {
+		t.Fatalf("pair extra computer: %v", err)
+	}
+	if _, err := svc.SetComputerStatus(ctx, extra.ID, "online", nil); err != nil {
+		t.Fatalf("mark extra online: %v", err)
+	}
+
+	// Host an active agent on extra: deletion must be refused with CodeConflict.
+	agent, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName:  "Runner",
+		RoleText:     "Helper",
+		ComputerID:   extra.ID,
+		DriverKind:   domain.DriverBuiltin,
+		DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	requireCode(t, svc.DeleteComputer(ctx, owner, extra.ID), domain.CodeConflict)
+
+	// Another account's admin in the same space cannot delete owner's computer.
+	otherAuth, err := svc.Register(ctx, "bob@example.com", "secretpass", "Bob")
+	if err != nil {
+		t.Fatalf("register bob: %v", err)
+	}
+	if err := svc.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(
+			`INSERT INTO members (id, space_id, user_id, kind, display_name, access_level, created_at) VALUES ('m-bob', ?, ?, 'human', 'Bob', 'admin', ?)`,
+			sp.ID, otherAuth.User.ID, store.FormatTime(time.Now().UTC()),
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("add bob: %v", err)
+	}
+	bob, err := loadMember(ctx, svc.store.ReadDB(), "m-bob")
+	if err != nil {
+		t.Fatalf("load bob: %v", err)
+	}
+	requireCode(t, svc.DeleteComputer(ctx, bob, comp.ID), domain.CodePermissionDenied)
+
+	// Retire the agent on extra; now owner can delete extra even though a retired agent references it.
+	if err := svc.RetireAgent(ctx, owner, agent.ID); err != nil {
+		t.Fatalf("retire agent: %v", err)
+	}
+	if err := svc.DeleteComputer(ctx, owner, extra.ID); err != nil {
+		t.Fatalf("delete computer after retire: %v", err)
+	}
+
+	// Token is revoked, status updates fail, ListComputers hides it, and WS disconnect was triggered.
+	_, err = svc.AuthenticateComputer(ctx, rawToken)
+	requireCode(t, err, domain.CodeUnauthenticated)
+	_, err = svc.SetComputerStatus(ctx, extra.ID, "online", nil)
+	requireCode(t, err, domain.CodeNotFound)
+	comps, err := svc.ListComputers(ctx, sp.ID)
+	if err != nil {
+		t.Fatalf("list computers: %v", err)
+	}
+	for _, c := range comps {
+		if c.ID == extra.ID {
+			t.Fatalf("deleted computer still returned by ListComputers")
+		}
+	}
+	spy.mu.Lock()
+	disconnected := append([]string(nil), spy.disconnected...)
+	spy.mu.Unlock()
+	if len(disconnected) != 1 || disconnected[0] != extra.ID {
+		t.Fatalf("expected DisconnectComputer(%s), got %v", extra.ID, disconnected)
+	}
+	requireCode(t, svc.DeleteComputer(ctx, owner, extra.ID), domain.CodeNotFound)
 }

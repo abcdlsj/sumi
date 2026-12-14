@@ -495,4 +495,39 @@ describe("InboxView and TasksView polish", () => {
     fireEvent.click(unfollowBtn);
     await waitFor(() => expect(followSpy).toHaveBeenCalledWith("studio", "conv-art-1", false));
   });
+
+  it("allows deleting owned computers without active agents after confirmation", async () => {
+    const deleteSpy = vi.spyOn(api, "deleteComputer").mockResolvedValue({ ok: true });
+    const bootWithComputers: BootstrapData = {
+      ...sampleBoot,
+      computers: [
+        ...sampleBoot.computers,
+        {
+          id: "c-empty",
+          owner_member_id: "m-lisi",
+          name: "Mistake Mac",
+          hostname: "mistake.local",
+          os: "macos",
+          connection_status: "offline",
+          acp_providers: [],
+          created_at: "2026-11-19T10:00:00Z",
+        },
+      ],
+    };
+    renderAdmin("computers", { boot: bootWithComputers });
+
+    // Owned computer with active agents has a disabled delete button.
+    const blockedBtn = screen.getByRole("button", { name: "Retire active agents on mac-studio before deleting" });
+    expect((blockedBtn as HTMLButtonElement).disabled).toBe(true);
+
+    // Other member's computer has no delete button.
+    expect(screen.queryByRole("button", { name: /linux-box/ })).toBeNull();
+
+    // Owned empty computer can be deleted via confirmation modal.
+    fireEvent.click(screen.getByRole("button", { name: "Delete Mistake Mac" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete computer" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete computer" }));
+
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("studio", "c-empty"));
+  });
 });

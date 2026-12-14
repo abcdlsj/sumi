@@ -146,6 +146,7 @@ func (s *Server) registerRoutes() {
 
 		r.Get("/computers", s.handleListComputers)
 		r.Get("/computers/{computerID}/extensions", s.asHuman(s.handleDiscoverComputerExtensions))
+		r.Delete("/computers/{computerID}", s.asHuman(s.handleDeleteComputer))
 
 		r.Post("/agents", s.asHuman(s.handleCreateAgent))
 		r.Patch("/agents/{agentID}", s.asHuman(s.handleUpdateAgentProfile))

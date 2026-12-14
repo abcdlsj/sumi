@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { accentForeground, accentSwatch, SPACE_ACCENTS, type SpaceAccent } from "../accent";
 import { templateDriverSummary, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
-import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, type BootstrapData, type Conversation, type InboxItem, type Member, type RuntimeState, type Task, type TaskStatus } from "../api";
+import { activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, type BootstrapData, type Computer, type Conversation, type InboxItem, type Member, type RuntimeState, type Task, type TaskStatus } from "../api";
 import { isMacPlatform, useFontFamily, useFontSize, useLongMessagesPref, useSendKey, useSpellCheck, useSpellCheckAttr, type FontFamilyPref, type FontSizePref } from "../preferences";
 import { getDesktopBridge, openDesktopURL, type DesktopUpdateStatus } from "../shell";
 import type { ThemePref } from "../theme";
@@ -1483,6 +1483,8 @@ export function AdminPanel({
   const qc = useQueryClient();
   const toast = useToast();
   const spaceAct = useAction();
+  const deleteComputerAct = useAction();
+  const [deletingComputer, setDeletingComputer] = useState<Computer | null>(null);
   const [editingSpaceName, setEditingSpaceName] = useState(false);
   const [spaceNameDraft, setSpaceNameDraft] = useState(boot.space.name);
   const [confirmDeleteSpace, setConfirmDeleteSpace] = useState(false);
@@ -1706,15 +1708,16 @@ export function AdminPanel({
                 <span className="w-[160px] shrink-0">Coding agents</span>
                 <span className="w-[108px] shrink-0">Agents</span>
                 <span className="w-[120px] shrink-0 text-right">Status</span>
+                <span className="w-8 shrink-0" />
               </div>
               <div className="divide-y divide-line border-b border-line">
                 {boot.computers.map((c) => {
                   const hosted = agents.filter((a) => a.agent?.computer_id === c.id);
                   const online = c.connection_status === "online";
-                  const ownerLabel =
-                    c.owner_member_id === boot.current_member.id
-                      ? "Yours"
-                      : `${boot.members.find((m) => m.id === c.owner_member_id)?.display_name ?? "Former member"}'s`;
+                  const isMine = c.owner_member_id === boot.current_member.id;
+                  const ownerLabel = isMine
+                    ? "Yours"
+                    : `${boot.members.find((m) => m.id === c.owner_member_id)?.display_name ?? "Former member"}'s`;
                   return (
                     <div key={c.id} className="px-6 py-3 flex items-center gap-3 hover:bg-subtle/60 transition-colors">
                       <span className="size-9 rounded-control bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
@@ -1778,12 +1781,66 @@ export function AdminPanel({
                           {online ? "Online" : c.last_seen_at ? `Seen ${formatDay(c.last_seen_at)} ${formatClock(c.last_seen_at)}` : "Offline"}
                         </Badge>
                       </div>
+                      <div className="w-8 flex justify-end shrink-0">
+                        {isMine && (
+                          <IconButton
+                            label={hosted.length > 0 ? `Retire active agents on ${c.name} before deleting` : `Delete ${c.name}`}
+                            disabled={hosted.length > 0}
+                            onClick={() => setDeletingComputer(c)}
+                            className="hover:text-danger"
+                          >
+                            <Trash2 />
+                          </IconButton>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
           )}
+
+          <Modal
+            open={Boolean(deletingComputer)}
+            onClose={() => {
+              if (!deleteComputerAct.busy) setDeletingComputer(null);
+            }}
+            label="Delete computer"
+            title={deletingComputer ? `Delete ${deletingComputer.name}?` : "Delete computer"}
+            description={
+              deletingComputer
+                ? `This removes ${deletingComputer.name} (${deletingComputer.hostname}) and revokes its daemon token.${deletingComputer.connection_status === "online" ? " Its live connection will be closed immediately." : ""} You can pair the machine again later if needed.`
+                : undefined
+            }
+            width={440}
+          >
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="secondary"
+                disabled={deleteComputerAct.busy}
+                onClick={() => setDeletingComputer(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                icon={<Trash2 />}
+                loading={deleteComputerAct.busy}
+                onClick={() => {
+                  if (!deletingComputer) return;
+                  const target = deletingComputer;
+                  void deleteComputerAct.run(async () => {
+                    await api.deleteComputer(boot.space.slug, target.id);
+                    setDeletingComputer(null);
+                    toast(`Deleted ${target.name}`, "success");
+                    await qc.invalidateQueries({ queryKey: ["bootstrap", boot.space.slug] });
+                  });
+                }}
+              >
+                Delete computer
+              </Button>
+            </div>
+          </Modal>
         </div>
       )}
 

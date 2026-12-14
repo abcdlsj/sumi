@@ -59,12 +59,14 @@ func (h *EventHub) Publish(ev domain.SpaceEvent) {
 type ComputerNotifier interface {
 	SendWake(computerID string, frame protocol.WakeFrame)
 	SendControl(computerID string, frame protocol.AgentControlFrame)
+	DisconnectComputer(computerID, reason string)
 }
 
 type noopNotifier struct{}
 
 func (noopNotifier) SendWake(string, protocol.WakeFrame)            {}
 func (noopNotifier) SendControl(string, protocol.AgentControlFrame) {}
+func (noopNotifier) DisconnectComputer(string, string)              {}
 
 // WorkspaceClient fetches read-only agent workspace, memory, and host extensions over the Computer WebSocket.
 type WorkspaceClient interface {

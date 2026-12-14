@@ -197,6 +197,91 @@ func (s *Service) ListComputers(ctx context.Context, spaceID string) ([]domain.C
 	return out, rows.Err()
 }
 
+// DeleteComputer soft-deletes a Computer owned by the acting human once it hosts no active Agents.
+// Clearing token_hash revokes future daemon auth; any live WS connection is closed post-commit.
+func (s *Service) DeleteComputer(ctx context.Context, actor domain.Member, computerID string) error {
+	if actor.RetiredAt != nil || actor.Kind != domain.MemberKindHuman {
+		return domain.NewError(domain.CodePermissionDenied, "only active human members can delete computers")
+	}
+	computerID = strings.TrimSpace(computerID)
+	if computerID == "" {
+		return domain.NewError(domain.CodeInvalidArgument, "computer id is required")
+	}
+	now := s.now()
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var ownerUserID string
+		err := tx.QueryRowContext(ctx,
+			`SELECT owner_user_id FROM computers WHERE id = ? AND deleted_at IS NULL`,
+			computerID,
+		).Scan(&ownerUserID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.NewError(domain.CodeNotFound, "computer not found")
+		}
+		if err != nil {
+			return domain.WrapError(domain.CodeInternal, "query computer", err)
+		}
+
+		// Require visibility in actor's Space (owner is active member or active agent hosted here).
+		var visible int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT 1 FROM computers c
+			 LEFT JOIN members om ON om.space_id = ? AND om.user_id = c.owner_user_id AND om.retired_at IS NULL
+			 WHERE c.id = ? AND c.deleted_at IS NULL
+			   AND (om.id IS NOT NULL OR EXISTS (
+			       SELECT 1 FROM agents a JOIN members am ON am.id = a.member_id
+			        WHERE a.computer_id = c.id AND a.space_id = ? AND am.retired_at IS NULL))`,
+			actor.SpaceID, computerID, actor.SpaceID,
+		).Scan(&visible); errors.Is(err, sql.ErrNoRows) {
+			return domain.NewError(domain.CodeNotFound, "computer not found")
+		} else if err != nil {
+			return domain.WrapError(domain.CodeInternal, "check computer visibility", err)
+		}
+
+		// Computers are account-owned; only the owning user may delete their Computer.
+		var actorUserID string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(user_id, '') FROM members WHERE id = ?`, actor.ID).Scan(&actorUserID); err != nil {
+			return domain.WrapError(domain.CodeInternal, "query actor account", err)
+		}
+		if actorUserID == "" || actorUserID != ownerUserID {
+			return domain.NewError(domain.CodePermissionDenied, "only the computer owner can delete it")
+		}
+
+		// Refuse deletion if any active (non-retired) Agent across any Space still runs on this Computer.
+		var activeAgents int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM agents a JOIN members m ON m.id = a.member_id
+			 WHERE a.computer_id = ? AND m.retired_at IS NULL`,
+			computerID,
+		).Scan(&activeAgents); err != nil {
+			return domain.WrapError(domain.CodeInternal, "count computer agents", err)
+		}
+		if activeAgents > 0 {
+			return domain.NewError(domain.CodeConflict, "retire all active agents on this computer before deleting it")
+		}
+
+		evs, err := computerChangedTx(ctx, tx, computerID, "deleted")
+		if err != nil {
+			return err
+		}
+		events = append(events, evs...)
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE computers SET deleted_at = ?, token_hash = NULL, connection_status = 'offline' WHERE id = ? AND deleted_at IS NULL`,
+			store.FormatTime(now), computerID,
+		); err != nil {
+			return domain.WrapError(domain.CodeInternal, "delete computer", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.notifier.DisconnectComputer(computerID, "computer deleted")
+	s.dispatchPostCommit(events, nil)
+	return nil
+}
+
 // scanWithTail scans computerColumns followed by extra trailing columns.
 type scanWithTail struct {
 	row  rowScanner
@@ -226,7 +311,7 @@ func (s *Service) SetComputerStatus(ctx context.Context, computerID, status stri
 	var specs []protocol.AssignedAgentSpec
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		var currentStatus string
-		if err := tx.QueryRowContext(ctx, `SELECT connection_status FROM computers WHERE id = ?`, computerID).Scan(&currentStatus); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT connection_status FROM computers WHERE id = ? AND deleted_at IS NULL`, computerID).Scan(&currentStatus); err != nil {
 			return domain.WrapError(domain.CodeNotFound, "computer not found", err)
 		}
 		if _, err := tx.ExecContext(ctx,

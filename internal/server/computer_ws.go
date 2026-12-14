@@ -299,6 +299,16 @@ func (h *computerHub) SendControl(computerID string, frame protocol.AgentControl
 	h.send(computerID, protocol.Envelope{Type: protocol.TypeAgentControl, AgentControl: &frame})
 }
 
+func (h *computerHub) DisconnectComputer(computerID, reason string) {
+	h.mu.RLock()
+	cc := h.conns[computerID]
+	h.mu.RUnlock()
+	if cc == nil {
+		return
+	}
+	_ = cc.conn.Close(websocket.StatusPolicyViolation, reason)
+}
+
 func (h *computerHub) send(computerID string, env protocol.Envelope) {
 	h.mu.RLock()
 	cc := h.conns[computerID]

@@ -939,6 +939,10 @@ export const api = {
     }),
   discoverComputerExtensions: (spaceSlug: string, computerID: string) =>
     request<HostExtensionsCatalog>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}/extensions`),
+  deleteComputer: (spaceSlug: string, computerID: string) =>
+    request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}`, {
+      method: "DELETE",
+    }),
   controlAgent: (spaceSlug: string, agentID: string, action: "restart" | "reset_session" | "reset_memory" | "stop_turn") =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/control`, {
       method: "POST",

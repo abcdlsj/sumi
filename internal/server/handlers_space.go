@@ -185,6 +185,14 @@ func (s *Server) handleDiscoverComputerExtensions(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, cat)
 }
 
+func (s *Server) handleDeleteComputer(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.DeleteComputer(r.Context(), actor, chi.URLParam(r, "computerID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handlePairComputer(w http.ResponseWriter, r *http.Request) {
 	user, err := s.requireUser(r)
 	if err != nil {
