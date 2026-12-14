@@ -544,3 +544,67 @@ func TestManagerResumeReprobesDirectAndClearsOnFailure(t *testing.T) {
 		t.Fatalf("expected 200 via rebound proxy, got %d", resp.StatusCode)
 	}
 }
+
+func TestDialUpstreamRetriesDuringTSNetRecovery(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("recovered"))
+	}))
+	defer upstream.Close()
+
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	var attempts atomic.Int32
+	realDialer := &net.Dialer{Timeout: 2 * time.Second}
+	mgr.mu.Lock()
+	mgr.startGen = 1
+	mgr.status.State = StateRunning
+	mgr.dialTSNet = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if attempts.Add(1) == 1 {
+			// Simulate tsnet closing and entering in-place restart while a dial is in flight.
+			mgr.mu.Lock()
+			mgr.startGen++
+			mgr.starting = true
+			mgr.status.State = StateStarting
+			mgr.broadcastLocked()
+			mgr.mu.Unlock()
+
+			go func() {
+				time.Sleep(40 * time.Millisecond)
+				mgr.mu.Lock()
+				mgr.starting = false
+				mgr.status.State = StateRunning
+				mgr.broadcastLocked()
+				mgr.mu.Unlock()
+			}()
+			return nil, fmt.Errorf("use of closed network connection")
+		}
+		return realDialer.DialContext(ctx, network, addr)
+	}
+	mgr.mu.Unlock()
+
+	proxyURL, err := mgr.startProxyOnly(0, mgr.dialUpstream)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	if res := mgr.SetTarget(upstream.URL); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, proxyURL+"/", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET during recovery failed: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "recovered" {
+		t.Fatalf("expected 200 recovered, got %d %q", resp.StatusCode, string(body))
+	}
+	if attempts.Load() < 2 {
+		t.Fatalf("expected dialUpstream to retry after recovery, attempts=%d", attempts.Load())
+	}
+}

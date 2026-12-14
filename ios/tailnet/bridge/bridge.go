@@ -76,14 +76,15 @@ type origPathKey struct{}
 
 // Manager owns the user-space tsnet.Server and the loopback HTTP reverse proxy.
 type Manager struct {
-	mu       sync.RWMutex
-	startGen uint64
-	starting bool
-	srv      *tsnet.Server
-	lc       *local.Client
-	stateDir string
-	hostname string
-	authKey  string
+	mu        sync.RWMutex
+	startGen  uint64
+	starting  bool
+	srv       *tsnet.Server
+	dialTSNet dialFunc // optional test hook overriding srv.Dial
+	lc        *local.Client
+	stateDir  string
+	hostname  string
+	authKey   string
 
 	listener   net.Listener
 	httpSrv    *http.Server
@@ -691,10 +692,12 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 
 	for {
 		m.mu.RLock()
+		gen := m.startGen
 		directOK := m.directOK && m.target != nil && m.directTarget == m.target.String()
 		state := m.status.State
 		lastErr := m.status.LastError
 		srv := m.srv
+		tsDial := m.dialTSNet
 		ch := m.notifyCh
 		m.mu.RUnlock()
 
@@ -717,8 +720,30 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 			continue
 		}
 
-		if state == StateRunning && srv != nil {
-			return srv.Dial(ctx, network, addr)
+		if state == StateRunning && (srv != nil || tsDial != nil) {
+			var conn net.Conn
+			var err error
+			if tsDial != nil {
+				conn, err = tsDial(ctx, network, addr)
+			} else {
+				conn, err = srv.Dial(ctx, network, addr)
+			}
+			if err == nil {
+				return conn, nil
+			}
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			// If tsnet is restarting in-place (e.g. verifyAndRecoverUpstream after iOS
+			// background suspension) or Direct Race just succeeded, loop and wait for recovery.
+			m.mu.RLock()
+			recovering := m.startGen != gen || m.starting || m.status.State == StateStarting ||
+				(m.directOK && m.target != nil && m.directTarget == m.target.String())
+			m.mu.RUnlock()
+			if recovering {
+				continue
+			}
+			return nil, err
 		}
 		if state == StateNeedsLogin {
 			return nil, errors.New("tailnet sign-in required")

@@ -218,17 +218,30 @@ private struct SumiWebView: UIViewRepresentable {
             loadError = nil
         }
 
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        private static func shouldIgnoreNavigationError(_ error: Error) -> Bool {
             let nsErr = error as NSError
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                return true
+            }
+            // WebKitErrorFrameLoadInterruptedByPolicyChange (102) is fired right after
+            // decidePolicyFor calls decisionHandler(.cancel) (e.g. HTTP 5xx handling or opening
+            // an external link in Safari). Ignore it so it never overwrites the real error or
+            // surfaces a misleading "Frame load interrupted" screen.
+            if nsErr.domain == "WebKitErrorDomain" && nsErr.code == 102 {
+                return true
+            }
+            return false
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if Self.shouldIgnoreNavigationError(error) {
                 return
             }
             loadError = error.localizedDescription
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            let nsErr = error as NSError
-            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+            if Self.shouldIgnoreNavigationError(error) {
                 return
             }
             loadError = error.localizedDescription
@@ -242,10 +255,8 @@ private struct SumiWebView: UIViewRepresentable {
             if navigationResponse.isForMainFrame,
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 500 {
-                DispatchQueue.main.async {
-                    self.isReady = false
-                    self.loadError = "Server returned HTTP \(http.statusCode)"
-                }
+                self.isReady = false
+                self.loadError = "Server returned HTTP \(http.statusCode)"
                 decisionHandler(.cancel)
                 return
             }
