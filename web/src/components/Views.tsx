@@ -1809,14 +1809,18 @@ export function AdminPanel({
             title={deletingComputer ? `Delete ${deletingComputer.name}?` : "Delete computer"}
             description={
               deletingComputer
-                ? `This removes ${deletingComputer.name} (${deletingComputer.hostname}) and revokes its daemon token.${deletingComputer.connection_status === "online" ? " Its live connection will be closed immediately." : ""} You can pair the machine again later if needed.`
+                ? `This removes ${
+                    deletingComputer.hostname && deletingComputer.hostname !== deletingComputer.name
+                      ? `${deletingComputer.name} (${deletingComputer.hostname})`
+                      : deletingComputer.name
+                  } and revokes its daemon token.${deletingComputer.connection_status === "online" ? " Its live connection will be closed immediately." : ""} You can pair it again later.`
                 : undefined
             }
             width={440}
           >
-            <div className="flex items-center justify-end gap-2">
+            <div className="px-4 sm:px-6 pb-5 pt-4 flex items-center justify-end gap-2">
               <Button
-                variant="secondary"
+                variant="ghost"
                 disabled={deleteComputerAct.busy}
                 onClick={() => setDeletingComputer(null)}
               >
