@@ -255,6 +255,40 @@ export interface Computer {
   created_at: string;
 }
 
+export interface TailnetPeer {
+  id: string;
+  hostname: string;
+  dns_name?: string;
+  ip: string;
+  os: "macos" | "linux";
+  online: boolean;
+  connected: boolean;
+  ssh_reachable?: boolean;
+  sumi_installed?: boolean;
+  sumi_path?: string;
+  sumi_version?: string;
+  sumi_running?: boolean;
+  arch?: string;
+  probe_error?: string;
+}
+
+export interface TailnetDiscoveryResult {
+  available: boolean;
+  reason?: string;
+  self_hostname?: string;
+  self_dns_name?: string;
+  self_ip?: string;
+  suggested_server_url?: string;
+  peers: TailnetPeer[];
+}
+
+export interface TailnetConnectResult {
+  computer: Computer;
+  installed: boolean;
+  started: boolean;
+  version?: string;
+}
+
 export interface ChannelWebhook {
   id: string;
   space_id: string;
@@ -939,6 +973,16 @@ export const api = {
     }),
   discoverComputerExtensions: (spaceSlug: string, computerID: string) =>
     request<HostExtensionsCatalog>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}/extensions`),
+  discoverTailnetComputers: (spaceSlug: string, probe = true) =>
+    request<TailnetDiscoveryResult>(`/api/v1/spaces/${spaceSlug}/computers/tailnet?probe=${probe ? "1" : "0"}`),
+  connectTailnetComputer: (
+    spaceSlug: string,
+    payload: { peer_id: string; name?: string; server_url: string; install_if_missing?: boolean },
+  ) =>
+    request<TailnetConnectResult>(`/api/v1/spaces/${spaceSlug}/computers/tailnet/connect`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   deleteComputer: (spaceSlug: string, computerID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/computers/${computerID}`, {
       method: "DELETE",

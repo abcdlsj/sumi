@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Apple, Bot, Laptop, Monitor, Terminal } from "lucide-react";
-import { api, ApiError, ownComputers, type Computer, type Member } from "../api";
+import { Apple, Bot, Check, Laptop, Loader2, Monitor, RefreshCw, Terminal } from "lucide-react";
+import { api, ApiError, ownComputers, type Computer, type Member, type TailnetPeer } from "../api";
 import { clearPendingPairing, readPendingPairing, type PendingPairing } from "../pairing";
 import { fetchDesktopServer, getDesktopBridge, requestDesktopPairing } from "../shell";
 import { AgentForm } from "./AgentForm";
-import { Button, CopyButton, Field, Segmented, Skeleton, useAction } from "./ui";
+import { Button, CopyButton, Field, IconButton, Modal, Segmented, Skeleton, useAction, useToast } from "./ui";
 
 function useSpaceBoot(spaceSlug: string, poll: boolean) {
   return useQuery({
@@ -427,5 +427,454 @@ export function AgentStep({
         </div>
       )}
     </div>
+  );
+}
+
+function buildManualConnectCommand(serverURL: string, token: string, includeInstall: boolean): string {
+  const base = `sumi computer --server ${serverURL} --token ${token}`;
+  if (!includeInstall) return base;
+  return `sh -c 'BIN=$(command -v sumi || [ -x "$HOME/.sumi/bin/sumi" ] && echo "$HOME/.sumi/bin/sumi"); if [ -z "$BIN" ]; then OS=$(uname -s | sed "s/Darwin/apple-darwin/;s/Linux/unknown-linux-gnu/"); ARCH=$(uname -m | sed "s/arm64/aarch64/;s/amd64/x86_64/"); VER=$(curl -fsSL https://github.com/abcdlsj/sumi/releases/latest/download/latest.json | sed -n "s/.*\\"version\\"[[:space:]]*:[[:space:]]*\\"\\([^\\"]*\\)\\".*/\\1/p" | head -n 1); mkdir -p "$HOME/.sumi/releases/v$VER" "$HOME/.sumi/bin"; curl -fsSL "https://github.com/abcdlsj/sumi/releases/download/v$VER/sumi-$VER-$ARCH-$OS" -o "$HOME/.sumi/releases/v$VER/sumi"; chmod +x "$HOME/.sumi/releases/v$VER/sumi"; ln -sfn "$HOME/.sumi/releases/v$VER/sumi" "$HOME/.sumi/bin/sumi"; BIN="$HOME/.sumi/bin/sumi"; fi; exec "$BIN" computer --server "${serverURL}" --token "${token}"'`;
+}
+
+/**
+ * Management-page modal for adding a Computer. Keeps a focused layout without
+ * onboarding chrome, and supports optional Tailnet discovery + SSH 1-click connect/install.
+ */
+export function ConnectComputerModal({
+  open,
+  onClose,
+  onConnected,
+  spaceSlug,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConnected?: () => void;
+  spaceSlug: string;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const bridge = getDesktopBridge();
+
+  const [pairing, setPairing] = useState<PendingPairing | null>(null);
+  const [scanTailnet, setScanTailnet] = useState(false);
+  const [selectedPeerIDs, setSelectedPeerIDs] = useState<string[]>([]);
+  const [peerErrors, setPeerErrors] = useState<Record<string, string>>({});
+  const [compName, setCompName] = useState("");
+  const [osName, setOsName] = useState<"macos" | "linux">("macos");
+  const [serverURL, setServerURL] = useState(() => window.location.origin);
+  const [serverURLTouched, setServerURLTouched] = useState(false);
+  const [issued, setIssued] = useState<{ token: string; name: string } | null>(null);
+  const [includeInstall, setIncludeInstall] = useState(false);
+
+  const pairAction = useAction();
+  const manualAction = useAction();
+  const tailnetAction = useAction();
+
+  useEffect(() => {
+    if (!open) {
+      setPairing(null);
+      setSelectedPeerIDs([]);
+      setPeerErrors({});
+      setIssued(null);
+      setIncludeInstall(false);
+      setCompName("");
+      setServerURLTouched(false);
+      setServerURL(window.location.origin);
+    }
+  }, [open]);
+
+  const desktopQ = useQuery({
+    queryKey: ["desktop-server"],
+    queryFn: () => fetchDesktopServer(bridge!),
+    enabled: open && Boolean(bridge),
+    staleTime: 10_000,
+    retry: false,
+  });
+
+  const tailnetQ = useQuery({
+    queryKey: ["tailnet-computers", spaceSlug],
+    queryFn: () => api.discoverTailnetComputers(spaceSlug, true),
+    enabled: open && scanTailnet,
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!serverURLTouched && tailnetQ.data?.suggested_server_url) {
+      setServerURL(tailnetQ.data.suggested_server_url);
+    }
+  }, [tailnetQ.data?.suggested_server_url, serverURLTouched]);
+
+  const canPairThisComputer = Boolean(bridge && desktopQ.data && !desktopQ.data.has_computer_token);
+  const effectiveServerURL = serverURL.trim().replace(/\/+$/, "") || window.location.origin;
+  const peers = tailnetQ.data?.peers ?? [];
+  const selectedPeers = peers.filter((p) => selectedPeerIDs.includes(p.id) && p.ssh_reachable && !p.connected);
+  const needsInstallCount = selectedPeers.filter((p) => !p.sumi_installed).length;
+
+  const togglePeer = (peer: TailnetPeer) => {
+    if (peer.connected) return;
+    if (!peer.ssh_reachable) {
+      // Non-SSH peer: prefill the manual form with this peer's hostname, OS, and Tailnet Server URL.
+      setCompName(peer.hostname);
+      setOsName(peer.os);
+      if (tailnetQ.data?.suggested_server_url && !serverURLTouched) {
+        setServerURL(tailnetQ.data.suggested_server_url);
+      }
+      setSelectedPeerIDs([]);
+      return;
+    }
+    setSelectedPeerIDs((prev) => (prev.includes(peer.id) ? prev.filter((id) => id !== peer.id) : [...prev, peer.id]));
+  };
+
+  const handleConnectSelectedPeers = () => {
+    if (selectedPeers.length === 0) return;
+    setPeerErrors({});
+    void tailnetAction.run(async () => {
+      let connectedCount = 0;
+      const nextErrors: Record<string, string> = {};
+      for (const peer of selectedPeers) {
+        try {
+          await api.connectTailnetComputer(spaceSlug, {
+            peer_id: peer.id,
+            name: peer.hostname,
+            server_url: effectiveServerURL,
+            install_if_missing: true,
+          });
+          connectedCount++;
+        } catch (err) {
+          nextErrors[peer.id] = err instanceof Error ? err.message : "Failed to connect";
+        }
+      }
+      setPeerErrors(nextErrors);
+      if (connectedCount > 0) {
+        void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+        void qc.invalidateQueries({ queryKey: ["tailnet-computers", spaceSlug] });
+        toast(
+          connectedCount === 1
+            ? `Connected ${selectedPeers[0].hostname}`
+            : `Connected ${connectedCount} computers`,
+          "success",
+        );
+      }
+      if (Object.keys(nextErrors).length === 0) {
+        setSelectedPeerIDs([]);
+        if (onConnected) onConnected();
+        else onClose();
+      } else {
+        setSelectedPeerIDs(Object.keys(nextErrors));
+      }
+    });
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!tailnetAction.busy && !manualAction.busy) onClose();
+      }}
+      label="Connect computer"
+      title="Connect computer"
+      description="Run agents on your Mac or Linux machines. Workspace and logins stay local."
+      width={500}
+    >
+      <div className="px-4 sm:px-6 pb-5 pt-3 space-y-4">
+        {pairing ? (
+          <PairingCard
+            spaceSlug={spaceSlug}
+            pairing={pairing}
+            onConfirmed={() => {
+              setPairing(null);
+              if (onConnected) onConnected();
+              else onClose();
+            }}
+            onDismiss={() => setPairing(null)}
+          />
+        ) : issued ? (
+          <div className="space-y-3.5 animate-rise-in">
+            <Field
+              label="Server URL"
+              value={serverURL}
+              onChange={(e) => {
+                setServerURLTouched(true);
+                setServerURL(e.target.value);
+              }}
+              placeholder="http://100.x.y.z:8087"
+              hint="Editable if this machine reaches your server via a different IP or domain."
+            />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-footnote font-medium text-fg-2">Run on {issued.name}</span>
+                <label className="inline-flex items-center gap-1.5 text-caption text-fg-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeInstall}
+                    onChange={(e) => setIncludeInstall(e.target.checked)}
+                    className="size-3.5 rounded accent-[var(--accent)]"
+                  />
+                  Include auto-install
+                </label>
+              </div>
+              <div className="rounded-container border border-line bg-subtle p-3 flex items-start gap-2.5">
+                <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
+                <code className="flex-1 font-mono text-caption break-all text-fg-2 leading-relaxed">
+                  {buildManualConnectCommand(effectiveServerURL, issued.token, includeInstall)}
+                </code>
+                <CopyButton text={buildManualConnectCommand(effectiveServerURL, issued.token, includeInstall)} />
+              </div>
+              <p className="text-caption text-fg-4">The token is shown once. Keep it private.</p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setIssued(null);
+                  setCompName("");
+                }}
+              >
+                Connect another
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  if (onConnected) onConnected();
+                  else onClose();
+                }}
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {canPairThisComputer && (
+              <div className="rounded-container border border-line bg-subtle/60 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Laptop className="size-4 text-accent-text shrink-0" />
+                  <span className="text-footnote text-fg-2 truncate">
+                    <span className="font-medium text-fg">
+                      {desktopQ.data?.hostname?.replace(/\.local$/, "") || "This computer"}
+                    </span>{" "}
+                    is not paired yet
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={pairAction.busy}
+                  onClick={() => {
+                    void pairAction.run(async () => {
+                      const ticket = await requestDesktopPairing(bridge!);
+                      setPairing({ id: ticket.id, code: ticket.code });
+                    });
+                  }}
+                >
+                  Pair this machine
+                </Button>
+              </div>
+            )}
+
+            <div className="rounded-container border border-line bg-subtle/40 px-3.5 py-2.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-footnote font-medium text-fg cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={scanTailnet}
+                    onChange={(e) => {
+                      setScanTailnet(e.target.checked);
+                      if (!e.target.checked) {
+                        setSelectedPeerIDs([]);
+                        setPeerErrors({});
+                      }
+                    }}
+                    className="size-3.5 rounded accent-[var(--accent)]"
+                  />
+                  <span>Scan Tailnet machines</span>
+                </label>
+                {scanTailnet && (
+                  <IconButton
+                    label="Rescan Tailnet"
+                    disabled={tailnetQ.isFetching}
+                    onClick={() => void tailnetQ.refetch()}
+                  >
+                    <RefreshCw className={tailnetQ.isFetching ? "animate-spin" : ""} />
+                  </IconButton>
+                )}
+              </div>
+
+              {scanTailnet && (
+                <div>
+                  {tailnetQ.isLoading ? (
+                    <div className="py-2 flex items-center gap-2 text-footnote text-fg-3">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      <span>Checking online Tailnet peers and SSH…</span>
+                    </div>
+                  ) : tailnetQ.isError ? (
+                    <p className="text-footnote text-danger">
+                      {tailnetQ.error instanceof Error ? tailnetQ.error.message : "Failed to scan Tailnet"}
+                    </p>
+                  ) : !tailnetQ.data?.available ? (
+                    <p className="text-footnote text-fg-3">
+                      {tailnetQ.data?.reason || "Tailscale is not running on this server."}
+                    </p>
+                  ) : peers.length === 0 ? (
+                    <p className="text-footnote text-fg-3">
+                      No other online Mac or Linux machines found on your Tailnet.
+                    </p>
+                  ) : (
+                    <div className="rounded-control border border-line bg-panel divide-y divide-line max-h-[200px] overflow-y-auto scroll-thin">
+                      {peers.map((p) => {
+                        const checked = selectedPeerIDs.includes(p.id);
+                        const errMsg = peerErrors[p.id];
+                        return (
+                          <div key={p.id} className="px-3 py-2">
+                            <button
+                              type="button"
+                              disabled={p.connected || tailnetAction.busy}
+                              onClick={() => togglePeer(p)}
+                              className="w-full flex items-center gap-2.5 text-left disabled:opacity-60"
+                            >
+                              {p.connected ? (
+                                <Check className="size-3.5 text-online shrink-0" />
+                              ) : p.ssh_reachable ? (
+                                <input
+                                  type="checkbox"
+                                  readOnly
+                                  tabIndex={-1}
+                                  checked={checked}
+                                  aria-label={`Select ${p.hostname}`}
+                                  className="size-3.5 rounded accent-[var(--accent)] pointer-events-none shrink-0"
+                                />
+                              ) : (
+                                <Monitor className="size-3.5 text-fg-4 shrink-0" />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="text-footnote font-medium text-fg truncate">{p.hostname}</div>
+                                <div className="font-mono text-caption text-fg-4 truncate">
+                                  {p.ip} · {p.os === "macos" ? "macOS" : "Linux"}
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                {p.connected ? (
+                                  <span className="text-caption text-fg-4">Connected</span>
+                                ) : p.ssh_reachable ? (
+                                  p.sumi_installed ? (
+                                    <span className="inline-flex items-center gap-1.5 text-caption text-online font-medium">
+                                      <span className="size-1.5 rounded-full bg-online" />
+                                      sumi ready
+                                    </span>
+                                  ) : (
+                                    <span className="text-caption text-fg-2">SSH · auto-install</span>
+                                  )
+                                ) : (
+                                  <span className="text-caption text-fg-4">Manual</span>
+                                )}
+                              </div>
+                            </button>
+                            {errMsg && <div className="mt-1 pl-6 text-caption text-danger">{errMsg}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {selectedPeers.length > 0 ? (
+              <div className="space-y-3.5">
+                <Field
+                  label="Server URL"
+                  value={serverURL}
+                  onChange={(e) => {
+                    setServerURLTouched(true);
+                    setServerURL(e.target.value);
+                  }}
+                  placeholder="http://100.x.y.z:8087"
+                  hint="Address the selected Tailnet machines will connect back to."
+                />
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={tailnetAction.busy}
+                    onClick={() => setSelectedPeerIDs([])}
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    type="button"
+                    loading={tailnetAction.busy}
+                    onClick={handleConnectSelectedPeers}
+                  >
+                    {needsInstallCount > 0
+                      ? `Install & connect (${selectedPeers.length})`
+                      : `Connect selected (${selectedPeers.length})`}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e: FormEvent) => {
+                  e.preventDefault();
+                  const trimmed = compName.trim();
+                  if (!trimmed) return;
+                  void manualAction.run(async () => {
+                    const res = await api.pairComputer(trimmed, trimmed, osName);
+                    setIssued({ token: res.token, name: trimmed });
+                    void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+                  });
+                }}
+                className="space-y-3.5"
+              >
+                <div className="flex items-end gap-2.5">
+                  <div className="flex-1 min-w-0">
+                    <Field
+                      label="Computer name"
+                      value={compName}
+                      onChange={(e) => setCompName(e.target.value)}
+                      placeholder="e.g. dev-box or mac-mini"
+                      required
+                    />
+                  </div>
+                  <Segmented
+                    value={osName}
+                    onChange={setOsName}
+                    options={[
+                      { value: "macos", label: "macOS" },
+                      { value: "linux", label: "Linux" },
+                    ]}
+                  />
+                </div>
+                <Field
+                  label="Server URL"
+                  value={serverURL}
+                  onChange={(e) => {
+                    setServerURLTouched(true);
+                    setServerURL(e.target.value);
+                  }}
+                  placeholder="http://100.x.y.z:8087"
+                  hint="Reachable address from that machine (Tailscale IP, LAN IP, or domain)."
+                />
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button type="button" variant="ghost" disabled={manualAction.busy} onClick={onClose}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    loading={manualAction.busy}
+                    disabled={!compName.trim()}
+                    icon={<Terminal />}
+                  >
+                    Generate command
+                  </Button>
+                </div>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

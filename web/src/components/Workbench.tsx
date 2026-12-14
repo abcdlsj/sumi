@@ -66,7 +66,7 @@ import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
 import { MobileHomeView } from "./MobileHome";
-import { ComputerStep } from "./Setup";
+import { ConnectComputerModal } from "./Setup";
 import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
 import { WorkbenchSkeleton } from "./Skeletons";
 import { Button, ErrorBoundary, ErrorState, Menu, MenuItem, Modal, useAction, useToast } from "./ui";
@@ -2376,24 +2376,22 @@ export function Workbench({
           onSpaceCreated?.(slug);
         }}
       />
-      <Modal
+      <ConnectComputerModal
         open={dialog === "computer"}
+        spaceSlug={spaceSlug}
         onClose={() => {
           setDialog(null);
           setCopyAgent(null);
           setAgentProposal(null);
         }}
-        label="Connect a computer"
-        width={520}
-      >
-        <div className="p-6">
-          <ComputerStep
-            spaceSlug={spaceSlug}
-            nextLabel={copyAgent || copyTemplate || agentProposal || agents.length === 0 ? "Next: create an agent" : "Done"}
-            onNext={() => setDialog(copyAgent || copyTemplate || agentProposal || agents.length === 0 ? "agent" : null)}
-          />
-        </div>
-      </Modal>
+        onConnected={() => {
+          if (copyAgent || copyTemplate || agentProposal || agents.length === 0) {
+            setDialog("agent");
+          } else {
+            setDialog(null);
+          }
+        }}
+      />
       <Modal
         open={dialog === "agent"}
         onClose={() => {

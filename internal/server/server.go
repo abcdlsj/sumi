@@ -145,6 +145,8 @@ func (s *Server) registerRoutes() {
 		r.Put("/members/{memberID}/permissions/{perm}", s.asHuman(s.handleSetPermission))
 
 		r.Get("/computers", s.handleListComputers)
+		r.Get("/computers/tailnet", s.asHuman(s.handleDiscoverTailnetComputers))
+		r.Post("/computers/tailnet/connect", s.asHuman(s.handleConnectTailnetComputer))
 		r.Get("/computers/{computerID}/extensions", s.asHuman(s.handleDiscoverComputerExtensions))
 		r.Delete("/computers/{computerID}", s.asHuman(s.handleDeleteComputer))
 

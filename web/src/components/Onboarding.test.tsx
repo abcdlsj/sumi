@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type BootstrapData } from "../api";
 import { capturePairingFromURL, readPendingPairing } from "../pairing";
 import { Onboarding } from "./Onboarding";
-import { ComputerStep, ThisComputerBanner } from "./Setup";
+import { ComputerStep, ConnectComputerModal, ThisComputerBanner } from "./Setup";
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -183,5 +183,69 @@ describe("Onboarding", () => {
       "http://127.0.0.1:55123/desktop/computer/pair",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("scans Tailnet peers in ConnectComputerModal and supports 1-click SSH install/connect and manual prefill", async () => {
+    vi.spyOn(api, "discoverTailnetComputers").mockResolvedValue({
+      available: true,
+      self_hostname: "mbp14",
+      self_ip: "100.64.0.1",
+      suggested_server_url: "http://100.64.0.1:8087",
+      peers: [
+        {
+          id: "p-ssh",
+          hostname: "dev-box",
+          ip: "100.64.0.2",
+          os: "linux",
+          online: true,
+          connected: false,
+          ssh_reachable: true,
+          sumi_installed: false,
+        },
+        {
+          id: "p-manual",
+          hostname: "mini-mac",
+          ip: "100.64.0.3",
+          os: "macos",
+          online: true,
+          connected: false,
+          ssh_reachable: false,
+        },
+      ],
+    });
+    const connectSpy = vi.spyOn(api, "connectTailnetComputer").mockResolvedValue({
+      computer: { id: "c-new", owner_member_id: "m", name: "dev-box", hostname: "dev-box", os: "linux", connection_status: "offline", created_at: "" },
+      installed: true,
+      started: true,
+      version: "6.16.0",
+    });
+    const onConnected = vi.fn();
+
+    wrap(<ConnectComputerModal open spaceSlug="li-si-studio" onClose={noop} onConnected={onConnected} />);
+
+    fireEvent.click(screen.getByLabelText("Scan Tailnet machines"));
+    expect(await screen.findByText("dev-box")).toBeTruthy();
+    expect(screen.getByText("SSH · auto-install")).toBeTruthy();
+    expect(screen.getByText("Manual")).toBeTruthy();
+
+    // Clicking a non-SSH peer prefills the manual form.
+    fireEvent.click(screen.getByText("mini-mac"));
+    expect((screen.getByLabelText("Computer name") as HTMLInputElement).value).toBe("mini-mac");
+    expect((screen.getByLabelText("Server URL") as HTMLInputElement).value).toBe("http://100.64.0.1:8087");
+
+    // Selecting an SSH-reachable peer switches to 1-click install & connect.
+    fireEvent.click(screen.getByText("dev-box"));
+    const connectBtn = screen.getByRole("button", { name: "Install & connect (1)" });
+    fireEvent.click(connectBtn);
+
+    await waitFor(() => {
+      expect(connectSpy).toHaveBeenCalledWith("li-si-studio", {
+        peer_id: "p-ssh",
+        name: "dev-box",
+        server_url: "http://100.64.0.1:8087",
+        install_if_missing: true,
+      });
+    });
+    expect(onConnected).toHaveBeenCalledTimes(1);
   });
 });
