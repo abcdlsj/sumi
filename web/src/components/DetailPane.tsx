@@ -2989,7 +2989,7 @@ function AgentDetail({
               ring="var(--panel)"
               avatarSeed={displayedAvatarSeed}
             />
-            {canGovern && (
+            {canGovern && editingProfile && (
               <button
                 type="button"
                 title="Shuffle avatar"
@@ -3021,7 +3021,7 @@ function AgentDetail({
               </Badge>
               <Badge>{ag.driver_kind === "acp" ? `ACP · ${cfg?.provider ?? "?"}` : "Model API"}</Badge>
             </div>
-            {canGovern && avatarDirty && (
+            {canGovern && editingProfile && avatarDirty && (
               <div className="mt-2.5 flex items-center gap-1.5 flex-wrap animate-fade-in">
                 <Button size="sm" loading={savingAvatar} onClick={() => void saveAvatarDraft()}>
                   Save avatar
@@ -3319,7 +3319,9 @@ function AgentDetail({
                   await api.updateAgentProfile(spaceSlug, member.id, {
                     display_name: cleanName,
                     role_text: roleDraft.trim(),
+                    ...(avatarDirty && activeAvatarDraft ? { avatar_seed: activeAvatarDraft } : {}),
                   });
+                  setAvatarDraft(null);
                   setEditingProfile(false);
                   toast(`Updated ${cleanName}`, "success");
                   await qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
@@ -3354,7 +3356,15 @@ function AgentDetail({
                 />
               </div>
               <div className="flex justify-end gap-1.5">
-                <Button type="button" size="sm" variant="ghost" onClick={() => setEditingProfile(false)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setAvatarDraft(null);
+                    setEditingProfile(false);
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button type="submit" size="sm" loading={act.busy} disabled={!nameDraft.trim()}>

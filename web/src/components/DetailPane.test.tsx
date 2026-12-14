@@ -806,7 +806,7 @@ describe("AgentDetail activity", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it("shuffles an existing agent's avatar as a draft and persists avatar_seed only after clicking Save avatar", async () => {
+  it("shows the avatar shuffle dice only in edit mode and persists avatar_seed after saving", async () => {
     const updateProfile = vi.spyOn(api, "updateAgentProfile").mockResolvedValue({ agent: lin });
     const qc = new QueryClient();
     render(
@@ -815,6 +815,11 @@ describe("AgentDetail activity", () => {
       </QueryClientProvider>,
     );
 
+    // View mode must not show the shuffle dice badge on the avatar.
+    expect(screen.queryByRole("button", { name: "Shuffle avatar" })).toBeNull();
+
+    // Entering edit mode reveals the shuffle dice button.
+    fireEvent.click(screen.getByRole("button", { name: "Edit role" }));
     fireEvent.click(screen.getByRole("button", { name: "Shuffle avatar" }));
     expect(updateProfile).not.toHaveBeenCalled();
 
