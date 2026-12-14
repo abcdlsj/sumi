@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Film, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { useIsMobile } from "../mobile";
@@ -18,11 +18,22 @@ const PREVIEWABLE_EXTS = new Set([
 const MAX_INLINE_PREVIEW_BYTES = 1024 * 1024;
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif"]);
+const VIDEO_EXTS = new Set(["mp4", "m4v", "webm", "mov"]);
+const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 
 export function isImage(mediaType: string, name?: string): boolean {
   if (mediaType.startsWith("image/")) return true;
   if (name && (!mediaType || mediaType === "application/octet-stream")) {
     return IMAGE_EXTS.has(fileExtension(name));
+  }
+  return false;
+}
+
+export function isVideo(mediaType: string, name?: string): boolean {
+  const norm = mediaType.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (VIDEO_MIME_TYPES.has(norm)) return true;
+  if (name && (!norm || norm === "application/octet-stream")) {
+    return VIDEO_EXTS.has(fileExtension(name));
   }
   return false;
 }
@@ -65,7 +76,7 @@ export function HtmlPreview({
 }
 
 export function isPreviewableDocument(a: Attachment): boolean {
-  if (isImage(a.media_type, a.name)) return false;
+  if (isImage(a.media_type, a.name) || isVideo(a.media_type, a.name)) return false;
   if (a.media_type.startsWith("text/")) return true;
   if (a.media_type === "application/json" || a.media_type === "application/xml" || a.media_type === "application/javascript") return true;
   return PREVIEWABLE_EXTS.has(fileExtension(a.name));
@@ -294,6 +305,8 @@ export function AttachmentDraftRow({
               alt=""
               className="size-6 rounded-chip object-cover border border-line bg-card shrink-0"
             />
+          ) : isVideo(a.media_type, a.name) ? (
+            <Film className="size-4 text-fg-3 shrink-0 ml-0.5" />
           ) : (
             <FileText className="size-4 text-fg-3 shrink-0 ml-0.5" />
           )}
@@ -1107,6 +1120,209 @@ function InlineImage({
   );
 }
 
+/** Full-size modal player for video attachments (mp4/webm/mov). */
+function VideoPreviewModal({
+  spaceSlug,
+  attachment,
+  onClose,
+}: {
+  spaceSlug: string;
+  attachment: Attachment;
+  onClose: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const url = api.attachmentURL(spaceSlug, attachment.id);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const mobileTouch = useIsMobile() && !isDesktopShell();
+
+  useEffect(() => {
+    setFailed(false);
+  }, [attachment.id]);
+
+  useEffect(() => {
+    const token = pushLayer(() => onCloseRef.current());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      releaseLayer(token);
+    };
+  }, []);
+
+  useSwipeDownDismiss(overlayRef, contentRef, {
+    enabled: mobileTouch,
+    backdropRef,
+    onDismiss: () => onCloseRef.current(),
+  });
+
+  return createPortal(
+    <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={attachment.name}
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={backdropRef}
+        aria-hidden="true"
+        className="absolute inset-0 bg-scrim backdrop-blur-xs pointer-events-none"
+      />
+      <div
+        ref={contentRef}
+        className="relative z-10 flex flex-col items-center gap-3 max-w-[92vw] max-h-[92vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative rounded-container overflow-hidden border border-line shadow-lg bg-black flex items-center justify-center">
+          {failed ? (
+            <div className="px-6 py-10 text-callout text-fg-2 bg-card flex flex-col items-center gap-2 text-center">
+              <span>Preview unavailable in this browser.</span>
+              <a
+                href={url}
+                download={attachment.name}
+                className="text-footnote text-accent hover:underline underline-offset-2"
+              >
+                Download {attachment.name}
+              </a>
+            </div>
+          ) : (
+            <video
+              src={url}
+              controls
+              autoPlay
+              playsInline
+              onError={() => setFailed(true)}
+              className="max-w-[88vw] max-h-[76vh] block"
+            />
+          )}
+        </div>
+        <div className="px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center">
+          <span className="font-medium text-fg truncate max-w-[280px]">{attachment.name}</span>
+          <span className="tabular text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+          <span className="w-px h-4 bg-line shrink-0" />
+          <a
+            href={url}
+            download={attachment.name}
+            className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 font-medium transition-colors"
+          >
+            <Download className="size-3.5" />
+            Download
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Inline preview card for small video attachments (mp4/webm/mov) with metadata-only preload and expand modal. */
+function InlineVideoCard({
+  spaceSlug,
+  attachment,
+  indexBadge,
+  onPreview,
+}: {
+  spaceSlug: string;
+  attachment: Attachment;
+  indexBadge?: number;
+  onPreview: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const url = api.attachmentURL(spaceSlug, attachment.id);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [attachment.id]);
+
+  const handleExpand = () => {
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+    onPreview();
+  };
+
+  return (
+    <div className="border border-line rounded-container overflow-hidden max-w-[460px] bg-card hover:border-line-strong transition-colors">
+      <div className="h-9 px-3 border-b border-line bg-subtle/60 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {indexBadge !== undefined && (
+            <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
+          )}
+          <Film className="size-3.5 text-fg-3 shrink-0" />
+          <span className="text-footnote font-medium text-fg truncate">{attachment.name}</span>
+          <span className="tabular text-caption text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleExpand}
+            title={`Preview ${attachment.name}`}
+            aria-label={`Preview ${attachment.name}`}
+            className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
+          >
+            <Maximize2 className="size-3.5" />
+          </button>
+          <a
+            href={url}
+            download={attachment.name}
+            title={`Download ${attachment.name}`}
+            aria-label={`Download ${attachment.name}`}
+            className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center"
+          >
+            <Download className="size-3.5" />
+          </a>
+        </div>
+      </div>
+      {failed ? (
+        <div className="px-3.5 py-2.5 text-footnote text-fg-3 flex items-center justify-between gap-2">
+          <span>Preview unavailable in this browser.</span>
+          <a
+            href={url}
+            download={attachment.name}
+            className="text-accent hover:underline underline-offset-2 shrink-0"
+          >
+            Download
+          </a>
+        </div>
+      ) : (
+        <div className="bg-black flex items-center justify-center">
+          <video
+            ref={videoRef}
+            src={url}
+            controls
+            playsInline
+            preload="metadata"
+            onError={() => setFailed(true)}
+            className="w-full max-h-[280px] block"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Inline preview card for text, Markdown, HTML, JSON, and code attachments; clicking Expand opens the full modal. */
 function InlineDocumentCard({
   spaceSlug,
@@ -1272,6 +1488,7 @@ export function MessageAttachments({
   openAttachmentRef?: MutableRefObject<((attachmentID: string) => void) | null>;
 }) {
   const [imagePreviewIdx, setImagePreviewIdx] = useState<number | null>(null);
+  const [videoPreview, setVideoPreview] = useState<Attachment | null>(null);
   const [docPreview, setDocPreview] = useState<{ attachment: Attachment; content: string | null; mode: "preview" | "code" } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const savedScrollRef = useRef<{ el: HTMLElement; top: number; atEnd: boolean } | null>(null);
@@ -1303,12 +1520,17 @@ export function MessageAttachments({
     setImagePreviewIdx(null);
   }, [blurDialogFocus]);
 
+  const closeVideoPreview = useCallback(() => {
+    blurDialogFocus();
+    setVideoPreview(null);
+  }, [blurDialogFocus]);
+
   const closeDocPreview = useCallback(() => {
     blurDialogFocus();
     setDocPreview(null);
   }, [blurDialogFocus]);
 
-  const previewOpen = imagePreviewIdx !== null || docPreview !== null;
+  const previewOpen = imagePreviewIdx !== null || videoPreview !== null || docPreview !== null;
   useLayoutEffect(() => {
     if (previewOpen) {
       wasOpenRef.current = true;
@@ -1345,8 +1567,9 @@ export function MessageAttachments({
   }, [previewOpen]);
 
   const images = (attachments ?? []).filter((a) => isImage(a.media_type, a.name));
-  const previewableDocs = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && isPreviewableDocument(a));
-  const otherFiles = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isPreviewableDocument(a));
+  const videos = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && isVideo(a.media_type, a.name));
+  const previewableDocs = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && isPreviewableDocument(a));
+  const otherFiles = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && !isPreviewableDocument(a));
 
   useEffect(() => {
     if (!openAttachmentRef) return;
@@ -1355,6 +1578,12 @@ export function MessageAttachments({
       if (imgIdx >= 0) {
         captureScroll();
         setImagePreviewIdx(imgIdx);
+        return;
+      }
+      const video = videos.find((a) => a.id === attachmentID);
+      if (video) {
+        captureScroll();
+        setVideoPreview(video);
         return;
       }
       const doc = previewableDocs.find((a) => a.id === attachmentID);
@@ -1374,7 +1603,7 @@ export function MessageAttachments({
     return () => {
       openAttachmentRef.current = null;
     };
-  }, [openAttachmentRef, spaceSlug, images, previewableDocs, otherFiles, captureScroll]);
+  }, [openAttachmentRef, spaceSlug, images, videos, previewableDocs, otherFiles, captureScroll]);
 
   if (!attachments || attachments.length === 0) return null;
   const showIndices = Boolean(showIndexBadges || attachments.length > 1);
@@ -1396,6 +1625,22 @@ export function MessageAttachments({
               onPreview={() => {
                 captureScroll();
                 setImagePreviewIdx(idx);
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {videos.length > 0 && (
+        <div className="space-y-2">
+          {videos.map((a) => (
+            <InlineVideoCard
+              key={a.id}
+              spaceSlug={spaceSlug}
+              attachment={a}
+              indexBadge={showIndices ? indexById.get(a.id) : undefined}
+              onPreview={() => {
+                captureScroll();
+                setVideoPreview(a);
               }}
             />
           ))}
@@ -1452,6 +1697,13 @@ export function MessageAttachments({
           images={images}
           initialIndex={imagePreviewIdx}
           onClose={closeImagePreview}
+        />
+      )}
+      {videoPreview && (
+        <VideoPreviewModal
+          spaceSlug={spaceSlug}
+          attachment={videoPreview}
+          onClose={closeVideoPreview}
         />
       )}
       {docPreview && (

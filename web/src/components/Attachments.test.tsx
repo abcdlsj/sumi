@@ -7,6 +7,7 @@ import { installWindowCloseHandler } from "../shell";
 import {
   formatAttachmentPlaceholder,
   insertAttachmentPlaceholders,
+  isVideo,
   MessageAttachments,
   removeAttachmentPlaceholder,
 } from "./Attachments";
@@ -373,6 +374,49 @@ describe("closing overlays with the window shortcut", () => {
       const copyCalls = fetchSpy.mock.calls.filter(([input]) => String(input).endsWith("/desktop/copy-image"));
       expect(copyCalls.length).toBeGreaterThanOrEqual(3);
     });
+  });
+
+  it("detects and previews small video attachments inline and in a modal player", () => {
+    expect(isVideo("video/mp4", "clip.mp4")).toBe(true);
+    expect(isVideo("video/webm", "clip.webm")).toBe(true);
+    expect(isVideo("video/quicktime", "recording.mov")).toBe(true);
+    expect(isVideo("application/octet-stream", "demo.mp4")).toBe(true);
+    expect(isVideo("application/octet-stream", "archive.zip")).toBe(false);
+
+    const videoAtt: Attachment = {
+      id: "att-vid-1",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "demo.mp4",
+      media_type: "video/mp4",
+      size_bytes: 1_500_000,
+      created_at: "2026-12-14T07:00:00Z",
+    };
+
+    const { container } = render(<MessageAttachments spaceSlug="studio" attachments={[videoAtt]} />);
+    const inlineVideo = container.querySelector("video");
+    expect(inlineVideo).toBeTruthy();
+    expect(inlineVideo?.getAttribute("src")).toBe("/api/v1/spaces/studio/attachments/att-vid-1");
+    expect(inlineVideo?.getAttribute("preload")).toBe("metadata");
+    expect(inlineVideo?.hasAttribute("controls")).toBe(true);
+
+    // Expanding opens the modal video player and Escape closes it.
+    fireEvent.click(screen.getByRole("button", { name: "Preview demo.mp4" }));
+    const dialog = screen.getByRole("dialog", { name: "demo.mp4" });
+    expect(dialog).toBeTruthy();
+    const modalVideo = dialog.querySelector("video");
+    expect(modalVideo).toBeTruthy();
+    expect(modalVideo?.getAttribute("src")).toBe("/api/v1/spaces/studio/attachments/att-vid-1");
+    expect(within(dialog).getByRole("link", { name: /Download/ }).getAttribute("href")).toBe(
+      "/api/v1/spaces/studio/attachments/att-vid-1",
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Unsupported codec errors fall back cleanly to a download prompt.
+    fireEvent.error(inlineVideo!);
+    expect(screen.getByText("Preview unavailable in this browser.")).toBeTruthy();
   });
 });
 

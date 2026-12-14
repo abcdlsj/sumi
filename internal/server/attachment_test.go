@@ -241,4 +241,34 @@ func TestAttachmentInfersSafeImageMediaTypeFromOctetStream(t *testing.T) {
 	if htmlAtt["media_type"] != "application/octet-stream" {
 		t.Fatalf("expected html upload to stay application/octet-stream, got %v", htmlAtt["media_type"])
 	}
+
+	// Safe video extensions should infer video MIME types and support HTTP Range requests without gzip.
+	mp4Att := uploadOctetStream("demo.mp4", "0123456789abcdef")
+	if mp4Att["media_type"] != "video/mp4" {
+		t.Fatalf("expected inferred video/mp4, got %v", mp4Att["media_type"])
+	}
+	rangeReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/spaces/studio/attachments/"+mp4Att["id"].(string), nil)
+	rangeReq.Header.Set("Range", "bytes=0-3")
+	rangeReq.Header.Set("Accept-Encoding", "gzip")
+	rangeResp, err := human.Do(rangeReq)
+	if err != nil {
+		t.Fatalf("range download mp4: %v", err)
+	}
+	defer rangeResp.Body.Close()
+	if rangeResp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("expected 206 Partial Content for video range request, got %d", rangeResp.StatusCode)
+	}
+	if ct := rangeResp.Header.Get("Content-Type"); ct != "video/mp4" {
+		t.Fatalf("expected Content-Type video/mp4, got %q", ct)
+	}
+	if ce := rangeResp.Header.Get("Content-Encoding"); ce != "" {
+		t.Fatalf("expected video attachment response to bypass gzip, got Content-Encoding=%q", ce)
+	}
+	if cr := rangeResp.Header.Get("Content-Range"); cr != "bytes 0-3/16" {
+		t.Fatalf("expected Content-Range bytes 0-3/16, got %q", cr)
+	}
+	rangeBody, _ := io.ReadAll(rangeResp.Body)
+	if string(rangeBody) != "0123" {
+		t.Fatalf("expected range body %q, got %q", "0123", string(rangeBody))
+	}
 }
