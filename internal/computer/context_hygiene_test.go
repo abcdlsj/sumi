@@ -161,9 +161,13 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 			"last_context_tokens": 185_000,
 			"last_context_window": 1_048_576,
 		})
-		got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice: context is at ~185K/240K tokens") {
-			t.Fatalf("expected agy flagship recycle notice, got %v", got)
+		snap := collectTurnHygieneSnapshot(spec, home, memDir, now)
+		if snap.session.hardCeiling != 240_000 {
+			t.Fatalf("expected agy flagship hardCeiling 240000, got %d", snap.session.hardCeiling)
+		}
+		got := tracker.applySnapshot(snap)
+		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") || !strings.Contains(got[0], "do not stop early") || strings.Contains(got[0], "K/") {
+			t.Fatalf("expected agy flagship recycle notice without scary ratio, got %v", got)
 		}
 
 		// Cooldown for next 2 turns on same session.
@@ -237,9 +241,13 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 			"last_context_window": 1_000_000,
 		})
 		var piTracker turnHygieneTracker
-		got := piTracker.applySnapshot(collectTurnHygieneSnapshot(piSpec, home, memDir, now))
-		if len(got) != 1 || !strings.Contains(got[0], "~310K/400K tokens") {
-			t.Fatalf("expected pi 310K/400K recycle notice, got %v", got)
+		piSnap := collectTurnHygieneSnapshot(piSpec, home, memDir, now)
+		if piSnap.session.hardCeiling != 400_000 {
+			t.Fatalf("expected pi hardCeiling 400000, got %d", piSnap.session.hardCeiling)
+		}
+		got := piTracker.applySnapshot(piSnap)
+		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
+			t.Fatalf("expected pi recycle notice, got %v", got)
 		}
 
 		// Custom 200K context_window on claude clamps hard ceiling to 85% (170K), warns at 75% (127.5K).
@@ -254,9 +262,13 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 			"last_context_window": 600_000,
 		})
 		var claudeTracker turnHygieneTracker
-		got = claudeTracker.applySnapshot(collectTurnHygieneSnapshot(claudeSpec, home, memDir, now))
-		if len(got) != 1 || !strings.Contains(got[0], "~135K/170K tokens") {
-			t.Fatalf("expected claude custom-window 135K/170K recycle notice, got %v", got)
+		claudeSnap := collectTurnHygieneSnapshot(claudeSpec, home, memDir, now)
+		if claudeSnap.session.hardCeiling != 170_000 {
+			t.Fatalf("expected claude custom-window hardCeiling 170000, got %d", claudeSnap.session.hardCeiling)
+		}
+		got = claudeTracker.applySnapshot(claudeSnap)
+		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
+			t.Fatalf("expected claude custom-window recycle notice, got %v", got)
 		}
 
 		// Explicit 600K context_window on a 1M model raises hard ceiling to 85% (510K) instead of clamping at 400K.
@@ -271,9 +283,13 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 			"last_context_window": 1_000_000,
 		})
 		var claudeBigTracker turnHygieneTracker
-		got = claudeBigTracker.applySnapshot(collectTurnHygieneSnapshot(claudeBigSpec, home, memDir, now))
-		if len(got) != 1 || !strings.Contains(got[0], "~390K/510K tokens") {
-			t.Fatalf("expected claude explicit 600K window 390K/510K recycle notice, got %v", got)
+		claudeBigSnap := collectTurnHygieneSnapshot(claudeBigSpec, home, memDir, now)
+		if claudeBigSnap.session.hardCeiling != 510_000 {
+			t.Fatalf("expected claude explicit 600K window hardCeiling 510000, got %d", claudeBigSnap.session.hardCeiling)
+		}
+		got = claudeBigTracker.applySnapshot(claudeBigSnap)
+		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
+			t.Fatalf("expected claude explicit 600K window recycle notice, got %v", got)
 		}
 	})
 }

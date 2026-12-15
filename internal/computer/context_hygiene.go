@@ -135,8 +135,8 @@ func (t *turnHygieneTracker) recycleNotice(spec protocol.AssignedAgentSpec, memo
 	t.lastRecycleNoticeTurn = t.turnSeq
 
 	memFile, notesDir := memoryPaths(spec.DriverKind, memoryDir)
-	return fmt.Sprintf("[Sumi session notice: context is at ~%dK/%dK tokens and will recycle into a fresh session soon. Before finishing this turn, update \"Active Context\" in %s (prune finished items, keep only live state and links to %s) so the next session resumes cleanly.]",
-		(s.contextTokens+500)/1000, (s.hardCeiling+500)/1000, memFile, notesDir)
+	return fmt.Sprintf("[Sumi session notice: this session will rotate into a fresh session after a future turn (not a hard context limit — you still have headroom in this turn). Finish this turn's work as usual; do not stop early or defer work to the next session. Right before finishing, sync \"Active Context\" in %s (prune finished items, keep only live state and links to %s).]",
+		memFile, notesDir)
 }
 
 func inspectMemoryUsage(memoryDir string) memoryUsageSnapshot {
