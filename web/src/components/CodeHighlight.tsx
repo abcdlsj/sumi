@@ -5,47 +5,134 @@ const LANG_ALIASES: Record<string, string> = {
   sh: "bash",
   shell: "bash",
   zsh: "bash",
+  console: "bash",
+  terminal: "bash",
   ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
   js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
   py: "python",
+  py3: "python",
+  python3: "python",
   rs: "rust",
   yml: "yaml",
   md: "markdown",
+  mdx: "markdown",
   dockerfile: "docker",
   "c++": "cpp",
+  cc: "cpp",
+  cxx: "cpp",
+  hpp: "cpp",
+  hh: "cpp",
+  h: "c",
   "c#": "csharp",
   cs: "csharp",
   rb: "ruby",
   kt: "kotlin",
+  kts: "kotlin",
   gql: "graphql",
+  protobuf: "proto",
+  proto2: "proto",
+  proto3: "proto",
+  golang: "go",
+  patch: "diff",
+  "objective-c": "objc",
+  objectivec: "objc",
+  m: "objc",
+  mm: "objc",
+  tf: "terraform",
+  tfvars: "terraform",
+  make: "makefile",
+  mk: "makefile",
+  conf: "ini",
+  cfg: "ini",
+  properties: "ini",
+  env: "ini",
+  dotenv: "ini",
+  ps1: "powershell",
+  pwsh: "powershell",
+  cmd: "bat",
+  batch: "bat",
+  htm: "html",
+  svg: "xml",
+  plist: "xml",
+  jsonl: "json",
+  ndjson: "json",
+  mysql: "sql",
+  postgres: "sql",
+  postgresql: "sql",
+  sqlite: "sql",
+  psql: "sql",
+  sol: "solidity",
+  tex: "latex",
+  ex: "elixir",
+  exs: "elixir",
+  pl: "perl",
+  pm: "perl",
 };
 
 const LANG_LOADERS: Record<string, () => Promise<{ default: unknown }>> = {
+  awk: () => import("@shikijs/langs/awk"),
   bash: () => import("@shikijs/langs/bash"),
+  bat: () => import("@shikijs/langs/bat"),
   c: () => import("@shikijs/langs/c"),
+  cmake: () => import("@shikijs/langs/cmake"),
   cpp: () => import("@shikijs/langs/cpp"),
+  csharp: () => import("@shikijs/langs/csharp"),
   css: () => import("@shikijs/langs/css"),
+  csv: () => import("@shikijs/langs/csv"),
+  dart: () => import("@shikijs/langs/dart"),
   diff: () => import("@shikijs/langs/diff"),
   docker: () => import("@shikijs/langs/docker"),
+  elixir: () => import("@shikijs/langs/elixir"),
+  fish: () => import("@shikijs/langs/fish"),
   go: () => import("@shikijs/langs/go"),
   graphql: () => import("@shikijs/langs/graphql"),
+  groovy: () => import("@shikijs/langs/groovy"),
+  hcl: () => import("@shikijs/langs/hcl"),
   html: () => import("@shikijs/langs/html"),
+  http: () => import("@shikijs/langs/http"),
+  ini: () => import("@shikijs/langs/ini"),
   java: () => import("@shikijs/langs/java"),
   javascript: () => import("@shikijs/langs/javascript"),
   json: () => import("@shikijs/langs/json"),
+  json5: () => import("@shikijs/langs/json5"),
+  jsonc: () => import("@shikijs/langs/jsonc"),
   jsx: () => import("@shikijs/langs/jsx"),
   kotlin: () => import("@shikijs/langs/kotlin"),
+  latex: () => import("@shikijs/langs/latex"),
+  less: () => import("@shikijs/langs/less"),
+  lua: () => import("@shikijs/langs/lua"),
+  makefile: () => import("@shikijs/langs/makefile"),
   markdown: () => import("@shikijs/langs/markdown"),
+  nginx: () => import("@shikijs/langs/nginx"),
+  nix: () => import("@shikijs/langs/nix"),
+  objc: () => import("@shikijs/langs/objc"),
+  perl: () => import("@shikijs/langs/perl"),
+  php: () => import("@shikijs/langs/php"),
+  powershell: () => import("@shikijs/langs/powershell"),
+  prisma: () => import("@shikijs/langs/prisma"),
+  proto: () => import("@shikijs/langs/proto"),
   python: () => import("@shikijs/langs/python"),
+  regex: () => import("@shikijs/langs/regex"),
   ruby: () => import("@shikijs/langs/ruby"),
   rust: () => import("@shikijs/langs/rust"),
+  scala: () => import("@shikijs/langs/scala"),
+  scss: () => import("@shikijs/langs/scss"),
+  solidity: () => import("@shikijs/langs/solidity"),
   sql: () => import("@shikijs/langs/sql"),
+  svelte: () => import("@shikijs/langs/svelte"),
   swift: () => import("@shikijs/langs/swift"),
+  terraform: () => import("@shikijs/langs/terraform"),
   toml: () => import("@shikijs/langs/toml"),
   tsx: () => import("@shikijs/langs/tsx"),
   typescript: () => import("@shikijs/langs/typescript"),
+  vue: () => import("@shikijs/langs/vue"),
   xml: () => import("@shikijs/langs/xml"),
   yaml: () => import("@shikijs/langs/yaml"),
+  zig: () => import("@shikijs/langs/zig"),
 };
 
 export function normalizeCodeLanguage(raw?: string | null): string {
@@ -56,10 +143,71 @@ export function normalizeCodeLanguage(raw?: string | null): string {
 
 export function languageFromPath(path: string): string {
   const base = path.split("/").pop()?.toLowerCase() ?? "";
-  if (base === "dockerfile") return "docker";
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) return "docker";
+  if (base === "makefile" || base === "gnumakefile") return "makefile";
+  if (base === "cmakelists.txt") return "cmake";
+  if (base === "nginx.conf") return "nginx";
+  if (base === ".env" || base.startsWith(".env.")) return "ini";
   const dot = base.lastIndexOf(".");
   if (dot < 0) return "";
   return normalizeCodeLanguage(base.slice(dot + 1));
+}
+
+/**
+ * Conservative, high-precision language detection for unlabelled fenced code blocks.
+ * Only matches unmistakable structural markers so ASCII trees, logs, and prose stay plain.
+ */
+export function detectCodeLanguage(code: string): string {
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.length > 50_000) return "";
+
+  // Shebang
+  if (trimmed.startsWith("#!/")) {
+    const firstLine = trimmed.split("\n", 1)[0].toLowerCase();
+    if (firstLine.includes("python")) return "python";
+    if (firstLine.includes("node")) return "javascript";
+    if (firstLine.includes("ruby")) return "ruby";
+    if (firstLine.includes("perl")) return "perl";
+    if (firstLine.includes("fish")) return "fish";
+    if (/\b(bash|sh|zsh)\b/.test(firstLine)) return "bash";
+  }
+
+  // Unified diff
+  if (
+    trimmed.startsWith("diff --git ") ||
+    (/^---\s+\S+/m.test(trimmed) && /^\+\+\+\s+\S+/m.test(trimmed) && /^@@\s+-\d+/m.test(trimmed))
+  ) {
+    return "diff";
+  }
+
+  // Protobuf
+  if (
+    /^\s*syntax\s*=\s*["']proto[23]["']\s*;/m.test(trimmed) ||
+    (/^\s*(?:message|enum|service)\s+[A-Z][A-Za-z0-9_]*\s*\{/m.test(trimmed) && /=\s*\d+\s*;/m.test(trimmed))
+  ) {
+    return "proto";
+  }
+
+  // Strict JSON object or array
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object") return "json";
+    } catch {
+      // Not valid JSON
+    }
+  }
+
+  // Go
+  if (/^package\s+[a-z_][a-z0-9_]*\b/m.test(trimmed) && /^func\s+/m.test(trimmed)) {
+    return "go";
+  }
+
+  // HTML / XML
+  if (/^<!doctype\s+html\b/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) return "html";
+  if (trimmed.startsWith("<?xml")) return "xml";
+
+  return "";
 }
 
 export interface HighlightToken {
@@ -203,8 +351,15 @@ export function extractText(node: ReactNode): string {
 }
 
 export function extractLanguage(children?: ReactNode): string {
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      const lang = extractLanguage(child);
+      if (lang) return lang;
+    }
+    return "";
+  }
   if (!isValidElement<{ className?: string }>(children)) return "";
-  const m = children.props.className?.match(/language-([A-Za-z0-9_+#-]+)/);
+  const m = children.props.className?.match(/language-([A-Za-z0-9_+#.-]+)/);
   return m ? m[1] : "";
 }
 
@@ -524,8 +679,11 @@ export function CodeBlock({
   const [copied, setCopied] = useState(false);
   const rawCode = code ?? extractText(children);
   const rawLang = language ?? extractLanguage(children);
-  const normLang = normalizeCodeLanguage(rawLang);
   const displayCode = rawCode.endsWith("\n") ? rawCode.slice(0, -1) : rawCode;
+  const normLang = useMemo(() => {
+    const explicit = normalizeCodeLanguage(rawLang);
+    return explicit || detectCodeLanguage(displayCode);
+  }, [rawLang, displayCode]);
   const isMermaid = normLang === "mermaid" && !showLineNumbers && !bare;
   const highlighted = useHighlightedLines(displayCode, normLang, !isMermaid);
 
