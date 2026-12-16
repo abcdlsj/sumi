@@ -658,6 +658,69 @@ export interface ArtifactSearchHit {
   updated_at: string;
 }
 
+export interface RaftImportChannelCandidate {
+  source_id?: string;
+  source_name: string;
+  slug: string;
+  kind: string;
+  already_exists: boolean;
+}
+
+export interface RaftImportAgentCandidate {
+  source_id?: string;
+  source_dir?: string;
+  display_name: string;
+  role_text?: string;
+  has_local_files: boolean;
+  has_memory_md: boolean;
+  memory_bytes: number;
+  notes_count: number;
+  workspace_file_count: number;
+  already_exists: boolean;
+}
+
+export interface RaftImportPreviewResult {
+  raft_home?: string;
+  local_scan_warning?: string;
+  channels: RaftImportChannelCandidate[];
+  agents: RaftImportAgentCandidate[];
+}
+
+export interface RaftImportExecuteInput {
+  computer_id?: string;
+  raft_home?: string;
+  channels: { slug: string; kind?: string; topic?: string }[];
+  agents: {
+    source_dir?: string;
+    display_name: string;
+    role_text?: string;
+    driver_kind: DriverKind;
+    driver_config: DriverConfigInput;
+    migrate_files: boolean;
+  }[];
+}
+
+export interface RaftImportItemOutcome {
+  kind: "channel" | "agent";
+  name: string;
+  status: "created" | "skipped" | "failed";
+  id?: string;
+  memory_copied?: boolean;
+  notes_copied?: number;
+  workspace_files_copied?: number;
+  error?: string;
+}
+
+export interface RaftImportExecuteResult {
+  channels_created: number;
+  channels_skipped: number;
+  channels_failed: number;
+  agents_created: number;
+  agents_skipped: number;
+  agents_failed: number;
+  items: RaftImportItemOutcome[];
+}
+
 export interface RetiredMember {
   id: string;
   kind: MemberKind;
@@ -1146,6 +1209,31 @@ export const api = {
     request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/artifacts/${encodeURIComponent(idOrSlug)}/share`, {
       method: "POST",
       body: JSON.stringify({ conversation_id, body_markdown }),
+    }),
+  previewRaftImport: async (
+    spaceSlug: string,
+    input: { computerID?: string; raftHome?: string; exportZip?: File | null },
+  ): Promise<RaftImportPreviewResult> => {
+    const form = new FormData();
+    if (input.computerID) form.set("computer_id", input.computerID);
+    if (input.raftHome) form.set("raft_home", input.raftHome);
+    if (input.exportZip) form.set("export_zip", input.exportZip);
+    const resp = await fetch(`/api/v1/spaces/${spaceSlug}/imports/raft/preview`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const err = data?.error;
+      throw new ApiError(resp.status, err?.code ?? "internal", err?.message ?? `HTTP ${resp.status}`);
+    }
+    return data as RaftImportPreviewResult;
+  },
+  executeRaftImport: (spaceSlug: string, input: RaftImportExecuteInput) =>
+    request<RaftImportExecuteResult>(`/api/v1/spaces/${spaceSlug}/imports/raft/execute`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
   listArtifactAnnotations: (spaceSlug: string, idOrSlug: string, status: "open" | "resolved" | "all" = "all") =>
     request<{

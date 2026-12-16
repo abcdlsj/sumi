@@ -116,6 +116,8 @@ func (h *computerHub) callWorkspace(ctx context.Context, computerID, reqID, requ
 			msg = "computer does not support memory viewing; please update the daemon"
 		case protocol.CapHostExtensions:
 			msg = "computer does not support host extensions discovery; please update the daemon"
+		case protocol.CapRaftImport:
+			msg = "computer does not support Raft import; please update the daemon"
 		}
 		return protocol.Envelope{}, domain.NewError(domain.CodeUnavailable, msg)
 	}
@@ -289,6 +291,56 @@ func (h *computerHub) DiscoverExtensions(ctx context.Context, computerID string)
 		return &domain.HostExtensionsCatalog{}, nil
 	}
 	return resp.ExtensionsDiscoverResult.Catalog, nil
+}
+
+func (h *computerHub) DiscoverRaft(ctx context.Context, computerID, raftHome string) (*domain.RaftDiscoverResult, error) {
+	reqID := uuid.NewString()
+	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapRaftImport, protocol.Envelope{
+		Type: protocol.TypeRaftDiscover,
+		RaftDiscover: &protocol.RaftDiscoverFrame{
+			RequestID: reqID,
+			RaftHome:  raftHome,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.RaftDiscoverResult == nil {
+		return nil, domain.NewError(domain.CodeInternal, "empty raft discovery response")
+	}
+	if resp.RaftDiscoverResult.ErrorCode != "" || resp.RaftDiscoverResult.Error != "" {
+		return nil, workspaceResultError(resp.RaftDiscoverResult.ErrorCode, resp.RaftDiscoverResult.Error)
+	}
+	if resp.RaftDiscoverResult.Result == nil {
+		return &domain.RaftDiscoverResult{Agents: []domain.RaftDiscoveredAgent{}}, nil
+	}
+	return resp.RaftDiscoverResult.Result, nil
+}
+
+func (h *computerHub) MigrateRaftAgent(ctx context.Context, computerID, raftHome, sourceDir, targetAgentID string) (*domain.RaftMigrateAgentResult, error) {
+	reqID := uuid.NewString()
+	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapRaftImport, protocol.Envelope{
+		Type: protocol.TypeRaftMigrateAgent,
+		RaftMigrateAgent: &protocol.RaftMigrateAgentFrame{
+			RequestID:     reqID,
+			RaftHome:      raftHome,
+			SourceDir:     sourceDir,
+			TargetAgentID: targetAgentID,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.RaftMigrateAgentResult == nil {
+		return nil, domain.NewError(domain.CodeInternal, "empty raft migration response")
+	}
+	if resp.RaftMigrateAgentResult.ErrorCode != "" || resp.RaftMigrateAgentResult.Error != "" {
+		return nil, workspaceResultError(resp.RaftMigrateAgentResult.ErrorCode, resp.RaftMigrateAgentResult.Error)
+	}
+	if resp.RaftMigrateAgentResult.Result == nil {
+		return &domain.RaftMigrateAgentResult{}, nil
+	}
+	return resp.RaftMigrateAgentResult.Result, nil
 }
 
 func (h *computerHub) SendWake(computerID string, frame protocol.WakeFrame) {
@@ -498,6 +550,14 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 		case protocol.TypeExtensionsDiscoverResult:
 			if frame.ExtensionsDiscoverResult != nil {
 				s.hub.resolvePending(frame.ExtensionsDiscoverResult.RequestID, frame)
+			}
+		case protocol.TypeRaftDiscoverResult:
+			if frame.RaftDiscoverResult != nil {
+				s.hub.resolvePending(frame.RaftDiscoverResult.RequestID, frame)
+			}
+		case protocol.TypeRaftMigrateAgentResult:
+			if frame.RaftMigrateAgentResult != nil {
+				s.hub.resolvePending(frame.RaftMigrateAgentResult.RequestID, frame)
 			}
 		}
 	}

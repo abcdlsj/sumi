@@ -13,6 +13,7 @@ import {
   ChevronRight,
   CircleDot,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Hash,
@@ -43,6 +44,7 @@ import { AgentTemplateDialog } from "./AgentForm";
 import { ApplyDriverDialog } from "./AgentPresets";
 import type { DetailTarget } from "./DetailPane";
 import { agentStatusText, MemberAvatar, StatusDot } from "./Avatar";
+import { RaftImportModal } from "./RaftImportModal";
 import { ThisComputerBanner } from "./Setup";
 import { InboxSkeleton, RowListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Modal, Segmented, Select, TaskStatusIcon, taskStatusLabel, TextArea, useAction, useToast, type SelectOption } from "./ui";
@@ -1249,7 +1251,7 @@ function ArchivedChannelsSection({
   );
 }
 
-type SettingsSectionID = "general" | "space" | "archived" | "account" | "about";
+type SettingsSectionID = "general" | "space" | "archived" | "import" | "account" | "about";
 
 const GITHUB_REPO_URL = "https://github.com/abcdlsj/sumi";
 const GITHUB_RELEASES_URL = "https://github.com/abcdlsj/sumi/releases";
@@ -1258,6 +1260,7 @@ const SETTINGS_NAV: { id: SettingsSectionID; label: string; icon: ReactNode }[] 
   { id: "general", label: "General", icon: <SlidersHorizontal /> },
   { id: "space", label: "Space", icon: <Layers /> },
   { id: "archived", label: "Archived channels", icon: <Archive /> },
+  { id: "import", label: "Import from", icon: <Download /> },
   { id: "account", label: "Account", icon: <User /> },
   { id: "about", label: "About", icon: <Info /> },
 ];
@@ -1497,6 +1500,7 @@ export function AdminPanel({
   const [applyingTemplate, setApplyingTemplate] = useState<AgentTemplate | null>(null);
   const [peopleQuery, setPeopleQuery] = useState("");
   const [activeSettingsSection, setActiveSettingsSection] = useState<SettingsSectionID>("general");
+  const [raftImportOpen, setRaftImportOpen] = useState(false);
   const [sendKey, setSendKey] = useSendKey();
   const [spellCheck, setSpellCheck] = useSpellCheck();
   const [longMessages, setLongMessages] = useLongMessagesPref();
@@ -2326,6 +2330,49 @@ export function AdminPanel({
                   spaceSlug={boot.space.slug}
                   canGovern={boot.current_member.access_level !== "member"}
                   onOpenChannel={onOpenArchivedChannel}
+                />
+              </section>
+              )}
+
+              {activeSettingsSection === "import" && (
+              <section>
+                <SettingsSectionHeading
+                  title="Import from"
+                  body="Migrate channels and agents from another workspace into this space."
+                />
+                {boot.current_member.access_level === "member" ? (
+                  <div className="rounded-container border border-line bg-card px-4 py-3 text-footnote text-fg-3">
+                    Only space admins and owners can import channels and agents.
+                  </div>
+                ) : (
+                  <div className="rounded-container border border-line bg-card divide-y divide-line">
+                    <div className="px-4 py-3 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="size-8 rounded-control bg-subtle border border-line text-fg-2 flex items-center justify-center shrink-0">
+                          <Download className="size-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-callout font-medium text-fg">Raft</div>
+                          <div className="text-footnote text-fg-3">
+                            Import channels from a Raft export zip and migrate local <code className="font-mono text-caption">~/.raft</code> agent memory &amp; workspaces.
+                          </div>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setRaftImportOpen(true)}
+                      >
+                        Import…
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                <RaftImportModal
+                  open={raftImportOpen}
+                  boot={boot}
+                  onClose={() => setRaftImportOpen(false)}
                 />
               </section>
               )}

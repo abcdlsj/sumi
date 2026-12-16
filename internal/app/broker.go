@@ -68,10 +68,12 @@ func (noopNotifier) SendWake(string, protocol.WakeFrame)            {}
 func (noopNotifier) SendControl(string, protocol.AgentControlFrame) {}
 func (noopNotifier) DisconnectComputer(string, string)              {}
 
-// WorkspaceClient fetches read-only agent workspace, memory, and host extensions over the Computer WebSocket.
+// WorkspaceClient fetches read-only agent workspace, memory, host extensions, and Raft migration data over the Computer WebSocket.
 type WorkspaceClient interface {
 	ListWorkspace(ctx context.Context, computerID, agentMemberID string, scope domain.WorkspaceScope, relPath string, includeHidden bool) (*domain.WorkspaceListing, error)
 	ReadWorkspaceFile(ctx context.Context, computerID, agentMemberID string, scope domain.WorkspaceScope, relPath string) (*domain.WorkspaceFileContent, error)
 	ResolveWorkspaceFiles(ctx context.Context, computerID, agentMemberID string, paths, localDirs []string, allowLocal bool) ([]domain.ResolvedAgentFile, error)
 	DiscoverExtensions(ctx context.Context, computerID string) (*domain.HostExtensionsCatalog, error)
+	DiscoverRaft(ctx context.Context, computerID, raftHome string) (*domain.RaftDiscoverResult, error)
+	MigrateRaftAgent(ctx context.Context, computerID, raftHome, sourceDir, targetAgentID string) (*domain.RaftMigrateAgentResult, error)
 }

@@ -862,6 +862,16 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 				req := *env.ExtensionsDiscover
 				go d.handleExtensionsDiscover(req)
 			}
+		case protocol.TypeRaftDiscover:
+			if env.RaftDiscover != nil {
+				req := *env.RaftDiscover
+				go d.handleRaftDiscover(req)
+			}
+		case protocol.TypeRaftMigrateAgent:
+			if env.RaftMigrateAgent != nil {
+				req := *env.RaftMigrateAgent
+				go d.handleRaftMigrateAgent(req)
+			}
 		case protocol.TypeShutdown:
 			if env.Shutdown != nil && env.Shutdown.Reason == "server_restarting" {
 				return errServerRestarting
@@ -923,6 +933,34 @@ func (d *Daemon) handleExtensionsDiscover(req protocol.ExtensionsDiscoverFrame) 
 			RequestID: req.RequestID,
 			Catalog:   cat,
 		},
+	})
+}
+
+func (d *Daemon) handleRaftDiscover(req protocol.RaftDiscoverFrame) {
+	res := &protocol.RaftDiscoverResultFrame{RequestID: req.RequestID}
+	discovered, err := discoverRaftLocal(req.RaftHome)
+	if err != nil {
+		res.ErrorCode, res.Error = workspaceErrFrame(err)
+	} else {
+		res.Result = discovered
+	}
+	d.sendWS(protocol.Envelope{
+		Type:               protocol.TypeRaftDiscoverResult,
+		RaftDiscoverResult: res,
+	})
+}
+
+func (d *Daemon) handleRaftMigrateAgent(req protocol.RaftMigrateAgentFrame) {
+	res := &protocol.RaftMigrateAgentResultFrame{RequestID: req.RequestID}
+	migrated, err := migrateRaftAgentLocal(d.cfg.DataDir, req.RaftHome, req.SourceDir, req.TargetAgentID)
+	if err != nil {
+		res.ErrorCode, res.Error = workspaceErrFrame(err)
+	} else {
+		res.Result = migrated
+	}
+	d.sendWS(protocol.Envelope{
+		Type:                   protocol.TypeRaftMigrateAgentResult,
+		RaftMigrateAgentResult: res,
 	})
 }
 

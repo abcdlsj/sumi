@@ -22,10 +22,12 @@ const (
 	CapHostExtensions = "host_extensions"
 	// CapWorkspaceResolve: the Computer serves batch workspace_resolve existence checks.
 	CapWorkspaceResolve = "workspace_resolve"
+	// CapRaftImport: the Computer serves raft_discover and raft_migrate_agent requests.
+	CapRaftImport = "raft_import"
 )
 
 // Supported lists every capability of this build, advertised in hello and hello_ack.
-var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve}
+var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport}
 
 // Has reports whether caps contains c.
 func Has(caps []string, c string) bool {
@@ -52,6 +54,8 @@ type Envelope struct {
 	WorkspaceReadResult      *WorkspaceReadResultFrame      `json:"workspace_read_result,omitempty"`
 	WorkspaceResolveResult   *WorkspaceResolveResultFrame   `json:"workspace_resolve_result,omitempty"`
 	ExtensionsDiscoverResult *ExtensionsDiscoverResultFrame `json:"extensions_discover_result,omitempty"`
+	RaftDiscoverResult       *RaftDiscoverResultFrame       `json:"raft_discover_result,omitempty"`
+	RaftMigrateAgentResult   *RaftMigrateAgentResultFrame   `json:"raft_migrate_agent_result,omitempty"`
 
 	// Server -> Computer frames
 	HelloAck           *HelloAckFrame           `json:"hello_ack,omitempty"`
@@ -62,6 +66,8 @@ type Envelope struct {
 	WorkspaceRead      *WorkspaceReadFrame      `json:"workspace_read,omitempty"`
 	WorkspaceResolve   *WorkspaceResolveFrame   `json:"workspace_resolve,omitempty"`
 	ExtensionsDiscover *ExtensionsDiscoverFrame `json:"extensions_discover,omitempty"`
+	RaftDiscover       *RaftDiscoverFrame       `json:"raft_discover,omitempty"`
+	RaftMigrateAgent   *RaftMigrateAgentFrame   `json:"raft_migrate_agent,omitempty"`
 }
 
 const (
@@ -80,6 +86,10 @@ const (
 	TypeWorkspaceResolveResult   = "workspace_resolve_result"
 	TypeExtensionsDiscover       = "extensions_discover"
 	TypeExtensionsDiscoverResult = "extensions_discover_result"
+	TypeRaftDiscover             = "raft_discover"
+	TypeRaftDiscoverResult       = "raft_discover_result"
+	TypeRaftMigrateAgent         = "raft_migrate_agent"
+	TypeRaftMigrateAgentResult   = "raft_migrate_agent_result"
 )
 
 type HelloFrame struct {
@@ -197,4 +207,30 @@ type ExtensionsDiscoverResultFrame struct {
 	Catalog   *domain.HostExtensionsCatalog `json:"catalog,omitempty"`
 	ErrorCode string                        `json:"error_code,omitempty"`
 	Error     string                        `json:"error,omitempty"`
+}
+
+type RaftDiscoverFrame struct {
+	RequestID string `json:"request_id"`
+	RaftHome  string `json:"raft_home,omitempty"`
+}
+
+type RaftDiscoverResultFrame struct {
+	RequestID string                     `json:"request_id"`
+	Result    *domain.RaftDiscoverResult `json:"result,omitempty"`
+	ErrorCode string                     `json:"error_code,omitempty"`
+	Error     string                     `json:"error,omitempty"`
+}
+
+type RaftMigrateAgentFrame struct {
+	RequestID     string `json:"request_id"`
+	RaftHome      string `json:"raft_home,omitempty"`
+	SourceDir     string `json:"source_dir"`
+	TargetAgentID string `json:"target_agent_id"`
+}
+
+type RaftMigrateAgentResultFrame struct {
+	RequestID string                         `json:"request_id"`
+	Result    *domain.RaftMigrateAgentResult `json:"result,omitempty"`
+	ErrorCode string                         `json:"error_code,omitempty"`
+	Error     string                         `json:"error,omitempty"`
 }

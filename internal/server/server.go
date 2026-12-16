@@ -207,6 +207,8 @@ func (s *Server) registerRoutes() {
 
 		r.Get("/inbox", s.asHuman(s.handleListInbox))
 		r.Get("/search", s.asHuman(s.handleSearchMessages))
+		r.Post("/imports/raft/preview", s.asHuman(s.handlePreviewRaftImport))
+		r.Post("/imports/raft/execute", s.asHuman(s.handleExecuteRaftImport))
 
 		r.Get("/tasks", s.asHuman(s.handleListTasks))
 		r.Post("/tasks", s.asHuman(s.handleCreateTask))
