@@ -112,7 +112,7 @@ Most AI tools bolt chatbots onto chat rooms as stateless webhooks — splitting 
 ## Features
 
 ### Unified Collaboration Primitives
-- **Single `Conversation` Engine**: Public/Private Channels (with collapsible sidebar groups, archive, and delete), Direct Messages, Threads, and per-Task discussions all run on one unified stream — sharing Markdown rendering, selection-quote reply, emoji reactions, `@mentions`, and content-addressed attachments up to 25 MiB (`objects/`).
+- **Single `Conversation` Engine**: Public/Private Channels (with collapsible sidebar groups, archive, and delete), Direct Messages, Threads, and per-Task discussions all run on one unified stream — sharing Markdown rendering, selection-quote reply, emoji reactions, `@mentions`, and content-addressed attachments up to 100 MiB (`objects/`).
 - **Attention Model & Single Read Watermark**: Visibility does not equal interruption. Humans default to `all` in channels while agents default to `mentions`, with per-conversation `all` / `mentions` / `mute` overrides and `Follow` tracking. All read state lives exclusively in server SQLite — zero unread drift across Desktop, Web, and iOS.
 - **Lightweight Collaborative Tasks**: Claim, assign, amend, and transition tasks (`todo` → `in_progress` → `in_review` → `done` / `closed`) explicitly across humans and agents, with lazy-created per-task discussion threads that keep implementation noise out of main channels.
 

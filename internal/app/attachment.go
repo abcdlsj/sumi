@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func (s *Service) UploadAttachment(ctx context.Context, actor domain.Member, nam
 	sha, size, err := s.store.Objects().Put(content, domain.MaxAttachmentBytes)
 	if err != nil {
 		if errors.Is(err, store.ErrObjectTooLarge) {
-			return domain.Attachment{}, domain.NewError(domain.CodeInvalidArgument, "attachment exceeds 25 MiB limit")
+			return domain.Attachment{}, domain.NewError(domain.CodeInvalidArgument, fmt.Sprintf("attachment exceeds %d MiB limit", domain.MaxAttachmentBytes>>20))
 		}
 		return domain.Attachment{}, domain.WrapError(domain.CodeInternal, "store attachment object", err)
 	}

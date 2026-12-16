@@ -1,6 +1,8 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -15,19 +17,30 @@ import (
 )
 
 // readUpload parses a single-file multipart upload capped at domain.MaxAttachmentBytes.
-func readUpload(w http.ResponseWriter, r *http.Request) (name, mediaType string, content io.Reader, ok bool) {
+func readUpload(w http.ResponseWriter, r *http.Request) (name, mediaType string, content io.ReadCloser, cleanup func(), ok bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxAttachmentBytes+(1<<20))
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, domain.NewError(domain.CodeInvalidArgument, fmt.Sprintf("attachment exceeds %d MiB limit", domain.MaxAttachmentBytes>>20)))
+			return "", "", nil, nil, false
+		}
 		writeError(w, domain.NewError(domain.CodeInvalidArgument, "multipart field 'file' is required"))
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	name = header.Filename
 	if name == "" || strings.HasSuffix(name, "/") {
 		name = "file"
 	}
 	name = filepath.Base(name)
-	return name, header.Header.Get("Content-Type"), file, true
+	cleanup = func() {
+		_ = file.Close()
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}
+	return name, header.Header.Get("Content-Type"), file, cleanup, true
 }
 
 func (s *Server) serveAttachment(w http.ResponseWriter, r *http.Request, viewer domain.Member, attachmentID string) {
@@ -81,10 +94,11 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	name, mediaType, content, ok := readUpload(w, r)
+	name, mediaType, content, cleanup, ok := readUpload(w, r)
 	if !ok {
 		return
 	}
+	defer cleanup()
 	att, err := s.svc.UploadAttachment(r.Context(), actor, name, mediaType, content)
 	if err != nil {
 		writeError(w, err)
@@ -108,10 +122,11 @@ func (s *Server) handleAgentUploadAttachment(w http.ResponseWriter, r *http.Requ
 		writeError(w, err)
 		return
 	}
-	name, mediaType, content, ok := readUpload(w, r)
+	name, mediaType, content, cleanup, ok := readUpload(w, r)
 	if !ok {
 		return
 	}
+	defer cleanup()
 	att, err := s.svc.UploadAttachment(r.Context(), agent, name, mediaType, content)
 	if err != nil {
 		writeError(w, err)

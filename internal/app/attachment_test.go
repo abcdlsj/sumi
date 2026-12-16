@@ -93,9 +93,11 @@ func TestAttachmentCapsAndValidation(t *testing.T) {
 		t.Fatal("path traversal names must be rejected")
 	}
 
-	oversized := strings.NewReader(strings.Repeat("a", int(domain.MaxAttachmentBytes)+1))
+	oversized := io.LimitReader(zeroReader{}, domain.MaxAttachmentBytes+1)
 	if _, err := svc.UploadAttachment(ctx, owner, "big.bin", "application/octet-stream", oversized); err == nil {
 		t.Fatal("oversized upload must be rejected")
+	} else if !strings.Contains(err.Error(), "100 MiB") {
+		t.Fatalf("oversized error = %v, want 100 MiB message", err)
 	}
 
 	att, err := svc.UploadAttachment(ctx, owner, "dup.txt", "text/plain", strings.NewReader("same bytes"))
@@ -152,4 +154,11 @@ func TestBindAttachmentsRejectsForeignUploader(t *testing.T) {
 	}); err == nil {
 		t.Fatal("agent must not bind another member's attachment")
 	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }

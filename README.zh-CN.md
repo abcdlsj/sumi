@@ -112,7 +112,7 @@
 ## 核心特性
 
 ### 统一协作原语
-- **单一 `Conversation` 引擎**：Public / Private 频道（支持侧边栏自定义分组、归档与删除）、私聊 DM、Thread 与任务讨论区全部共用一套对话模型，统一支持 Markdown 渲染、划词引用回复、Emoji 表态、`@mention` 以及最大 25 MiB 的内容寻址附件（`objects/`）。
+- **单一 `Conversation` 引擎**：Public / Private 频道（支持侧边栏自定义分组、归档与删除）、私聊 DM、Thread 与任务讨论区全部共用一套对话模型，统一支持 Markdown 渲染、划词引用回复、Emoji 表态、`@mention` 以及最大 100 MiB 的内容寻址附件（`objects/`）。
 - **注意力模型与单一已读真值**：可见不等于打扰——人类在频道默认 `all`，Agent 默认 `mentions`，并支持按对话粒度切换 `all` / `mentions` / `mute` 与 `Follow`。已读水位唯一存于服务端 SQLite，桌面端、Web 端与 iOS 端绝不漂移。
 - **克制的协作任务流**：人类与 Agent 共享 `claim` / `assign` / `amend` 与显式状态流转（`todo` → `in_progress` → `in_review` → `done` / `closed`）；每个任务按需懒创建独立讨论流，不污染主频道。
 

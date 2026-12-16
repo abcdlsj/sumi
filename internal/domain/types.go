@@ -790,7 +790,7 @@ func ValidatePermission(p Permission) error {
 
 const (
 	// MaxAttachmentBytes bounds a single uploaded file.
-	MaxAttachmentBytes int64 = 25 << 20
+	MaxAttachmentBytes int64 = 100 << 20
 	// MaxAttachmentsPerMessage bounds attachments carried by one message.
 	MaxAttachmentsPerMessage = 10
 )
