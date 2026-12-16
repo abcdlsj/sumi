@@ -350,20 +350,37 @@ export function ImageLightbox({
 }) {
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [animateTransform, setAnimateTransform] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const scaleSyncTimerRef = useRef<number | null>(null);
+  const momentumRafRef = useRef<number | null>(null);
+  const lastWheelTimeRef = useRef(0);
+  const animateTransformRef = useRef(false);
+  const lastSyncedScaleRef = useRef(1);
+  const scaleRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  const metricsRef = useRef({
+    stageW: 0,
+    stageH: 0,
+    stageLeft: 0,
+    stageTop: 0,
+    baseW: 0,
+    baseH: 0,
+  });
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
     startPanX: number;
     startPanY: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
     moved: boolean;
   } | null>(null);
   const didDragRef = useRef(false);
@@ -376,15 +393,12 @@ export function ImageLightbox({
     startMidY: number;
   } | null>(null);
   const gestureStartScaleRef = useRef<number | null>(null);
-  const scaleRef = useRef(scale);
-  scaleRef.current = scale;
-  const panRef = useRef(pan);
-  panRef.current = pan;
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const zoomPctRef = useRef<HTMLSpanElement | null>(null);
   const mobileTouch = useIsMobile() && !isDesktopShell();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -394,46 +408,106 @@ export function ImageLightbox({
   const hasMultiple = items.length > 1;
   const currentUrl = attachment?.url ?? "";
 
+  const cancelMomentum = useCallback(() => {
+    if (momentumRafRef.current !== null) {
+      cancelAnimationFrame(momentumRafRef.current);
+      momentumRafRef.current = null;
+    }
+  }, []);
+
+  // Measure layout once per gesture/resize instead of per pointermove/wheel frame to avoid forced reflows.
+  const refreshMetrics = useCallback(() => {
+    const stage = stageRef.current;
+    const img = imgRef.current;
+    if (!stage || !img) return metricsRef.current;
+    const rect = stage.getBoundingClientRect();
+    const next = {
+      stageW: stage.clientWidth || rect.width,
+      stageH: stage.clientHeight || rect.height,
+      stageLeft: rect.left,
+      stageTop: rect.top,
+      baseW: img.offsetWidth,
+      baseH: img.offsetHeight,
+    };
+    metricsRef.current = next;
+    return next;
+  }, []);
+
+  const getMetrics = useCallback(() => {
+    const m = metricsRef.current;
+    if (m.stageW > 0 && m.stageH > 0 && m.baseW > 0 && m.baseH > 0) return m;
+    return refreshMetrics();
+  }, [refreshMetrics]);
+
+  const commitTransform = useCallback((animate: boolean) => {
+    animateTransformRef.current = animate;
+    const img = imgRef.current;
+    if (img) {
+      img.style.transition = animate ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      img.style.transform = `translate3d(${panRef.current.x}px, ${panRef.current.y}px, 0) scale(${scaleRef.current})`;
+    }
+    if (zoomPctRef.current) {
+      zoomPctRef.current.textContent = `${Math.round(scaleRef.current * 100)}%`;
+    }
+  }, []);
+
+  const syncScaleState = useCallback((immediate: boolean) => {
+    const next = scaleRef.current;
+    const crossedZoomBoundary = (next > 1.01) !== (lastSyncedScaleRef.current > 1.01);
+    if (immediate || crossedZoomBoundary) {
+      if (scaleSyncTimerRef.current !== null) {
+        window.clearTimeout(scaleSyncTimerRef.current);
+        scaleSyncTimerRef.current = null;
+      }
+      lastSyncedScaleRef.current = next;
+      setScale(next);
+      return;
+    }
+    if (scaleSyncTimerRef.current !== null) window.clearTimeout(scaleSyncTimerRef.current);
+    scaleSyncTimerRef.current = window.setTimeout(() => {
+      scaleSyncTimerRef.current = null;
+      lastSyncedScaleRef.current = scaleRef.current;
+      setScale(scaleRef.current);
+    }, 120);
+  }, []);
+
   const getActualPixelScale = useCallback((): number => {
     const img = imgRef.current;
     if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return 2;
-    const baseW = img.offsetWidth;
-    const baseH = img.offsetHeight;
+    const { baseW, baseH } = getMetrics();
     if (baseW <= 0 || baseH <= 0) return 2;
     const ratio = Math.max(img.naturalWidth / baseW, img.naturalHeight / baseH);
     return Math.max(1, Number(ratio.toFixed(3)));
-  }, []);
+  }, [getMetrics]);
 
   const getMaxScale = useCallback((): number => {
     const actual = getActualPixelScale();
     return Math.max(LIGHTBOX_MAX_SCALE, Number((actual * 3).toFixed(2)));
   }, [getActualPixelScale]);
 
-  // Keep pan within stage bounds whenever layout dimensions are known; preserve raw pan in zero-sized test/pre-layout states.
-  const clampPan = useCallback((x: number, y: number, nextScale: number): { x: number; y: number } => {
-    if (nextScale <= 1.001) return { x: 0, y: 0 };
-    const stage = stageRef.current;
-    const img = imgRef.current;
-    if (!stage || !img) return { x, y };
-    const stageW = stage.clientWidth;
-    const stageH = stage.clientHeight;
-    const baseW = img.offsetWidth;
-    const baseH = img.offsetHeight;
-    if (stageW <= 0 || stageH <= 0 || baseW <= 0 || baseH <= 0) {
-      return { x, y };
-    }
-    const maxX = Math.max(0, (baseW * nextScale - stageW) / 2);
-    const maxY = Math.max(0, (baseH * nextScale - stageH) / 2);
-    return {
-      x: Math.max(-maxX, Math.min(maxX, x)),
-      y: Math.max(-maxY, Math.min(maxY, y)),
-    };
-  }, []);
+  // Keep pan within stage bounds using cached metrics; preserve raw pan in zero-sized test/pre-layout states.
+  const clampPan = useCallback(
+    (x: number, y: number, nextScale: number, m = getMetrics()): { x: number; y: number } => {
+      if (nextScale <= 1.001) return { x: 0, y: 0 };
+      if (m.stageW <= 0 || m.stageH <= 0 || m.baseW <= 0 || m.baseH <= 0) {
+        return { x, y };
+      }
+      const maxX = Math.max(0, (m.baseW * nextScale - m.stageW) / 2);
+      const maxY = Math.max(0, (m.baseH * nextScale - m.stageH) / 2);
+      return {
+        x: Math.max(-maxX, Math.min(maxX, x)),
+        y: Math.max(-maxY, Math.min(maxY, y)),
+      };
+    },
+    [getMetrics],
+  );
 
   const applyZoom = useCallback(
-    (nextScaleRaw: number, anchor?: { clientX: number; clientY: number }, animate = false) => {
+    (nextScaleRaw: number, anchor?: { clientX: number; clientY: number }, animate = false, syncNow = animate) => {
+      cancelMomentum();
       const prevScale = scaleRef.current;
       const prevPan = panRef.current;
+      const m = syncNow ? refreshMetrics() : getMetrics();
       const maxScale = getMaxScale();
       const bounded = Math.max(LIGHTBOX_MIN_SCALE, Math.min(maxScale, Number(nextScaleRaw.toFixed(3))));
       const nextScale = bounded <= 1.01 ? 1 : bounded;
@@ -444,72 +518,69 @@ export function ImageLightbox({
       if (nextScale === 1) {
         nextX = 0;
         nextY = 0;
-      } else if (anchor && stageRef.current) {
-        const rect = stageRef.current.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const dx = anchor.clientX - (rect.left + rect.width / 2);
-          const dy = anchor.clientY - (rect.top + rect.height / 2);
-          const ratio = nextScale / prevScale;
-          nextX = dx - (dx - prevPan.x) * ratio;
-          nextY = dy - (dy - prevPan.y) * ratio;
-        }
+      } else if (anchor && m.stageW > 0 && m.stageH > 0) {
+        const dx = anchor.clientX - (m.stageLeft + m.stageW / 2);
+        const dy = anchor.clientY - (m.stageTop + m.stageH / 2);
+        const ratio = nextScale / prevScale;
+        nextX = dx - (dx - prevPan.x) * ratio;
+        nextY = dy - (dy - prevPan.y) * ratio;
       } else {
         const ratio = nextScale / prevScale;
         nextX = prevPan.x * ratio;
         nextY = prevPan.y * ratio;
       }
 
-      const clamped = clampPan(nextX, nextY, nextScale);
-      setAnimateTransform(animate);
+      const clamped = clampPan(nextX, nextY, nextScale, m);
       scaleRef.current = nextScale;
       panRef.current = clamped;
-      setScale(nextScale);
-      setPan(clamped);
+      commitTransform(animate);
+      syncScaleState(syncNow);
     },
-    [clampPan, getMaxScale],
+    [cancelMomentum, clampPan, commitTransform, getMaxScale, getMetrics, refreshMetrics, syncScaleState],
   );
 
   const stepZoomIn = useCallback(() => {
     const s = scaleRef.current;
     const step = s < 2 ? 0.5 : Math.max(0.5, Number((s * 0.35).toFixed(1)));
-    applyZoom(s + step, undefined, true);
+    applyZoom(s + step, undefined, true, true);
   }, [applyZoom]);
 
   const stepZoomOut = useCallback(() => {
     const s = scaleRef.current;
     const step = s <= 2.5 ? 0.5 : Math.max(0.5, Number((s * 0.28).toFixed(1)));
-    applyZoom(s - step, undefined, true);
+    applyZoom(s - step, undefined, true, true);
   }, [applyZoom]);
 
   const toggleActualSize = useCallback(() => {
+    refreshMetrics();
     const target = Math.max(1.5, getActualPixelScale());
     if (Math.abs(scaleRef.current - target) < 0.05) {
-      applyZoom(1, undefined, true);
+      applyZoom(1, undefined, true, true);
     } else {
-      applyZoom(target, undefined, true);
+      applyZoom(target, undefined, true, true);
     }
-  }, [applyZoom, getActualPixelScale]);
+  }, [applyZoom, getActualPixelScale, refreshMetrics]);
 
   const nudgePan = useCallback(
     (dx: number, dy: number) => {
       if (scaleRef.current <= 1.01) return;
+      cancelMomentum();
       const next = clampPan(panRef.current.x + dx, panRef.current.y + dy, scaleRef.current);
-      setAnimateTransform(true);
       panRef.current = next;
-      setPan(next);
+      commitTransform(true);
     },
-    [clampPan],
+    [cancelMomentum, clampPan, commitTransform],
   );
 
   const reclampPan = useCallback(() => {
+    const m = refreshMetrics();
     if (scaleRef.current <= 1.01) return;
-    const clamped = clampPan(panRef.current.x, panRef.current.y, scaleRef.current);
+    const clamped = clampPan(panRef.current.x, panRef.current.y, scaleRef.current, m);
     if (clamped.x !== panRef.current.x || clamped.y !== panRef.current.y) {
-      setAnimateTransform(false);
       panRef.current = clamped;
-      setPan(clamped);
+      commitTransform(false);
     }
-  }, [clampPan]);
+  }, [clampPan, commitTransform, refreshMetrics]);
 
   const handleImageLoad = useCallback(() => {
     const img = imgRef.current;
@@ -590,17 +661,22 @@ export function ImageLightbox({
 
   useEffect(() => {
     return () => {
+      cancelMomentum();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (scaleSyncTimerRef.current !== null) window.clearTimeout(scaleSyncTimerRef.current);
     };
-  }, []);
+  }, [cancelMomentum]);
 
-  const resetZoom = useCallback((animate = false) => {
-    setAnimateTransform(animate);
-    scaleRef.current = 1;
-    panRef.current = { x: 0, y: 0 };
-    setScale(1);
-    setPan({ x: 0, y: 0 });
-  }, []);
+  const resetZoom = useCallback(
+    (animate = false) => {
+      cancelMomentum();
+      scaleRef.current = 1;
+      panRef.current = { x: 0, y: 0 };
+      commitTransform(animate);
+      syncScaleState(true);
+    },
+    [cancelMomentum, commitTransform, syncScaleState],
+  );
 
   useEffect(() => {
     resetZoom(false);
@@ -668,6 +744,21 @@ export function ImageLightbox({
     return () => window.removeEventListener("keydown", onKey);
   }, [index, items.length, handleCopyImage, exitFullscreen, toggleFullscreen, nudgePan, resetZoom, stepZoomIn, stepZoomOut, toggleActualSize]);
 
+  const setDraggingDOM = useCallback((active: boolean) => {
+    const overlay = overlayRef.current;
+    if (overlay) {
+      if (active) overlay.dataset.dragging = "true";
+      else delete overlay.dataset.dragging;
+    }
+    const zoomedNow = scaleRef.current > 1.01;
+    if (stageRef.current) {
+      stageRef.current.style.cursor = active ? "grabbing" : zoomedNow ? "grab" : "";
+    }
+    if (imgRef.current) {
+      imgRef.current.style.cursor = active ? "grabbing" : zoomedNow ? "grab" : "zoom-in";
+    }
+  }, []);
+
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!overlay) return;
@@ -678,10 +769,15 @@ export function ImageLightbox({
       const lineScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
       const dy = e.deltaY * lineScale;
       if (dy === 0) return;
+      const now = performance.now();
+      if (now - lastWheelTimeRef.current > 150) {
+        refreshMetrics();
+      }
+      lastWheelTimeRef.current = now;
       const clampedDy = Math.max(-180, Math.min(180, dy));
       const sensitivity = e.ctrlKey ? 0.01 : 0.0022;
       const factor = Math.exp(-clampedDy * sensitivity);
-      applyZoom(scaleRef.current * factor, { clientX: e.clientX, clientY: e.clientY }, false);
+      applyZoom(scaleRef.current * factor, { clientX: e.clientX, clientY: e.clientY }, false, false);
     };
     overlay.addEventListener("wheel", handleWheel, { passive: false });
 
@@ -689,6 +785,8 @@ export function ImageLightbox({
     type SafariGestureEvent = Event & { scale?: number; clientX?: number; clientY?: number };
     const handleGestureStart = (e: Event) => {
       e.preventDefault();
+      cancelMomentum();
+      refreshMetrics();
       gestureStartScaleRef.current = scaleRef.current;
     };
     const handleGestureChange = (e: Event) => {
@@ -699,11 +797,12 @@ export function ImageLightbox({
         typeof ge.clientX === "number" && typeof ge.clientY === "number"
           ? { clientX: ge.clientX, clientY: ge.clientY }
           : undefined;
-      applyZoom(gestureStartScaleRef.current * ge.scale, anchor, false);
+      applyZoom(gestureStartScaleRef.current * ge.scale, anchor, false, false);
     };
     const handleGestureEnd = (e: Event) => {
       e.preventDefault();
       gestureStartScaleRef.current = null;
+      syncScaleState(true);
     };
     overlay.addEventListener("gesturestart", handleGestureStart, { passive: false });
     overlay.addEventListener("gesturechange", handleGestureChange, { passive: false });
@@ -716,8 +815,10 @@ export function ImageLightbox({
     });
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
+        cancelMomentum();
+        refreshMetrics();
         dragRef.current = null;
-        setDragging(false);
+        setDraggingDOM(false);
         const mid = touchMid(e.touches);
         pinchRef.current = {
           startDist: Math.max(1, touchDist(e.touches)),
@@ -733,33 +834,33 @@ export function ImageLightbox({
       if (e.touches.length === 2 && pinchRef.current) {
         e.preventDefault();
         const p = pinchRef.current;
+        const m = getMetrics();
         const ratio = touchDist(e.touches) / p.startDist;
         const nextScaleRaw = Math.min(getMaxScale(), Math.max(LIGHTBOX_MIN_SCALE, p.startScale * ratio));
         const nextScale = nextScaleRaw <= 1.01 ? 1 : Number(nextScaleRaw.toFixed(3));
         const mid = touchMid(e.touches);
         let nextX = 0;
         let nextY = 0;
-        if (nextScale > 1 && stageRef.current) {
-          const rect = stageRef.current.getBoundingClientRect();
-          const cx = rect.left + rect.width / 2;
-          const cy = rect.top + rect.height / 2;
+        if (nextScale > 1 && m.stageW > 0 && m.stageH > 0) {
+          const cx = m.stageLeft + m.stageW / 2;
+          const cy = m.stageTop + m.stageH / 2;
           const startDx = p.startMidX - cx;
           const startDy = p.startMidY - cy;
           const scaleRatio = nextScale / p.startScale;
           nextX = (mid.x - cx) - (startDx - p.startPanX) * scaleRatio;
           nextY = (mid.y - cy) - (startDy - p.startPanY) * scaleRatio;
         }
-        const clamped = clampPan(nextX, nextY, nextScale);
-        setAnimateTransform(false);
+        const clamped = clampPan(nextX, nextY, nextScale, m);
         scaleRef.current = nextScale;
         panRef.current = clamped;
-        setScale(nextScale);
-        setPan(clamped);
+        commitTransform(false);
+        syncScaleState(false);
       }
     };
     const handleTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
         pinchRef.current = null;
+        syncScaleState(true);
       }
     };
     overlay.addEventListener("touchstart", handleTouchStart, { passive: true });
@@ -776,7 +877,7 @@ export function ImageLightbox({
       overlay.removeEventListener("touchend", handleTouchEnd);
       overlay.removeEventListener("touchcancel", handleTouchEnd);
     };
-  }, [applyZoom, clampPan, getMaxScale]);
+  }, [applyZoom, cancelMomentum, clampPan, commitTransform, getMaxScale, getMetrics, refreshMetrics, setDraggingDOM, syncScaleState]);
 
   useSwipeDownDismiss(overlayRef, contentRef, {
     enabled: mobileTouch && scale <= 1,
@@ -789,13 +890,47 @@ export function ImageLightbox({
     onSwipeRight: hasMultiple ? () => setIndex((i) => Math.max(0, i - 1)) : undefined,
   });
 
+  function startMomentum(vxInit: number, vyInit: number) {
+    cancelMomentum();
+    let vx = vxInit;
+    let vy = vyInit;
+    let lastTs = performance.now();
+    const m = getMetrics();
+    const step = (now: number) => {
+      const dt = Math.min(32, Math.max(1, now - lastTs));
+      lastTs = now;
+      const decay = Math.pow(0.92, dt / 16.67);
+      vx *= decay;
+      vy *= decay;
+      if (Math.hypot(vx, vy) < 0.04) {
+        momentumRafRef.current = null;
+        return;
+      }
+      const prev = panRef.current;
+      const next = clampPan(prev.x + vx * dt, prev.y + vy * dt, scaleRef.current, m);
+      if (next.x === prev.x) vx = 0;
+      if (next.y === prev.y) vy = 0;
+      panRef.current = next;
+      commitTransform(false);
+      if (Math.hypot(vx, vy) < 0.04) {
+        momentumRafRef.current = null;
+        return;
+      }
+      momentumRafRef.current = requestAnimationFrame(step);
+    };
+    momentumRafRef.current = requestAnimationFrame(step);
+  }
+
   function onStagePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (scaleRef.current <= 1.01 || pinchRef.current) return;
     e.preventDefault();
+    cancelMomentum();
+    refreshMetrics();
     if (typeof e.currentTarget.setPointerCapture === "function") {
       e.currentTarget.setPointerCapture(e.pointerId);
     }
+    const now = performance.now();
     didDragRef.current = false;
     dragRef.current = {
       pointerId: e.pointerId,
@@ -803,10 +938,16 @@ export function ImageLightbox({
       startY: e.clientY,
       startPanX: panRef.current.x,
       startPanY: panRef.current.y,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: now,
+      vx: 0,
+      vy: 0,
       moved: false,
     };
-    setAnimateTransform(false);
-    setDragging(true);
+    animateTransformRef.current = false;
+    if (imgRef.current) imgRef.current.style.transition = "none";
+    setDraggingDOM(true);
   }
 
   function onStagePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
@@ -818,9 +959,20 @@ export function ImageLightbox({
       drag.moved = true;
       didDragRef.current = true;
     }
-    const next = clampPan(drag.startPanX + dx, drag.startPanY + dy, scaleRef.current);
+    const now = performance.now();
+    const dt = now - drag.lastTime;
+    if (dt > 0) {
+      const instVx = (e.clientX - drag.lastX) / dt;
+      const instVy = (e.clientY - drag.lastY) / dt;
+      drag.vx = drag.vx * 0.4 + instVx * 0.6;
+      drag.vy = drag.vy * 0.4 + instVy * 0.6;
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
+      drag.lastTime = now;
+    }
+    const next = clampPan(drag.startPanX + dx, drag.startPanY + dy, scaleRef.current, metricsRef.current);
     panRef.current = next;
-    setPan(next);
+    commitTransform(false);
   }
 
   function onStagePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
@@ -830,7 +982,14 @@ export function ImageLightbox({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     dragRef.current = null;
-    setDragging(false);
+    setDraggingDOM(false);
+    if (
+      drag.moved &&
+      performance.now() - drag.lastTime < 60 &&
+      Math.hypot(drag.vx, drag.vy) > 0.35
+    ) {
+      startMomentum(drag.vx, drag.vy);
+    }
   }
 
   function onStageClick(e: ReactMouseEvent<HTMLDivElement>) {
@@ -858,8 +1017,9 @@ export function ImageLightbox({
     if (scaleRef.current > 1.01) {
       resetZoom(true);
     } else {
+      refreshMetrics();
       const target = Math.min(getMaxScale(), Math.max(2.5, getActualPixelScale()));
-      applyZoom(target, { clientX: e.clientX, clientY: e.clientY }, true);
+      applyZoom(target, { clientX: e.clientX, clientY: e.clientY }, true, true);
     }
   }
 
@@ -878,7 +1038,7 @@ export function ImageLightbox({
       aria-label={attachment.name}
       data-fullscreen={fullscreen ? "true" : undefined}
       onClick={onOverlayClick}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in select-none ${
+      className={`group/lb fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in select-none ${
         fullscreen ? "p-0" : "pt-5 pb-4 px-0"
       }`}
     >
@@ -897,8 +1057,8 @@ export function ImageLightbox({
               e.stopPropagation();
               setIndex((i) => Math.max(0, i - 1));
             }}
-            className={`fixed left-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
-              dragging ? "pointer-events-none opacity-0" : fullscreen ? "opacity-40 hover:opacity-100" : ""
+            className={`fixed left-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity group-data-[dragging=true]/lb:pointer-events-none group-data-[dragging=true]/lb:opacity-0 ${
+              fullscreen ? "opacity-40 hover:opacity-100" : ""
             }`}
           >
             <ChevronLeft className="size-5" />
@@ -911,8 +1071,8 @@ export function ImageLightbox({
               e.stopPropagation();
               setIndex((i) => Math.min(items.length - 1, i + 1));
             }}
-            className={`fixed right-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
-              dragging ? "pointer-events-none opacity-0" : fullscreen ? "opacity-40 hover:opacity-100" : ""
+            className={`fixed right-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity group-data-[dragging=true]/lb:pointer-events-none group-data-[dragging=true]/lb:opacity-0 ${
+              fullscreen ? "opacity-40 hover:opacity-100" : ""
             }`}
           >
             <ChevronRight className="size-5" />
@@ -936,8 +1096,9 @@ export function ImageLightbox({
           onPointerCancel={onStagePointerUp}
           onClick={onStageClick}
           style={{
-            cursor: dragging ? "grabbing" : zoomed ? "grab" : undefined,
+            cursor: zoomed ? "grab" : undefined,
             touchAction: "none",
+            contain: "layout style paint",
           }}
           className={
             fullscreen
@@ -950,6 +1111,7 @@ export function ImageLightbox({
             src={url}
             alt={attachment.name}
             draggable={false}
+            decoding="async"
             onLoad={handleImageLoad}
             onClick={(e) => {
               if (didDragRef.current) {
@@ -959,16 +1121,15 @@ export function ImageLightbox({
             }}
             onDoubleClick={handleDoubleClick}
             style={{
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
-              transition: animateTransform ? "transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1)" : "none",
-              willChange: zoomed || dragging ? "transform" : undefined,
-              cursor: dragging ? "grabbing" : zoomed ? "grab" : "zoom-in",
+              transform: `translate3d(${panRef.current.x}px, ${panRef.current.y}px, 0) scale(${scaleRef.current})`,
+              transition: animateTransformRef.current ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+              willChange: "transform",
+              backfaceVisibility: "hidden",
+              cursor: zoomed ? "grab" : "zoom-in",
               touchAction: "none",
             }}
             className={`object-contain select-none ${
-              fullscreen
-                ? "max-w-screen max-h-screen"
-                : `max-w-[90vw] max-h-full checkerboard-bg shadow-lg ${zoomed ? "" : "rounded-dialog"}`
+              fullscreen ? "max-w-screen max-h-screen" : "max-w-[90vw] max-h-full"
             }`}
           />
         </div>
@@ -1019,7 +1180,7 @@ export function ImageLightbox({
                 onClick={() => resetZoom(true)}
                 className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
               >
-                {Math.round(scale * 100)}%
+                <span ref={zoomPctRef}>{Math.round(scale * 100)}%</span>
                 {zoomed && <RotateCcw className="size-3 text-fg-4" />}
               </button>
               <button
