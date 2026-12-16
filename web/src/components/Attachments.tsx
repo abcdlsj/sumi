@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Film, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
@@ -329,6 +329,9 @@ export function AttachmentDraftRow({
   );
 }
 
+const LIGHTBOX_MIN_SCALE = 1;
+const LIGHTBOX_MAX_SCALE = 8;
+
 function ImageLightbox({
   spaceSlug,
   images,
@@ -343,18 +346,39 @@ function ImageLightbox({
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [animateTransform, setAnimateTransform] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
-  const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
-  const pinchRef = useRef<{ startDist: number; startScale: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPanX: number;
+    startPanY: number;
+    moved: boolean;
+  } | null>(null);
+  const didDragRef = useRef(false);
+  const pinchRef = useRef<{
+    startDist: number;
+    startScale: number;
+    startPanX: number;
+    startPanY: number;
+    startMidX: number;
+    startMidY: number;
+  } | null>(null);
+  const gestureStartScaleRef = useRef<number | null>(null);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const panRef = useRef(pan);
+  panRef.current = pan;
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const imageBoxRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const mobileTouch = useIsMobile() && !isDesktopShell();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -363,6 +387,86 @@ function ImageLightbox({
   const attachment = images[index] ?? images[0];
   const hasMultiple = images.length > 1;
   const currentUrl = attachment ? api.attachmentURL(spaceSlug, attachment.id) : "";
+
+  // Keep pan within stage bounds whenever layout dimensions are known; preserve raw pan in zero-sized test/pre-layout states.
+  const clampPan = useCallback((x: number, y: number, nextScale: number): { x: number; y: number } => {
+    if (nextScale <= 1.001) return { x: 0, y: 0 };
+    const stage = stageRef.current;
+    const img = imgRef.current;
+    if (!stage || !img) return { x, y };
+    const stageW = stage.clientWidth;
+    const stageH = stage.clientHeight;
+    const baseW = img.offsetWidth;
+    const baseH = img.offsetHeight;
+    if (stageW <= 0 || stageH <= 0 || baseW <= 0 || baseH <= 0) {
+      return { x, y };
+    }
+    const maxX = Math.max(0, (baseW * nextScale - stageW) / 2);
+    const maxY = Math.max(0, (baseH * nextScale - stageH) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  }, []);
+
+  const applyZoom = useCallback(
+    (nextScaleRaw: number, anchor?: { clientX: number; clientY: number }, animate = false) => {
+      const prevScale = scaleRef.current;
+      const prevPan = panRef.current;
+      const bounded = Math.max(LIGHTBOX_MIN_SCALE, Math.min(LIGHTBOX_MAX_SCALE, Number(nextScaleRaw.toFixed(3))));
+      const nextScale = bounded <= 1.01 ? 1 : bounded;
+
+      let nextX = prevPan.x;
+      let nextY = prevPan.y;
+
+      if (nextScale === 1) {
+        nextX = 0;
+        nextY = 0;
+      } else if (anchor && stageRef.current) {
+        const rect = stageRef.current.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const dx = anchor.clientX - (rect.left + rect.width / 2);
+          const dy = anchor.clientY - (rect.top + rect.height / 2);
+          const ratio = nextScale / prevScale;
+          nextX = dx - (dx - prevPan.x) * ratio;
+          nextY = dy - (dy - prevPan.y) * ratio;
+        }
+      } else {
+        const ratio = nextScale / prevScale;
+        nextX = prevPan.x * ratio;
+        nextY = prevPan.y * ratio;
+      }
+
+      const clamped = clampPan(nextX, nextY, nextScale);
+      setAnimateTransform(animate);
+      scaleRef.current = nextScale;
+      panRef.current = clamped;
+      setScale(nextScale);
+      setPan(clamped);
+    },
+    [clampPan],
+  );
+
+  const nudgePan = useCallback(
+    (dx: number, dy: number) => {
+      if (scaleRef.current <= 1.01) return;
+      const next = clampPan(panRef.current.x + dx, panRef.current.y + dy, scaleRef.current);
+      setAnimateTransform(true);
+      panRef.current = next;
+      setPan(next);
+    },
+    [clampPan],
+  );
+
+  const reclampPan = useCallback(() => {
+    if (scaleRef.current <= 1.01) return;
+    const clamped = clampPan(panRef.current.x, panRef.current.y, scaleRef.current);
+    if (clamped.x !== panRef.current.x || clamped.y !== panRef.current.y) {
+      setAnimateTransform(false);
+      panRef.current = clamped;
+      setPan(clamped);
+    }
+  }, [clampPan]);
 
   const enterFullscreen = useCallback(() => {
     setFullscreen(true);
@@ -401,6 +505,18 @@ function ImageLightbox({
     };
   }, []);
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => reclampPan());
+      ro.observe(stage);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", reclampPan);
+    return () => window.removeEventListener("resize", reclampPan);
+  }, [reclampPan, fullscreen]);
+
   const handleCopyImage = useCallback(() => {
     if (!currentUrl || copying) return;
     setCopying(true);
@@ -427,15 +543,18 @@ function ImageLightbox({
     };
   }, []);
 
-  const resetZoom = () => {
+  const resetZoom = useCallback((animate = false) => {
+    setAnimateTransform(animate);
+    scaleRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
     setScale(1);
     setPan({ x: 0, y: 0 });
-  };
+  }, []);
 
   useEffect(() => {
-    resetZoom();
+    resetZoom(false);
     setCopied(false);
-  }, [index]);
+  }, [index, resetZoom]);
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -455,16 +574,32 @@ function ImageLightbox({
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         toggleFullscreen();
-      } else if (e.key === "ArrowLeft" && scale <= 1 && index > 0) {
+      } else if (e.key === "ArrowLeft") {
+        if (scaleRef.current > 1.01) {
+          e.preventDefault();
+          nudgePan(80, 0);
+        } else if (index > 0) {
+          e.preventDefault();
+          setIndex((i) => Math.max(0, i - 1));
+        }
+      } else if (e.key === "ArrowRight") {
+        if (scaleRef.current > 1.01) {
+          e.preventDefault();
+          nudgePan(-80, 0);
+        } else if (index < images.length - 1) {
+          e.preventDefault();
+          setIndex((i) => Math.min(images.length - 1, i + 1));
+        }
+      } else if (e.key === "ArrowUp" && scaleRef.current > 1.01) {
         e.preventDefault();
-        setIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === "ArrowRight" && scale <= 1 && index < images.length - 1) {
+        nudgePan(0, 80);
+      } else if (e.key === "ArrowDown" && scaleRef.current > 1.01) {
         e.preventDefault();
-        setIndex((i) => Math.min(images.length - 1, i + 1));
+        nudgePan(0, -80);
       } else if (e.key === "0") {
-        resetZoom();
+        resetZoom(true);
       } else if (e.key === "+" || e.key === "=") {
-        setScale((s) => Math.min(6, Number((s + 0.5).toFixed(2))));
+        applyZoom(scaleRef.current + 0.5, undefined, true);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
         const selectedText = window.getSelection?.()?.toString() ?? "";
         if (!selectedText) {
@@ -472,49 +607,100 @@ function ImageLightbox({
           handleCopyImage();
         }
       } else if (e.key === "-") {
-        setScale((s) => {
-          const next = Math.max(1, Number((s - 0.5).toFixed(2)));
-          if (next <= 1) setPan({ x: 0, y: 0 });
-          return next;
-        });
+        applyZoom(scaleRef.current - 0.5, undefined, true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, images.length, scale, handleCopyImage, exitFullscreen, toggleFullscreen]);
+  }, [index, images.length, handleCopyImage, exitFullscreen, toggleFullscreen, applyZoom, nudgePan, resetZoom]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!overlay) return;
+
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (!imageBoxRef.current?.contains(e.target as Node | null)) return;
-      const delta = e.deltaY < 0 ? 0.25 : -0.25;
-      setScale((s) => {
-        const next = Math.max(1, Math.min(6, Number((s + delta).toFixed(2))));
-        if (next <= 1) setPan({ x: 0, y: 0 });
-        return next;
-      });
+      if (!stageRef.current?.contains(e.target as Node | null)) return;
+      const lineScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      const dy = e.deltaY * lineScale;
+      if (dy === 0) return;
+      const clampedDy = Math.max(-180, Math.min(180, dy));
+      const sensitivity = e.ctrlKey ? 0.01 : 0.0022;
+      const factor = Math.exp(-clampedDy * sensitivity);
+      applyZoom(scaleRef.current * factor, { clientX: e.clientX, clientY: e.clientY }, false);
     };
     overlay.addEventListener("wheel", handleWheel, { passive: false });
 
+    // Prevent WebKit/Safari native trackpad pinch from zooming the whole page.
+    type SafariGestureEvent = Event & { scale?: number; clientX?: number; clientY?: number };
+    const handleGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureStartScaleRef.current = scaleRef.current;
+    };
+    const handleGestureChange = (e: Event) => {
+      e.preventDefault();
+      const ge = e as SafariGestureEvent;
+      if (gestureStartScaleRef.current === null || typeof ge.scale !== "number") return;
+      const anchor =
+        typeof ge.clientX === "number" && typeof ge.clientY === "number"
+          ? { clientX: ge.clientX, clientY: ge.clientY }
+          : undefined;
+      applyZoom(gestureStartScaleRef.current * ge.scale, anchor, false);
+    };
+    const handleGestureEnd = (e: Event) => {
+      e.preventDefault();
+      gestureStartScaleRef.current = null;
+    };
+    overlay.addEventListener("gesturestart", handleGestureStart, { passive: false });
+    overlay.addEventListener("gesturechange", handleGestureChange, { passive: false });
+    overlay.addEventListener("gestureend", handleGestureEnd, { passive: false });
+
     const touchDist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const touchMid = (t: TouchList) => ({
+      x: (t[0].clientX + t[1].clientX) / 2,
+      y: (t[0].clientY + t[1].clientY) / 2,
+    });
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         dragRef.current = null;
+        setDragging(false);
+        const mid = touchMid(e.touches);
         pinchRef.current = {
           startDist: Math.max(1, touchDist(e.touches)),
           startScale: scaleRef.current,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+          startMidX: mid.x,
+          startMidY: mid.y,
         };
       }
     };
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length === 2 && pinchRef.current) {
         e.preventDefault();
-        const ratio = touchDist(e.touches) / pinchRef.current.startDist;
-        const next = Math.min(6, Math.max(1, pinchRef.current.startScale * ratio));
-        setScale(next);
-        if (next <= 1.02) setPan({ x: 0, y: 0 });
+        const p = pinchRef.current;
+        const ratio = touchDist(e.touches) / p.startDist;
+        const nextScaleRaw = Math.min(LIGHTBOX_MAX_SCALE, Math.max(LIGHTBOX_MIN_SCALE, p.startScale * ratio));
+        const nextScale = nextScaleRaw <= 1.01 ? 1 : Number(nextScaleRaw.toFixed(3));
+        const mid = touchMid(e.touches);
+        let nextX = 0;
+        let nextY = 0;
+        if (nextScale > 1 && stageRef.current) {
+          const rect = stageRef.current.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const startDx = p.startMidX - cx;
+          const startDy = p.startMidY - cy;
+          const scaleRatio = nextScale / p.startScale;
+          nextX = (mid.x - cx) - (startDx - p.startPanX) * scaleRatio;
+          nextY = (mid.y - cy) - (startDy - p.startPanY) * scaleRatio;
+        }
+        const clamped = clampPan(nextX, nextY, nextScale);
+        setAnimateTransform(false);
+        scaleRef.current = nextScale;
+        panRef.current = clamped;
+        setScale(nextScale);
+        setPan(clamped);
       }
     };
     const handleTouchEnd = (e: TouchEvent) => {
@@ -528,12 +714,15 @@ function ImageLightbox({
     overlay.addEventListener("touchcancel", handleTouchEnd, { passive: true });
     return () => {
       overlay.removeEventListener("wheel", handleWheel);
+      overlay.removeEventListener("gesturestart", handleGestureStart);
+      overlay.removeEventListener("gesturechange", handleGestureChange);
+      overlay.removeEventListener("gestureend", handleGestureEnd);
       overlay.removeEventListener("touchstart", handleTouchStart);
       overlay.removeEventListener("touchmove", handleTouchMove);
       overlay.removeEventListener("touchend", handleTouchEnd);
       overlay.removeEventListener("touchcancel", handleTouchEnd);
     };
-  }, []);
+  }, [applyZoom, clampPan]);
 
   useSwipeDownDismiss(overlayRef, contentRef, {
     enabled: mobileTouch && scale <= 1,
@@ -546,27 +735,82 @@ function ImageLightbox({
     onSwipeRight: hasMultiple ? () => setIndex((i) => Math.max(0, i - 1)) : undefined,
   });
 
-  function onPointerDown(e: ReactPointerEvent<HTMLImageElement>) {
-    if (scale <= 1 || pinchRef.current) return;
+  function onStagePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (scaleRef.current <= 1.01 || pinchRef.current) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    if (typeof e.currentTarget.setPointerCapture === "function") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    didDragRef.current = false;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startPanX: panRef.current.x,
+      startPanY: panRef.current.y,
+      moved: false,
+    };
+    setAnimateTransform(false);
+    setDragging(true);
   }
 
-  function onPointerMove(e: ReactPointerEvent<HTMLImageElement>) {
-    if (!dragRef.current || pinchRef.current) return;
-    setPan({
-      x: dragRef.current.px + (e.clientX - dragRef.current.x),
-      y: dragRef.current.py + (e.clientY - dragRef.current.y),
-    });
+  function onStagePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || pinchRef.current) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 4) {
+      drag.moved = true;
+      didDragRef.current = true;
+    }
+    const next = clampPan(drag.startPanX + dx, drag.startPanY + dy, scaleRef.current);
+    panRef.current = next;
+    setPan(next);
   }
 
-  function onPointerUp() {
+  function onStagePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (typeof e.currentTarget.hasPointerCapture === "function" && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     dragRef.current = null;
+    setDragging(false);
+  }
+
+  function onStageClick(e: ReactMouseEvent<HTMLDivElement>) {
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
+    if (!fullscreen && e.target === stageRef.current) {
+      onClose();
+    }
+  }
+
+  function onOverlayClick(e: ReactMouseEvent<HTMLDivElement>) {
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
+    if (!fullscreen && e.target === overlayRef.current) {
+      onClose();
+    }
+  }
+
+  function handleDoubleClick(e: ReactMouseEvent<HTMLImageElement>) {
+    e.stopPropagation();
+    if (scaleRef.current > 1.01) {
+      resetZoom(true);
+    } else {
+      applyZoom(2.5, { clientX: e.clientX, clientY: e.clientY }, true);
+    }
   }
 
   if (!attachment) return null;
   const url = api.attachmentURL(spaceSlug, attachment.id);
+  const zoomed = scale > 1.01;
 
   return createPortal(
     <div
@@ -575,9 +819,9 @@ function ImageLightbox({
       aria-modal="true"
       aria-label={attachment.name}
       data-fullscreen={fullscreen ? "true" : undefined}
-      onClick={fullscreen ? undefined : onClose}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in ${
-        fullscreen ? "p-0" : "p-6"
+      onClick={onOverlayClick}
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center animate-fade-in select-none ${
+        fullscreen ? "p-0" : "pt-5 pb-4 px-0"
       }`}
     >
       <div
@@ -596,7 +840,7 @@ function ImageLightbox({
               setIndex((i) => Math.max(0, i - 1));
             }}
             className={`fixed left-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
-              fullscreen ? "opacity-40 hover:opacity-100" : ""
+              dragging ? "pointer-events-none opacity-0" : fullscreen ? "opacity-40 hover:opacity-100" : ""
             }`}
           >
             <ChevronLeft className="size-5" />
@@ -610,7 +854,7 @@ function ImageLightbox({
               setIndex((i) => Math.min(images.length - 1, i + 1));
             }}
             className={`fixed right-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
-              fullscreen ? "opacity-40 hover:opacity-100" : ""
+              dragging ? "pointer-events-none opacity-0" : fullscreen ? "opacity-40 hover:opacity-100" : ""
             }`}
           >
             <ChevronRight className="size-5" />
@@ -619,154 +863,171 @@ function ImageLightbox({
       )}
       <div
         ref={contentRef}
-        onClick={(e) => e.stopPropagation()}
         className={
           fullscreen
             ? "w-screen h-screen flex flex-col items-center justify-center relative"
-            : "max-w-[90vw] max-h-[88vh] flex flex-col items-center gap-3"
+            : "w-full h-full flex flex-col items-center justify-between gap-3"
         }
       >
         <div
-          ref={imageBoxRef}
+          ref={stageRef}
+          data-lightbox-stage="true"
+          onPointerDown={onStagePointerDown}
+          onPointerMove={onStagePointerMove}
+          onPointerUp={onStagePointerUp}
+          onPointerCancel={onStagePointerUp}
+          onClick={onStageClick}
+          style={{
+            cursor: dragging ? "grabbing" : zoomed ? "grab" : undefined,
+            touchAction: "none",
+          }}
           className={
             fullscreen
               ? "relative w-screen h-screen overflow-hidden bg-black flex items-center justify-center"
-              : "relative max-w-[86vw] max-h-[72vh] overflow-hidden rounded-dialog shadow-lg checkerboard-bg flex items-center justify-center"
+              : "relative flex-1 w-full min-h-0 overflow-hidden flex items-center justify-center"
           }
         >
           <img
+            ref={imgRef}
             src={url}
             alt={attachment.name}
             draggable={false}
-            onDoubleClick={() => {
-              if (scale > 1) resetZoom();
-              else setScale(2);
+            onLoad={reclampPan}
+            onClick={(e) => {
+              if (didDragRef.current) {
+                didDragRef.current = false;
+              }
+              e.stopPropagation();
             }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onDoubleClick={handleDoubleClick}
             style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
-              cursor: scale > 1 ? "grab" : "zoom-in",
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
+              transition: animateTransform ? "transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1)" : "none",
+              willChange: zoomed || dragging ? "transform" : undefined,
+              cursor: dragging ? "grabbing" : zoomed ? "grab" : "zoom-in",
               touchAction: "none",
             }}
-            className={`object-contain select-none transition-transform duration-100 ${
-              fullscreen ? "max-w-screen max-h-screen" : "max-w-[86vw] max-h-[72vh]"
+            className={`object-contain select-none ${
+              fullscreen
+                ? "max-w-screen max-h-screen"
+                : `max-w-[90vw] max-h-full checkerboard-bg shadow-lg ${zoomed ? "" : "rounded-dialog"}`
             }`}
           />
         </div>
         <div
-          className={`px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center ${
+          onClick={(e) => e.stopPropagation()}
+          className={
             fullscreen
-              ? "fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[92vw] opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity"
-              : ""
-          }`}
+              ? "fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[92vw]"
+              : "shrink-0 flex flex-col items-center gap-2 px-4 z-20 max-w-full"
+          }
         >
-          <span className="font-medium text-fg truncate max-w-[260px]">{attachment.name}</span>
-          {hasMultiple && (
-            <span className="font-mono tabular text-caption text-fg-3 shrink-0">
-              {index + 1} / {images.length}
-            </span>
-          )}
-          <span className="tabular text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
-          <span className="w-px h-4 bg-line shrink-0" />
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-label="Zoom out"
-              disabled={scale <= 1}
-              onClick={() => {
-                setScale((s) => {
-                  const next = Math.max(1, Number((s - 0.5).toFixed(2)));
-                  if (next <= 1) setPan({ x: 0, y: 0 });
-                  return next;
-                });
-              }}
-              className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
-            >
-              <ZoomOut className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Reset zoom"
-              onClick={resetZoom}
-              className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
-            >
-              {Math.round(scale * 100)}%
-              {scale > 1 && <RotateCcw className="size-3 text-fg-4" />}
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom in"
-              disabled={scale >= 6}
-              onClick={() => setScale((s) => Math.min(6, Number((s + 0.5).toFixed(2))))}
-              className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
-            >
-              <ZoomIn className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-              title={fullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
-              onClick={toggleFullscreen}
-              className={`size-7 rounded-control inline-flex items-center justify-center transition-colors ${
-                fullscreen ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
-              }`}
-            >
-              {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={handleCopyImage}
-            disabled={copying}
-            aria-label={`Copy ${attachment.name}`}
-            className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 font-medium transition-colors disabled:opacity-50"
+          <div
+            className={`px-3.5 py-2 rounded-dialog bg-card border border-line shadow-md flex items-center gap-2.5 text-footnote flex-wrap justify-center ${
+              fullscreen
+                ? "opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+                : ""
+            }`}
           >
-            {copying ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : copied ? (
-              <Check className="size-3.5 text-work" />
-            ) : (
-              <Copy className="size-3.5" />
+            <span className="font-medium text-fg truncate max-w-[260px]">{attachment.name}</span>
+            {hasMultiple && (
+              <span className="font-mono tabular text-caption text-fg-3 shrink-0">
+                {index + 1} / {images.length}
+              </span>
             )}
-            {copied ? "Copied" : "Copy"}
-          </button>
-          <a
-            href={url}
-            download={attachment.name}
-            className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 font-medium transition-colors"
-          >
-            <Download className="size-3.5" />
-            Download
-          </a>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close preview"
-            className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        {hasMultiple && !fullscreen && (
-          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-dialog bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
-            {images.map((img, i) => (
+            <span className="tabular text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+            <span className="w-px h-4 bg-line shrink-0" />
+            <div className="flex items-center gap-0.5">
               <button
-                key={img.id}
                 type="button"
-                aria-label={`View image ${i + 1}: ${img.name}`}
-                onClick={() => setIndex(i)}
-                className={`size-10 rounded-control overflow-hidden border transition-all shrink-0 checkerboard-bg ${
-                  i === index ? "border-accent ring-2 ring-accent/40" : "border-line opacity-65 hover:opacity-100"
+                aria-label="Zoom out"
+                disabled={scale <= 1}
+                onClick={() => applyZoom(scaleRef.current - 0.5, undefined, true)}
+                className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
+              >
+                <ZoomOut className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Reset zoom"
+                onClick={() => resetZoom(true)}
+                className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
+              >
+                {Math.round(scale * 100)}%
+                {zoomed && <RotateCcw className="size-3 text-fg-4" />}
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                disabled={scale >= LIGHTBOX_MAX_SCALE}
+                onClick={() => applyZoom(scaleRef.current + 0.5, undefined, true)}
+                className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
+              >
+                <ZoomIn className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                title={fullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+                onClick={toggleFullscreen}
+                className={`size-7 rounded-control inline-flex items-center justify-center transition-colors ${
+                  fullscreen ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
                 }`}
               >
-                <img src={api.attachmentURL(spaceSlug, img.id)} alt="" className="size-full object-cover" />
+                {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
               </button>
-            ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyImage}
+              disabled={copying}
+              aria-label={`Copy ${attachment.name}`}
+              className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg-2 hover:text-fg inline-flex items-center gap-1.5 font-medium transition-colors disabled:opacity-50"
+            >
+              {copying ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : copied ? (
+                <Check className="size-3.5 text-work" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <a
+              href={url}
+              download={attachment.name}
+              className="h-7 px-2.5 rounded-control bg-subtle hover:bg-hover text-fg inline-flex items-center gap-1.5 font-medium transition-colors"
+            >
+              <Download className="size-3.5" />
+              Download
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close preview"
+              className="size-7 rounded-control hover:bg-hover text-fg-3 hover:text-fg inline-flex items-center justify-center"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-        )}
+          {hasMultiple && !fullscreen && (
+            <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-dialog bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
+              {images.map((img, i) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  aria-label={`View image ${i + 1}: ${img.name}`}
+                  onClick={() => setIndex(i)}
+                  className={`size-10 rounded-control overflow-hidden border transition-all shrink-0 checkerboard-bg ${
+                    i === index ? "border-accent ring-2 ring-accent/40" : "border-line opacity-65 hover:opacity-100"
+                  }`}
+                >
+                  <img src={api.attachmentURL(spaceSlug, img.id)} alt="" className="size-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>,
     document.body,

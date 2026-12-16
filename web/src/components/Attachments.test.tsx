@@ -99,6 +99,104 @@ describe("MessageAttachments", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("pans smoothly without transition lag, clamps pan within stage bounds, and ignores backdrop click after drag", () => {
+    render(<MessageAttachments spaceSlug="studio" attachments={[img1]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    const stage = dialog.querySelector('[data-lightbox-stage="true"]') as HTMLDivElement;
+    const img = within(dialog).getByAltText("diagram.png") as HTMLImageElement;
+
+    // Mock layout dimensions: 1000x800 stage, 800x600 image at 1x.
+    Object.defineProperty(stage, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(stage, "clientHeight", { configurable: true, value: 800 });
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 800,
+      width: 1000,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    Object.defineProperty(img, "offsetWidth", { configurable: true, value: 800 });
+    Object.defineProperty(img, "offsetHeight", { configurable: true, value: 600 });
+
+    // Zoom to 2x (scaled image: 1600x1200 -> maxX = 300, maxY = 200).
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    expect(within(dialog).getByText("200%")).toBeTruthy();
+    expect(img.style.cursor).toBe("grab");
+
+    // Drag beyond bounds: should clamp to (300, -200) with no transition lag and grabbing cursor.
+    fireEvent.pointerDown(stage, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 500, clientY: 400 });
+    expect(img.style.cursor).toBe("grabbing");
+    expect(img.style.transition).toBe("none");
+
+    fireEvent.pointerMove(stage, { pointerId: 1, pointerType: "mouse", clientX: 1100, clientY: -200 });
+    expect(img.style.transform).toBe("translate3d(300px, -200px, 0) scale(2)");
+
+    fireEvent.pointerUp(stage, { pointerId: 1, pointerType: "mouse", clientX: 1100, clientY: -200 });
+    expect(img.style.cursor).toBe("grab");
+
+    // Synthetic click on stage right after a drag must not close the lightbox.
+    fireEvent.click(stage);
+    expect(screen.getByRole("dialog", { name: "diagram.png" })).toBeTruthy();
+
+    // Zooming out to 150% (scaled image: 1200x900 -> maxX = 100, maxY = 50) re-clamps pan.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom out" }));
+    expect(within(dialog).getByText("150%")).toBeTruthy();
+    expect(img.style.transform).toBe("translate3d(100px, -50px, 0) scale(1.5)");
+
+    // Plain click on empty stage backdrop closes the lightbox.
+    fireEvent.click(stage);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("zooms toward the cursor on wheel and double-click without jumping to max scale on small trackpad deltas", () => {
+    render(<MessageAttachments spaceSlug="studio" attachments={[img1]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    const stage = dialog.querySelector('[data-lightbox-stage="true"]') as HTMLDivElement;
+    const img = within(dialog).getByAltText("diagram.png") as HTMLImageElement;
+
+    Object.defineProperty(stage, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(stage, "clientHeight", { configurable: true, value: 800 });
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 800,
+      width: 1000,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    Object.defineProperty(img, "offsetWidth", { configurable: true, value: 800 });
+    Object.defineProperty(img, "offsetHeight", { configurable: true, value: 600 });
+
+    // Small trackpad wheel delta should zoom gently, not jump by 25%.
+    fireEvent.wheel(stage, { deltaY: -10, clientX: 700, clientY: 400 });
+    expect(within(dialog).getByText("102%")).toBeTruthy();
+    expect(img.style.transition).toBe("none");
+
+    // Reset, then double-click near right side (clientX=700, dx=+200 from center 500) -> zooms to 250% anchored toward right.
+    fireEvent.keyDown(window, { key: "0" });
+    fireEvent.doubleClick(img, { clientX: 700, clientY: 400 });
+    expect(within(dialog).getByText("250%")).toBeTruthy();
+    // dx=200, ratio=2.5 => nextX = 200 - 200*2.5 = -300 (within maxX = (800*2.5 - 1000)/2 = 500).
+    expect(img.style.transform).toBe("translate3d(-300px, 0px, 0) scale(2.5)");
+
+    // Second double-click resets back to 100%.
+    fireEvent.doubleClick(img, { clientX: 700, clientY: 400 });
+    expect(within(dialog).getByText("100%")).toBeTruthy();
+    expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+  });
+
   it("renders text and markdown attachments inline and opens the full preview modal from the preview button", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
