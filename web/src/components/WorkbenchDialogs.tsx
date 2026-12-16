@@ -276,7 +276,7 @@ export function JumpDialog({
   spaceSlug?: string;
   channels?: Conversation[];
   members?: Member[];
-  onSelectMessageHit?: (hit: SearchHit) => void;
+  onSelectMessageHit?: (hit: SearchHit, query: string) => void;
   onSelectArtifactHit?: (hit: ArtifactSearchHit) => void;
 }) {
   const [q, setQ] = useState("");
@@ -386,7 +386,7 @@ export function JumpDialog({
       if (!hit) return;
       pickedRef.current = true;
       onClose();
-      onSelectMessageHit?.(hit);
+      onSelectMessageHit?.(hit, q.trim());
       return;
     }
     const artHit = artifactHits[msgIdx - hits.length];

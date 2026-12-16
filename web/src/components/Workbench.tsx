@@ -75,7 +75,7 @@ import { AdminPanel, InboxView, TasksView, type AdminTab, type InboxFilter, type
 import { ChannelGroupDialog, JumpDialog, NewChannelDialog, NewSpaceDialog, ShortcutsDialog, type JumpItem } from "./WorkbenchDialogs";
 
 type MainView =
-  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string }
+  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string; focusSearchQuery?: string }
   | { kind: "inbox" }
   | { kind: "tasks" }
   | { kind: "artifacts" }
@@ -1655,6 +1655,7 @@ export function Workbench({
                   boot={boot}
                   conv={activeConv}
                   focusMessageID={mainView.focusMessageID}
+                  focusSearchQuery={mainView.focusSearchQuery}
                   activeDetail={detail}
                   onOpenDetail={setDetail}
                   onOpenConversation={handleOpenConversation}
@@ -2251,6 +2252,7 @@ export function Workbench({
                 boot={boot}
                 conv={deferredActiveConv}
                 focusMessageID={deferredMainView.focusMessageID}
+                focusSearchQuery={deferredMainView.focusSearchQuery}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
                 onOpenDetail={setDetail}
@@ -2500,7 +2502,7 @@ export function Workbench({
         onSelectArtifactHit={(hit) => {
           setDetail({ kind: "artifact", artifactID: hit.artifact_id });
         }}
-        onSelectMessageHit={(hit: SearchHit) => {
+        onSelectMessageHit={(hit: SearchHit, query: string) => {
           if (hit.conversation_kind === "artifact" && hit.artifact_id) {
             setDetail({ kind: "artifact", artifactID: hit.artifact_id });
           } else if (hit.conversation_kind === "task" && hit.task_id) {
@@ -2516,7 +2518,12 @@ export function Workbench({
               parentSlug: hit.parent_slug ?? "",
             });
           } else {
-            setMainView({ kind: "conversation", convID: hit.conversation_id, focusMessageID: hit.message_id });
+            setMainView({
+              kind: "conversation",
+              convID: hit.conversation_id,
+              focusMessageID: hit.message_id,
+              focusSearchQuery: query || undefined,
+            });
           }
         }}
         items={dialog !== "jump" ? [] : [

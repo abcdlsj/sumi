@@ -36,6 +36,7 @@ export function ConversationSearchBar({
   compact = false,
   onClose,
   onJumpToHit,
+  onQueryChange,
 }: {
   spaceSlug: string;
   convID: string;
@@ -45,6 +46,7 @@ export function ConversationSearchBar({
   compact?: boolean;
   onClose: () => void;
   onJumpToHit: (hit: SearchHit) => void;
+  onQueryChange?: (query: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -56,6 +58,12 @@ export function ConversationSearchBar({
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const onJumpRef = useRef(onJumpToHit);
   onJumpRef.current = onJumpToHit;
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
+
+  useEffect(() => {
+    onQueryChangeRef.current?.(open ? query.trim() : "");
+  }, [open, query]);
 
   // Reset state when switching conversations or closing.
   useEffect(() => {

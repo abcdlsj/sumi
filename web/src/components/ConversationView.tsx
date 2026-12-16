@@ -1113,6 +1113,8 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen,
   quickEmoji,
   readAgents,
+  searchHighlightQuery,
+  searchActive,
   onOpenDetail,
   onOpenDM,
   onReviewAgentProposal,
@@ -1149,6 +1151,8 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen: boolean;
   quickEmoji: ReactionEmoji;
   readAgents?: Member[];
+  searchHighlightQuery?: string;
+  searchActive?: boolean;
   onOpenDetail: (t: DetailTarget) => void;
   onOpenDM?: (memberID: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
@@ -1169,7 +1173,11 @@ const MessageRow = memo(function MessageRow({
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
   const openAttachmentRef = useRef<((attachmentID: string) => void) | null>(null);
   return (
-    <div data-message-id={m.id} className={animateArrival ? "animate-rise-in" : undefined}>
+    <div
+      data-message-id={m.id}
+      data-search-active={searchActive ? "true" : undefined}
+      className={animateArrival ? "animate-rise-in" : undefined}
+    >
       {showDay && <DayDivider iso={m.created_at} />}
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
@@ -1291,6 +1299,7 @@ const MessageRow = memo(function MessageRow({
                     attachments={m.attachments}
                     boot={boot}
                     selfID={boot.current_member.id}
+                    highlightQuery={searchHighlightQuery}
                     fileResolveContext={m.author_kind === "agent" ? { spaceSlug, agentID: m.author_member_id } : undefined}
                     onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
                     onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
@@ -1536,6 +1545,7 @@ export function ConversationView({
   boot,
   conv,
   focusMessageID,
+  focusSearchQuery,
   composerFocusNonce,
   activeDetail,
   onOpenDetail,
@@ -1551,6 +1561,7 @@ export function ConversationView({
   boot: BootstrapData;
   conv: Conversation;
   focusMessageID?: string;
+  focusSearchQuery?: string;
   composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
   onOpenDetail: (t: DetailTarget) => void;
@@ -1572,8 +1583,19 @@ export function ConversationView({
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
   const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [searchFocusNonce, setSearchFocusNonce] = useState(0);
   const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
+  const [dismissedFocusQuery, setDismissedFocusQuery] = useState(false);
+
+  useEffect(() => {
+    setDismissedFocusQuery(false);
+  }, [conv.id, focusMessageID, focusSearchQuery]);
+
+  useEffect(() => {
+    if (!searchOpen) setSearchQuery("");
+    else setDismissedFocusQuery(true);
+  }, [searchOpen]);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
@@ -2447,11 +2469,13 @@ export function ConversationView({
         compact={Boolean(onMobileBack)}
         onClose={() => {
           setSearchOpen(false);
+          setSearchQuery("");
           if (shouldAutoFocusComposer()) {
             composerFocusRef.current?.();
           }
         }}
         onJumpToHit={handleJumpToSearchHit}
+        onQueryChange={setSearchQuery}
       />
 
       <div className="relative flex-1 min-h-0">
@@ -2488,7 +2512,7 @@ export function ConversationView({
               />
             )
           ) : (
-            <div className="pb-7">
+            <div data-message-stream="true" className="pb-7">
               <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
               {streamEntries.map((entry) => {
                 if (entry.kind === "action_group") {
@@ -2522,6 +2546,13 @@ export function ConversationView({
                   new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS,
                 );
                 const creatingTask = creatingTaskOnMsg === m.id;
+                const activeInlineQuery =
+                  searchOpen && searchQuery.trim() !== ""
+                    ? searchQuery.trim()
+                    : !dismissedFocusQuery && focusSearchQuery?.trim() && focusMessageID === m.id
+                      ? focusSearchQuery.trim()
+                      : undefined;
+                const isSearchActiveRow = Boolean(activeInlineQuery && activeJumpID === m.id);
                 return (
                   <MessageRow
                     key={m.id}
@@ -2546,6 +2577,8 @@ export function ConversationView({
                     moreMenuOpen={moreMenuMsgID === m.id}
                     quickEmoji={quickEmoji}
                     readAgents={agentReadMap.get(m.id)}
+                    searchHighlightQuery={activeInlineQuery}
+                    searchActive={isSearchActiveRow}
                     onOpenDetail={onOpenDetail}
                     onOpenDM={onOpenDM}
                     onReviewAgentProposal={onReviewAgentProposal}

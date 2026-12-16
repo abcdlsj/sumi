@@ -1237,6 +1237,20 @@ mark[data-doc-search-match][data-active="true"] {
   background: var(--accent);
   color: var(--accent-fg);
 }
+[data-message-stream="true"] mark[data-doc-search-match] {
+  background: var(--accent-soft);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+[data-message-stream="true"] [data-search-active="true"] mark[data-doc-search-match] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--fg);
+}
 
 mark[data-artifact-annotation] {
   background: var(--busy-soft);

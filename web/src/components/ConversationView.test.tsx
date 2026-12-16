@@ -736,4 +736,67 @@ describe("live agent status and DM header details", () => {
     expect(await screen.findByText("fresh from inbox")).toBeTruthy();
     await waitFor(() => expect(markReadSpy).toHaveBeenCalledWith("studio", conv.id, 3));
   });
+
+  it("highlights matching text inline in the message stream during conversation search and global search jump", async () => {
+    messages = [
+      msg(1, sam, "Deploy the lightbox zoom patch"),
+      msg(2, sam, "Another unrelated note"),
+    ];
+    vi.spyOn(api, "searchMessages").mockResolvedValue({
+      hits: [
+        {
+          message_id: "msg-1",
+          conversation_id: conv.id,
+          conversation_kind: "public",
+          conversation_title: "#engineering",
+          author_member_id: sam.id,
+          author_display_name: "Sam",
+          author_kind: "human",
+          snippet: "Deploy the lightbox zoom patch",
+          seq: 1,
+          created_at: "2026-11-19T10:01:00Z",
+        },
+      ],
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <ConversationView
+          spaceSlug="studio"
+          boot={boot}
+          conv={conv}
+          focusMessageID="msg-1"
+          focusSearchQuery="zoom"
+          onOpenDetail={vi.fn()}
+          onOpenConversation={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Global search jump highlights "zoom" inline inside the focused message stream.
+    await waitFor(() => {
+      const marks = container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]');
+      expect(marks.length).toBe(1);
+      expect(marks[0].textContent).toBe("zoom");
+    });
+
+    // Open in-conversation search, type "lightbox", verify inline highlight + active row marker.
+    fireEvent.click(screen.getByRole("button", { name: /Search in conversation/ }));
+    const searchInput = screen.getByPlaceholderText("Search in #engineering…");
+    fireEvent.change(searchInput, { target: { value: "lightbox" } });
+
+    await waitFor(() => {
+      const marks = container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]');
+      expect(marks.length).toBe(1);
+      expect(marks[0].textContent).toBe("lightbox");
+      expect(container.querySelector('[data-message-id="msg-1"]')?.getAttribute("data-search-active")).toBe("true");
+    });
+
+    // Closing search clears inline highlights.
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]').length).toBe(0);
+    });
+  });
 });
