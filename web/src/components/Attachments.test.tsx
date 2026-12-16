@@ -7,6 +7,7 @@ import { installWindowCloseHandler } from "../shell";
 import {
   formatAttachmentPlaceholder,
   insertAttachmentPlaceholders,
+  isAudio,
   isVideo,
   MessageAttachments,
   removeAttachmentPlaceholder,
@@ -562,6 +563,37 @@ describe("closing overlays with the window shortcut", () => {
     // Unsupported codec errors fall back cleanly to a download prompt.
     fireEvent.error(inlineVideo!);
     expect(screen.getByText("Preview unavailable in this browser.")).toBeTruthy();
+  });
+
+  it("detects and renders inline audio players for mp3 and common audio attachments", () => {
+    expect(isAudio("audio/mpeg", "podcast.mp3")).toBe(true);
+    expect(isAudio("audio/wav", "clip.wav")).toBe(true);
+    expect(isAudio("audio/mp4", "voice.m4a")).toBe(true);
+    expect(isAudio("application/octet-stream", "voice.mp3")).toBe(true);
+    expect(isAudio("application/octet-stream", "archive.zip")).toBe(false);
+
+    const mp3Att: Attachment = {
+      id: "att-aud-1",
+      space_id: "s",
+      uploader_member_id: "m1",
+      name: "briefing.mp3",
+      media_type: "audio/mpeg",
+      size_bytes: 512_000,
+      created_at: "2026-12-16T05:45:00Z",
+    };
+
+    const { container } = render(<MessageAttachments spaceSlug="studio" attachments={[mp3Att]} />);
+    const audio = container.querySelector("audio");
+    expect(audio).toBeTruthy();
+    expect(audio?.getAttribute("src")).toBe("/api/v1/spaces/studio/attachments/att-aud-1");
+    expect(audio?.getAttribute("preload")).toBe("metadata");
+    expect(audio?.hasAttribute("controls")).toBe(true);
+    expect(screen.getByRole("link", { name: "Download briefing.mp3" }).getAttribute("href")).toBe(
+      "/api/v1/spaces/studio/attachments/att-aud-1",
+    );
+
+    fireEvent.error(audio!);
+    expect(screen.getByText("Playback unavailable in this browser.")).toBeTruthy();
   });
 });
 

@@ -54,8 +54,9 @@ export function LocalFilePreviewModal({
   const hasPreviewToggle = md || html;
   const lang = languageFromPath(name);
   const isImage = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("image/"));
-  const showingHtmlPreview = Boolean(file && !file.binary && !isImage && html && viewMode === "preview");
-  const canSearch = Boolean(file && !file.binary && !isImage && !showingHtmlPreview && !loading && !error);
+  const isAudio = Boolean(file && file.encoding === "base64" && file.mime_type?.startsWith("audio/"));
+  const showingHtmlPreview = Boolean(file && !file.binary && !isImage && !isAudio && html && viewMode === "preview");
+  const canSearch = Boolean(file && !file.binary && !isImage && !isAudio && !showingHtmlPreview && !loading && !error);
 
   const search = useDocumentSearch({
     enabled: canSearch,
@@ -235,7 +236,7 @@ export function LocalFilePreviewModal({
               </button>
             )}
 
-            {file && !file.binary && !isImage && (
+            {file && !file.binary && !isImage && !isAudio && (
               <button
                 type="button"
                 onClick={copyContent}
@@ -283,6 +284,15 @@ export function LocalFilePreviewModal({
           ) : file?.binary ? (
             <div className="p-8 text-center text-footnote text-fg-3 font-mono">
               Binary file ({formatBytes(file.size)}) cannot be previewed as text.
+            </div>
+          ) : isAudio && file ? (
+            <div className="p-8 flex flex-col items-center justify-center gap-3">
+              <audio
+                src={`data:${file.mime_type};base64,${file.content}`}
+                controls
+                aria-label={`Play ${name}`}
+                className="w-full max-w-md"
+              />
             </div>
           ) : isImage && file ? (
             <div className="p-6 flex items-center justify-center">

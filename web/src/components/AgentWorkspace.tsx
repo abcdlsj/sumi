@@ -465,7 +465,16 @@ export function AgentWorkspace({
               <div className="text-callout font-medium text-fg-2">Binary file</div>
               <div className="mt-1 text-footnote text-fg-4">Preview is not available for binary files.</div>
             </div>
-          ) : fileContent?.encoding === "base64" && fileContent.mime_type ? (
+          ) : fileContent?.encoding === "base64" && fileContent.mime_type?.startsWith("audio/") ? (
+            <div className="p-6 flex items-center justify-center min-h-[160px]">
+              <audio
+                src={`data:${fileContent.mime_type};base64,${fileContent.content}`}
+                controls
+                aria-label={`Play ${fileName}`}
+                className="w-full max-w-md"
+              />
+            </div>
+          ) : fileContent?.encoding === "base64" && fileContent.mime_type?.startsWith("image/") ? (
             <div className="p-4 flex items-center justify-center min-h-[200px]">
               <button
                 type="button"

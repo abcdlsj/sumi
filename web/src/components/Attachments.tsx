@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Film, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
+import { AudioLines, Check, ChevronLeft, ChevronRight, Code2, Copy, Download, FileText, Film, Loader2, Maximize2, Minimize2, Paperclip, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api, type Attachment } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
 import { useIsMobile } from "../mobile";
@@ -20,6 +20,19 @@ const MAX_INLINE_PREVIEW_BYTES = 1024 * 1024;
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif"]);
 const VIDEO_EXTS = new Set(["mp4", "m4v", "webm", "mov"]);
 const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "aac", "flac"]);
+const AUDIO_MIME_TYPES = new Set([
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/ogg",
+  "audio/aac",
+  "audio/flac",
+  "audio/webm",
+]);
 
 export function isImage(mediaType: string, name?: string): boolean {
   if (mediaType.startsWith("image/")) return true;
@@ -34,6 +47,15 @@ export function isVideo(mediaType: string, name?: string): boolean {
   if (VIDEO_MIME_TYPES.has(norm)) return true;
   if (name && (!norm || norm === "application/octet-stream")) {
     return VIDEO_EXTS.has(fileExtension(name));
+  }
+  return false;
+}
+
+export function isAudio(mediaType: string, name?: string): boolean {
+  const norm = mediaType.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (AUDIO_MIME_TYPES.has(norm) || norm.startsWith("audio/")) return true;
+  if (name && (!norm || norm === "application/octet-stream")) {
+    return AUDIO_EXTS.has(fileExtension(name));
   }
   return false;
 }
@@ -78,7 +100,7 @@ export function HtmlPreview({
 }
 
 export function isPreviewableDocument(a: Attachment): boolean {
-  if (isImage(a.media_type, a.name) || isVideo(a.media_type, a.name)) return false;
+  if (isImage(a.media_type, a.name) || isVideo(a.media_type, a.name) || isAudio(a.media_type, a.name)) return false;
   if (a.media_type.startsWith("text/")) return true;
   if (a.media_type === "application/json" || a.media_type === "application/xml" || a.media_type === "application/javascript") return true;
   return PREVIEWABLE_EXTS.has(fileExtension(a.name));
@@ -309,6 +331,8 @@ export function AttachmentDraftRow({
             />
           ) : isVideo(a.media_type, a.name) ? (
             <Film className="size-4 text-fg-3 shrink-0 ml-0.5" />
+          ) : isAudio(a.media_type, a.name) ? (
+            <AudioLines className="size-4 text-fg-3 shrink-0 ml-0.5" />
           ) : (
             <FileText className="size-4 text-fg-3 shrink-0 ml-0.5" />
           )}
@@ -1758,6 +1782,74 @@ function VideoPreviewModal({
   );
 }
 
+/** Inline audio player card for mp3/wav/m4a/ogg/aac/flac attachments with metadata-only preload. */
+function InlineAudioCard({
+  spaceSlug,
+  attachment,
+  indexBadge,
+}: {
+  spaceSlug: string;
+  attachment: Attachment;
+  indexBadge?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  const url = api.attachmentURL(spaceSlug, attachment.id);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [attachment.id]);
+
+  return (
+    <div
+      data-audio-attachment-id={attachment.id}
+      className="border border-line rounded-container overflow-hidden max-w-[460px] bg-card hover:border-line-strong transition-colors"
+    >
+      <div className="h-9 px-3 border-b border-line bg-subtle/60 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {indexBadge !== undefined && (
+            <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
+          )}
+          <AudioLines className="size-3.5 text-fg-3 shrink-0" />
+          <span className="text-footnote font-medium text-fg truncate">{attachment.name}</span>
+          <span className="tabular text-caption text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+        </div>
+        <a
+          href={url}
+          download={attachment.name}
+          title={`Download ${attachment.name}`}
+          aria-label={`Download ${attachment.name}`}
+          className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center shrink-0"
+        >
+          <Download className="size-3.5" />
+        </a>
+      </div>
+      {failed ? (
+        <div className="px-3.5 py-2.5 text-footnote text-fg-3 flex items-center justify-between gap-2">
+          <span>Playback unavailable in this browser.</span>
+          <a
+            href={url}
+            download={attachment.name}
+            className="text-accent hover:underline underline-offset-2 shrink-0"
+          >
+            Download
+          </a>
+        </div>
+      ) : (
+        <div className="px-3 py-2 bg-card">
+          <audio
+            src={url}
+            controls
+            preload="metadata"
+            aria-label={`Play ${attachment.name}`}
+            onError={() => setFailed(true)}
+            className="w-full h-9 block"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Inline preview card for small video attachments (mp4/webm/mov) with metadata-only preload and expand modal. */
 function InlineVideoCard({
   spaceSlug,
@@ -2090,8 +2182,13 @@ export function MessageAttachments({
 
   const images = (attachments ?? []).filter((a) => isImage(a.media_type, a.name));
   const videos = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && isVideo(a.media_type, a.name));
-  const previewableDocs = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && isPreviewableDocument(a));
-  const otherFiles = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && !isPreviewableDocument(a));
+  const audios = (attachments ?? []).filter((a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && isAudio(a.media_type, a.name));
+  const previewableDocs = (attachments ?? []).filter(
+    (a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && !isAudio(a.media_type, a.name) && isPreviewableDocument(a),
+  );
+  const otherFiles = (attachments ?? []).filter(
+    (a) => !isImage(a.media_type, a.name) && !isVideo(a.media_type, a.name) && !isAudio(a.media_type, a.name) && !isPreviewableDocument(a),
+  );
 
   useEffect(() => {
     if (!openAttachmentRef) return;
@@ -2106,6 +2203,16 @@ export function MessageAttachments({
       if (video) {
         captureScroll();
         setVideoPreview(video);
+        return;
+      }
+      const audio = audios.find((a) => a.id === attachmentID);
+      if (audio) {
+        const audioEl = rootRef.current?.querySelector<HTMLAudioElement>(`[data-audio-attachment-id="${audio.id}"] audio`);
+        if (audioEl) {
+          audioEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          if (audioEl.paused) void audioEl.play().catch(() => {});
+          else audioEl.pause();
+        }
         return;
       }
       const doc = previewableDocs.find((a) => a.id === attachmentID);
@@ -2125,7 +2232,7 @@ export function MessageAttachments({
     return () => {
       openAttachmentRef.current = null;
     };
-  }, [openAttachmentRef, spaceSlug, images, videos, previewableDocs, otherFiles, captureScroll]);
+  }, [openAttachmentRef, spaceSlug, images, videos, audios, previewableDocs, otherFiles, captureScroll]);
 
   if (!attachments || attachments.length === 0) return null;
   const showIndices = Boolean(showIndexBadges || attachments.length > 1);
@@ -2164,6 +2271,18 @@ export function MessageAttachments({
                 captureScroll();
                 setVideoPreview(a);
               }}
+            />
+          ))}
+        </div>
+      )}
+      {audios.length > 0 && (
+        <div className="space-y-2">
+          {audios.map((a) => (
+            <InlineAudioCard
+              key={a.id}
+              spaceSlug={spaceSlug}
+              attachment={a}
+              indexBadge={showIndices ? indexById.get(a.id) : undefined}
             />
           ))}
         </div>

@@ -271,4 +271,31 @@ func TestAttachmentInfersSafeImageMediaTypeFromOctetStream(t *testing.T) {
 	if string(rangeBody) != "0123" {
 		t.Fatalf("expected range body %q, got %q", "0123", string(rangeBody))
 	}
+
+	// Safe audio extensions (e.g. mp3) should infer audio MIME types and support HTTP Range requests without gzip.
+	mp3Att := uploadOctetStream("voice.mp3", "ID3audio01234567")
+	if mp3Att["media_type"] != "audio/mpeg" {
+		t.Fatalf("expected inferred audio/mpeg, got %v", mp3Att["media_type"])
+	}
+	audioReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/spaces/studio/attachments/"+mp3Att["id"].(string), nil)
+	audioReq.Header.Set("Range", "bytes=0-2")
+	audioReq.Header.Set("Accept-Encoding", "gzip")
+	audioResp, err := human.Do(audioReq)
+	if err != nil {
+		t.Fatalf("range download mp3: %v", err)
+	}
+	defer audioResp.Body.Close()
+	if audioResp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("expected 206 Partial Content for audio range request, got %d", audioResp.StatusCode)
+	}
+	if ct := audioResp.Header.Get("Content-Type"); ct != "audio/mpeg" {
+		t.Fatalf("expected Content-Type audio/mpeg, got %q", ct)
+	}
+	if ce := audioResp.Header.Get("Content-Encoding"); ce != "" {
+		t.Fatalf("expected audio attachment response to bypass gzip, got Content-Encoding=%q", ce)
+	}
+	audioBody, _ := io.ReadAll(audioResp.Body)
+	if string(audioBody) != "ID3" {
+		t.Fatalf("expected range body %q, got %q", "ID3", string(audioBody))
+	}
 }

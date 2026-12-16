@@ -41,6 +41,25 @@ var workspaceImageMIME = map[string]string{
 	".avif": "image/avif",
 }
 
+var workspaceAudioMIME = map[string]string{
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".m4a":  "audio/mp4",
+	".ogg":  "audio/ogg",
+	".aac":  "audio/aac",
+	".flac": "audio/flac",
+}
+
+func workspaceMediaMIME(ext string) (string, bool) {
+	if m, ok := workspaceImageMIME[ext]; ok {
+		return m, true
+	}
+	if m, ok := workspaceAudioMIME[ext]; ok {
+		return m, true
+	}
+	return "", false
+}
+
 func isSecretWorkspaceFile(name string) bool {
 	lower := strings.ToLower(name)
 	if lower == ".env" || strings.HasPrefix(lower, ".env.") {
@@ -284,9 +303,9 @@ func readWorkspaceFile(workDir, relPath string) (*domain.WorkspaceFileContent, e
 	}
 
 	ext := strings.ToLower(path.Ext(baseName))
-	mimeType, isImage := workspaceImageMIME[ext]
+	mimeType, isMedia := workspaceMediaMIME(ext)
 	limit := int64(maxWorkspaceTextBytes)
-	if isImage {
+	if isMedia {
 		limit = int64(maxWorkspaceImageBytes)
 	}
 	if fInfo.Size() > limit {
@@ -311,7 +330,7 @@ func readWorkspaceFile(workDir, relPath string) (*domain.WorkspaceFileContent, e
 		Size:    int64(len(data)),
 		MtimeMs: fInfo.ModTime().UnixMilli(),
 	}
-	if isImage {
+	if isMedia {
 		res.Binary = false
 		res.MimeType = mimeType
 		res.Encoding = "base64"
@@ -449,7 +468,7 @@ func statScopedFile(rootReal, relPath string, local bool) (string, bool) {
 	}
 	ext := strings.ToLower(path.Ext(baseName))
 	limit := int64(maxWorkspaceTextBytes)
-	if _, isImage := workspaceImageMIME[ext]; isImage {
+	if _, isMedia := workspaceMediaMIME(ext); isMedia {
 		limit = int64(maxWorkspaceImageBytes)
 	}
 	if info.Size() > limit {
