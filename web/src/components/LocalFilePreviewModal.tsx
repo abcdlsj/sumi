@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Code2, Copy, Eye, FileText, Maximize2, Minimize2, Search, X } from "lucide-react";
 import { api, type WorkspaceFileContent } from "../api";
 import { pushLayer, releaseLayer } from "../layers";
-import { HtmlPreview, isHtmlFile } from "./Attachments";
+import { HtmlPreview, ImageLightbox, isHtmlFile } from "./Attachments";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { DocumentSearchBar, useDocumentSearch } from "./DocumentSearchBar";
 import { MessageBody } from "./MessageBody";
@@ -70,6 +70,7 @@ export function LocalFilePreviewModal({
   fullscreenRef.current = isFullscreen;
 
   useEffect(() => {
+    if (isImage) return;
     const token = pushLayer(() => onCloseRef.current());
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -89,7 +90,7 @@ export function LocalFilePreviewModal({
       window.removeEventListener("keydown", onKey);
       releaseLayer(token);
     };
-  }, []);
+  }, [isImage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +132,22 @@ export function LocalFilePreviewModal({
       setCopiedPath(true);
       window.setTimeout(() => setCopiedPath(false), 1500);
     });
+  }
+
+  if (isImage && file) {
+    return (
+      <ImageLightbox
+        items={[
+          {
+            id: displayPath,
+            name,
+            url: `data:${file.mime_type};base64,${file.content}`,
+            sizeBytes: file.size,
+          },
+        ]}
+        onClose={onClose}
+      />
+    );
   }
 
   return createPortal(

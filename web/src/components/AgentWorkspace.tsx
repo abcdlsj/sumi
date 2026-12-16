@@ -35,7 +35,7 @@ import {
   type WorkspaceFileNode,
 } from "../api";
 import { useSpellCheckAttr } from "../preferences";
-import { HtmlPreview, isHtmlFile } from "./Attachments";
+import { HtmlPreview, ImageLightbox, isHtmlFile } from "./Attachments";
 import { CodeBlock, languageFromPath } from "./CodeHighlight";
 import { MessageBody } from "./MessageBody";
 import { ResizeHandle } from "./Resize";
@@ -133,6 +133,7 @@ export function AgentWorkspace({
   const [loadingDirs, setLoadingDirs] = useState<Record<string, boolean>>({});
   const [rootLoading, setRootLoading] = useState(true);
   const [rootError, setRootError] = useState<string | null>(null);
+  const [imageLightboxOpen, setImageLightboxOpen] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<WorkspaceFileContent | null>(null);
@@ -466,11 +467,35 @@ export function AgentWorkspace({
             </div>
           ) : fileContent?.encoding === "base64" && fileContent.mime_type ? (
             <div className="p-4 flex items-center justify-center min-h-[200px]">
-              <img
-                src={`data:${fileContent.mime_type};base64,${fileContent.content}`}
-                alt={fileName}
-                className="max-w-full max-h-[65vh] rounded-container border border-line object-contain bg-card"
-              />
+              <button
+                type="button"
+                onClick={() => setImageLightboxOpen(true)}
+                title={`Zoom ${fileName}`}
+                aria-label={`Preview ${fileName}`}
+                className="group/wsimg relative inline-block rounded-container border border-line overflow-hidden checkerboard-bg hover:border-line-strong transition-colors cursor-zoom-in"
+              >
+                <img
+                  src={`data:${fileContent.mime_type};base64,${fileContent.content}`}
+                  alt={fileName}
+                  className="max-w-full max-h-[65vh] object-contain block"
+                />
+                <span className="pointer-events-none absolute top-2 right-2 size-7 rounded-control bg-card/90 border border-line-strong text-fg-2 shadow-sm inline-flex items-center justify-center opacity-0 group-hover/wsimg:opacity-100 transition-opacity">
+                  <Maximize2 className="size-3.5" />
+                </span>
+              </button>
+              {imageLightboxOpen && (
+                <ImageLightbox
+                  items={[
+                    {
+                      id: selectedFile ?? fileName,
+                      name: fileName,
+                      url: `data:${fileContent.mime_type};base64,${fileContent.content}`,
+                      sizeBytes: fileContent.size,
+                    },
+                  ]}
+                  onClose={() => setImageLightboxOpen(false)}
+                />
+              )}
             </div>
           ) : showingHtmlPreview && fileContent ? (
             <HtmlPreview title={fileName} html={fileContent.content} />

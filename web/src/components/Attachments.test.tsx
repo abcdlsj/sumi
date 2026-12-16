@@ -197,6 +197,53 @@ describe("MessageAttachments", () => {
     expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
   });
 
+  it("supports 1:1 actual pixel zoom and dynamic max scale for tall annotated comparison images", () => {
+    render(<MessageAttachments spaceSlug="studio" attachments={[img1]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    const stage = dialog.querySelector('[data-lightbox-stage="true"]') as HTMLDivElement;
+    const img = within(dialog).getByAltText("diagram.png") as HTMLImageElement;
+
+    // Simulate a tall 1200x4800 annotated comparison image fitted to 200x800 in a 1200x800 stage (actual ratio = 6x).
+    Object.defineProperty(stage, "clientWidth", { configurable: true, value: 1200 });
+    Object.defineProperty(stage, "clientHeight", { configurable: true, value: 800 });
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1200,
+      bottom: 800,
+      width: 1200,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    Object.defineProperty(img, "offsetWidth", { configurable: true, value: 200 });
+    Object.defineProperty(img, "offsetHeight", { configurable: true, value: 800 });
+    Object.defineProperty(img, "naturalWidth", { configurable: true, value: 1200 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, value: 4800 });
+    fireEvent.load(img);
+
+    expect(within(dialog).getByText("1200×4800")).toBeTruthy();
+
+    // Clicking 1:1 jumps straight to 600% (1:1 native pixels), and clicking again returns to Fit (100%).
+    const actualBtn = within(dialog).getByRole("button", { name: "Actual size (1:1)" });
+    fireEvent.click(actualBtn);
+    expect(within(dialog).getByText("600%")).toBeTruthy();
+    expect(actualBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Dynamic max scale allows zooming even past 800% to inspect fine annotations.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    expect(within(dialog).getByText("810%")).toBeTruthy();
+
+    // Pressing "1" returns to 1:1 (600%), and pressing "1" again returns to 100%.
+    fireEvent.keyDown(window, { key: "1" });
+    expect(within(dialog).getByText("600%")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "1" });
+    expect(within(dialog).getByText("100%")).toBeTruthy();
+  });
+
   it("renders text and markdown attachments inline and opens the full preview modal from the preview button", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,

@@ -332,20 +332,26 @@ export function AttachmentDraftRow({
 const LIGHTBOX_MIN_SCALE = 1;
 const LIGHTBOX_MAX_SCALE = 8;
 
-function ImageLightbox({
-  spaceSlug,
-  images,
-  initialIndex,
+export interface LightboxImage {
+  id: string;
+  name: string;
+  url: string;
+  sizeBytes?: number;
+}
+
+export function ImageLightbox({
+  items,
+  initialIndex = 0,
   onClose,
 }: {
-  spaceSlug: string;
-  images: Attachment[];
-  initialIndex: number;
+  items: LightboxImage[];
+  initialIndex?: number;
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [animateTransform, setAnimateTransform] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -384,9 +390,24 @@ function ImageLightbox({
   onCloseRef.current = onClose;
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
-  const attachment = images[index] ?? images[0];
-  const hasMultiple = images.length > 1;
-  const currentUrl = attachment ? api.attachmentURL(spaceSlug, attachment.id) : "";
+  const attachment = items[index] ?? items[0];
+  const hasMultiple = items.length > 1;
+  const currentUrl = attachment?.url ?? "";
+
+  const getActualPixelScale = useCallback((): number => {
+    const img = imgRef.current;
+    if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return 2;
+    const baseW = img.offsetWidth;
+    const baseH = img.offsetHeight;
+    if (baseW <= 0 || baseH <= 0) return 2;
+    const ratio = Math.max(img.naturalWidth / baseW, img.naturalHeight / baseH);
+    return Math.max(1, Number(ratio.toFixed(3)));
+  }, []);
+
+  const getMaxScale = useCallback((): number => {
+    const actual = getActualPixelScale();
+    return Math.max(LIGHTBOX_MAX_SCALE, Number((actual * 3).toFixed(2)));
+  }, [getActualPixelScale]);
 
   // Keep pan within stage bounds whenever layout dimensions are known; preserve raw pan in zero-sized test/pre-layout states.
   const clampPan = useCallback((x: number, y: number, nextScale: number): { x: number; y: number } => {
@@ -413,7 +434,8 @@ function ImageLightbox({
     (nextScaleRaw: number, anchor?: { clientX: number; clientY: number }, animate = false) => {
       const prevScale = scaleRef.current;
       const prevPan = panRef.current;
-      const bounded = Math.max(LIGHTBOX_MIN_SCALE, Math.min(LIGHTBOX_MAX_SCALE, Number(nextScaleRaw.toFixed(3))));
+      const maxScale = getMaxScale();
+      const bounded = Math.max(LIGHTBOX_MIN_SCALE, Math.min(maxScale, Number(nextScaleRaw.toFixed(3))));
       const nextScale = bounded <= 1.01 ? 1 : bounded;
 
       let nextX = prevPan.x;
@@ -444,8 +466,29 @@ function ImageLightbox({
       setScale(nextScale);
       setPan(clamped);
     },
-    [clampPan],
+    [clampPan, getMaxScale],
   );
+
+  const stepZoomIn = useCallback(() => {
+    const s = scaleRef.current;
+    const step = s < 2 ? 0.5 : Math.max(0.5, Number((s * 0.35).toFixed(1)));
+    applyZoom(s + step, undefined, true);
+  }, [applyZoom]);
+
+  const stepZoomOut = useCallback(() => {
+    const s = scaleRef.current;
+    const step = s <= 2.5 ? 0.5 : Math.max(0.5, Number((s * 0.28).toFixed(1)));
+    applyZoom(s - step, undefined, true);
+  }, [applyZoom]);
+
+  const toggleActualSize = useCallback(() => {
+    const target = Math.max(1.5, getActualPixelScale());
+    if (Math.abs(scaleRef.current - target) < 0.05) {
+      applyZoom(1, undefined, true);
+    } else {
+      applyZoom(target, undefined, true);
+    }
+  }, [applyZoom, getActualPixelScale]);
 
   const nudgePan = useCallback(
     (dx: number, dy: number) => {
@@ -467,6 +510,14 @@ function ImageLightbox({
       setPan(clamped);
     }
   }, [clampPan]);
+
+  const handleImageLoad = useCallback(() => {
+    const img = imgRef.current;
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+    }
+    reclampPan();
+  }, [reclampPan]);
 
   const enterFullscreen = useCallback(() => {
     setFullscreen(true);
@@ -553,6 +604,7 @@ function ImageLightbox({
 
   useEffect(() => {
     resetZoom(false);
+    setNaturalSize(null);
     setCopied(false);
   }, [index, resetZoom]);
 
@@ -586,9 +638,9 @@ function ImageLightbox({
         if (scaleRef.current > 1.01) {
           e.preventDefault();
           nudgePan(-80, 0);
-        } else if (index < images.length - 1) {
+        } else if (index < items.length - 1) {
           e.preventDefault();
-          setIndex((i) => Math.min(images.length - 1, i + 1));
+          setIndex((i) => Math.min(items.length - 1, i + 1));
         }
       } else if (e.key === "ArrowUp" && scaleRef.current > 1.01) {
         e.preventDefault();
@@ -598,8 +650,10 @@ function ImageLightbox({
         nudgePan(0, -80);
       } else if (e.key === "0") {
         resetZoom(true);
+      } else if (e.key === "1") {
+        toggleActualSize();
       } else if (e.key === "+" || e.key === "=") {
-        applyZoom(scaleRef.current + 0.5, undefined, true);
+        stepZoomIn();
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
         const selectedText = window.getSelection?.()?.toString() ?? "";
         if (!selectedText) {
@@ -607,12 +661,12 @@ function ImageLightbox({
           handleCopyImage();
         }
       } else if (e.key === "-") {
-        applyZoom(scaleRef.current - 0.5, undefined, true);
+        stepZoomOut();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, images.length, handleCopyImage, exitFullscreen, toggleFullscreen, applyZoom, nudgePan, resetZoom]);
+  }, [index, items.length, handleCopyImage, exitFullscreen, toggleFullscreen, nudgePan, resetZoom, stepZoomIn, stepZoomOut, toggleActualSize]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -680,7 +734,7 @@ function ImageLightbox({
         e.preventDefault();
         const p = pinchRef.current;
         const ratio = touchDist(e.touches) / p.startDist;
-        const nextScaleRaw = Math.min(LIGHTBOX_MAX_SCALE, Math.max(LIGHTBOX_MIN_SCALE, p.startScale * ratio));
+        const nextScaleRaw = Math.min(getMaxScale(), Math.max(LIGHTBOX_MIN_SCALE, p.startScale * ratio));
         const nextScale = nextScaleRaw <= 1.01 ? 1 : Number(nextScaleRaw.toFixed(3));
         const mid = touchMid(e.touches);
         let nextX = 0;
@@ -722,7 +776,7 @@ function ImageLightbox({
       overlay.removeEventListener("touchend", handleTouchEnd);
       overlay.removeEventListener("touchcancel", handleTouchEnd);
     };
-  }, [applyZoom, clampPan]);
+  }, [applyZoom, clampPan, getMaxScale]);
 
   useSwipeDownDismiss(overlayRef, contentRef, {
     enabled: mobileTouch && scale <= 1,
@@ -731,7 +785,7 @@ function ImageLightbox({
       if (fullscreenRef.current) exitFullscreen();
       onCloseRef.current();
     },
-    onSwipeLeft: hasMultiple ? () => setIndex((i) => Math.min(images.length - 1, i + 1)) : undefined,
+    onSwipeLeft: hasMultiple ? () => setIndex((i) => Math.min(items.length - 1, i + 1)) : undefined,
     onSwipeRight: hasMultiple ? () => setIndex((i) => Math.max(0, i - 1)) : undefined,
   });
 
@@ -804,13 +858,17 @@ function ImageLightbox({
     if (scaleRef.current > 1.01) {
       resetZoom(true);
     } else {
-      applyZoom(2.5, { clientX: e.clientX, clientY: e.clientY }, true);
+      const target = Math.min(getMaxScale(), Math.max(2.5, getActualPixelScale()));
+      applyZoom(target, { clientX: e.clientX, clientY: e.clientY }, true);
     }
   }
 
   if (!attachment) return null;
-  const url = api.attachmentURL(spaceSlug, attachment.id);
+  const url = attachment.url;
   const zoomed = scale > 1.01;
+  const maxScale = getMaxScale();
+  const actualScaleTarget = Math.max(1.5, getActualPixelScale());
+  const atActualSize = Math.abs(scale - actualScaleTarget) < 0.05 && zoomed;
 
   return createPortal(
     <div
@@ -847,11 +905,11 @@ function ImageLightbox({
           </button>
           <button
             type="button"
-            disabled={index === images.length - 1}
+            disabled={index === items.length - 1}
             aria-label="Next image"
             onClick={(e) => {
               e.stopPropagation();
-              setIndex((i) => Math.min(images.length - 1, i + 1));
+              setIndex((i) => Math.min(items.length - 1, i + 1));
             }}
             className={`fixed right-5 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-card/90 border border-line text-fg shadow-md flex items-center justify-center hover:bg-card disabled:opacity-30 transition-opacity ${
               dragging ? "pointer-events-none opacity-0" : fullscreen ? "opacity-40 hover:opacity-100" : ""
@@ -892,7 +950,7 @@ function ImageLightbox({
             src={url}
             alt={attachment.name}
             draggable={false}
-            onLoad={reclampPan}
+            onLoad={handleImageLoad}
             onClick={(e) => {
               if (didDragRef.current) {
                 didDragRef.current = false;
@@ -932,17 +990,24 @@ function ImageLightbox({
             <span className="font-medium text-fg truncate max-w-[260px]">{attachment.name}</span>
             {hasMultiple && (
               <span className="font-mono tabular text-caption text-fg-3 shrink-0">
-                {index + 1} / {images.length}
+                {index + 1} / {items.length}
               </span>
             )}
-            <span className="tabular text-fg-3 shrink-0">{formatBytes(attachment.size_bytes)}</span>
+            {naturalSize && (
+              <span className="font-mono tabular text-caption text-fg-4 shrink-0">
+                {naturalSize.w}×{naturalSize.h}
+              </span>
+            )}
+            {attachment.sizeBytes !== undefined && (
+              <span className="tabular text-fg-3 shrink-0">{formatBytes(attachment.sizeBytes)}</span>
+            )}
             <span className="w-px h-4 bg-line shrink-0" />
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 aria-label="Zoom out"
                 disabled={scale <= 1}
-                onClick={() => applyZoom(scaleRef.current - 0.5, undefined, true)}
+                onClick={stepZoomOut}
                 className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
               >
                 <ZoomOut className="size-3.5" />
@@ -950,6 +1015,7 @@ function ImageLightbox({
               <button
                 type="button"
                 aria-label="Reset zoom"
+                title="Fit to screen (0)"
                 onClick={() => resetZoom(true)}
                 className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
               >
@@ -959,11 +1025,23 @@ function ImageLightbox({
               <button
                 type="button"
                 aria-label="Zoom in"
-                disabled={scale >= LIGHTBOX_MAX_SCALE}
-                onClick={() => applyZoom(scaleRef.current + 0.5, undefined, true)}
+                disabled={scale >= maxScale}
+                onClick={stepZoomIn}
                 className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
               >
                 <ZoomIn className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Actual size (1:1)"
+                aria-pressed={atActualSize}
+                title={atActualSize ? "Fit to screen (0)" : "Actual size 1:1 (1)"}
+                onClick={toggleActualSize}
+                className={`h-7 px-1.5 rounded-control font-mono tabular text-caption inline-flex items-center justify-center transition-colors ${
+                  atActualSize ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
+                }`}
+              >
+                1:1
               </button>
               <button
                 type="button"
@@ -1012,7 +1090,7 @@ function ImageLightbox({
           </div>
           {hasMultiple && !fullscreen && (
             <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-dialog bg-card/90 border border-line max-w-[80vw] overflow-x-auto">
-              {images.map((img, i) => (
+              {items.map((img, i) => (
                 <button
                   key={img.id}
                   type="button"
@@ -1022,7 +1100,7 @@ function ImageLightbox({
                     i === index ? "border-accent ring-2 ring-accent/40" : "border-line opacity-65 hover:opacity-100"
                   }`}
                 >
-                  <img src={api.attachmentURL(spaceSlug, img.id)} alt="" className="size-full object-cover" />
+                  <img src={img.url} alt="" className="size-full object-cover" />
                 </button>
               ))}
             </div>
@@ -1976,8 +2054,12 @@ export function MessageAttachments({
       )}
       {imagePreviewIdx !== null && (
         <ImageLightbox
-          spaceSlug={spaceSlug}
-          images={images}
+          items={images.map((img) => ({
+            id: img.id,
+            name: img.name,
+            url: api.attachmentURL(spaceSlug, img.id),
+            sizeBytes: img.size_bytes,
+          }))}
           initialIndex={imagePreviewIdx}
           onClose={closeImagePreview}
         />
