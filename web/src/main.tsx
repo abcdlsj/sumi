@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { TooltipHost } from "./components/TooltipHost";
 import { ToastProvider } from "./components/ui";
+import { installMobileViewportSync } from "./mobile";
 import { capturePairingFromURL } from "./pairing";
 import { applySpellCheck, applyTypographyPreferences } from "./preferences";
 import {
@@ -40,6 +41,7 @@ installContextMenuGuard();
 installExternalLinkHandler();
 installWindowCloseHandler();
 installDesktopBrowserGuards();
+installMobileViewportSync();
 
 // Gate focus rings by input modality: pointer clicks stay quiet, keyboard navigation stays crisp.
 window.addEventListener("pointerdown", () => {

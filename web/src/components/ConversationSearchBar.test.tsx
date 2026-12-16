@@ -80,6 +80,7 @@ describe("ConversationSearchBar", () => {
     const searchSpy = vi.spyOn(api, "searchMessages").mockResolvedValue({ hits });
     const onClose = vi.fn();
     const onJump = vi.fn();
+    const onClear = vi.fn();
 
     render(
       <ConversationSearchBar
@@ -90,6 +91,7 @@ describe("ConversationSearchBar", () => {
         focusNonce={1}
         onClose={onClose}
         onJumpToHit={onJump}
+        onClear={onClear}
       />,
     );
 
@@ -103,8 +105,13 @@ describe("ConversationSearchBar", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText("1 / 2")).toBeTruthy();
+      expect(screen.getByText("2")).toBeTruthy();
     });
+    // Typing must not hijack scroll by auto-jumping before the user selects a match.
+    expect(onJump).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByText("1 / 2")).toBeTruthy();
     expect(onJump).toHaveBeenLastCalledWith(hits[0]);
 
     fireEvent.keyDown(input, { key: "Enter" });
@@ -114,6 +121,9 @@ describe("ConversationSearchBar", () => {
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     expect(screen.getByText("1 / 2")).toBeTruthy();
     expect(onJump).toHaveBeenLastCalledWith(hits[0]);
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(onClear).toHaveBeenCalled();
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);

@@ -75,7 +75,7 @@ import { AdminPanel, InboxView, TasksView, type AdminTab, type InboxFilter, type
 import { ChannelGroupDialog, JumpDialog, NewChannelDialog, NewSpaceDialog, ShortcutsDialog, type JumpItem } from "./WorkbenchDialogs";
 
 type MainView =
-  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string; focusSearchQuery?: string }
+  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string }
   | { kind: "inbox" }
   | { kind: "tasks" }
   | { kind: "artifacts" }
@@ -1645,7 +1645,7 @@ export function Workbench({
           {mobileChatOpen && mainView.kind === "conversation" && activeConv && (
             <main
               ref={mobileChatRef}
-              className="fixed inset-0 z-30 flex flex-col bg-panel pt-safe shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+              className="fixed inset-x-0 top-[var(--vvt,0px)] h-[var(--vvh,100dvh)] z-30 flex flex-col bg-panel pt-safe shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
               style={{ transform: "translate3d(0, 0, 0)", contain: "layout style paint" }}
             >
               <ErrorBoundary resetKey={`c:${mainView.convID}`} label="main view">
@@ -1655,7 +1655,6 @@ export function Workbench({
                   boot={boot}
                   conv={activeConv}
                   focusMessageID={mainView.focusMessageID}
-                  focusSearchQuery={mainView.focusSearchQuery}
                   activeDetail={detail}
                   onOpenDetail={setDetail}
                   onOpenConversation={handleOpenConversation}
@@ -1673,7 +1672,7 @@ export function Workbench({
           {detail && (
             <div
               ref={mobileDetailRef}
-              className="fixed inset-0 z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+              className="fixed inset-x-0 top-[var(--vvt,0px)] h-[var(--vvh,100dvh)] z-40 bg-panel flex flex-col pt-safe pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-0.75rem))] has-[textarea:focus]:pb-0 animate-slide-in shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
               style={{ transform: "translate3d(0, 0, 0)", contain: "layout style paint" }}
             >
               <ErrorBoundary resetKey={detailKey(detail)} label="detail panel">
@@ -2252,7 +2251,6 @@ export function Workbench({
                 boot={boot}
                 conv={deferredActiveConv}
                 focusMessageID={deferredMainView.focusMessageID}
-                focusSearchQuery={deferredMainView.focusSearchQuery}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
                 onOpenDetail={setDetail}
@@ -2502,7 +2500,7 @@ export function Workbench({
         onSelectArtifactHit={(hit) => {
           setDetail({ kind: "artifact", artifactID: hit.artifact_id });
         }}
-        onSelectMessageHit={(hit: SearchHit, query: string) => {
+        onSelectMessageHit={(hit: SearchHit) => {
           if (hit.conversation_kind === "artifact" && hit.artifact_id) {
             setDetail({ kind: "artifact", artifactID: hit.artifact_id });
           } else if (hit.conversation_kind === "task" && hit.task_id) {
@@ -2518,12 +2516,7 @@ export function Workbench({
               parentSlug: hit.parent_slug ?? "",
             });
           } else {
-            setMainView({
-              kind: "conversation",
-              convID: hit.conversation_id,
-              focusMessageID: hit.message_id,
-              focusSearchQuery: query || undefined,
-            });
+            setMainView({ kind: "conversation", convID: hit.conversation_id, focusMessageID: hit.message_id });
           }
         }}
         items={dialog !== "jump" ? [] : [

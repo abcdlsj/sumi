@@ -737,7 +737,7 @@ describe("live agent status and DM header details", () => {
     await waitFor(() => expect(markReadSpy).toHaveBeenCalledWith("studio", conv.id, 3));
   });
 
-  it("highlights matching text inline in the message stream during conversation search and global search jump", async () => {
+  it("does not auto-jump or re-render inline marks while typing search, and jumps on explicit selection", async () => {
     messages = [
       msg(1, sam, "Deploy the lightbox zoom patch"),
       msg(2, sam, "Another unrelated note"),
@@ -759,44 +759,49 @@ describe("live agent status and DM header details", () => {
       ],
     });
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
-      <QueryClientProvider client={qc}>
-        <ConversationView
-          spaceSlug="studio"
-          boot={boot}
-          conv={conv}
-          focusMessageID="msg-1"
-          focusSearchQuery="zoom"
-          onOpenDetail={vi.fn()}
-          onOpenConversation={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
+    const scrollSpy = vi.fn();
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { container } = render(
+        <QueryClientProvider client={qc}>
+          <ConversationView
+            spaceSlug="studio"
+            boot={boot}
+            conv={conv}
+            onOpenDetail={vi.fn()}
+            onOpenConversation={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
 
-    // Global search jump highlights "zoom" inline inside the focused message stream.
-    await waitFor(() => {
-      const marks = container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]');
-      expect(marks.length).toBe(1);
-      expect(marks[0].textContent).toBe("zoom");
-    });
+      await screen.findByText("Deploy the lightbox zoom patch");
 
-    // Open in-conversation search, type "lightbox", verify inline highlight + active row marker.
-    fireEvent.click(screen.getByRole("button", { name: /Search in conversation/ }));
-    const searchInput = screen.getByPlaceholderText("Search in #engineering…");
-    fireEvent.change(searchInput, { target: { value: "lightbox" } });
+      fireEvent.click(screen.getByRole("button", { name: /Search in conversation/ }));
+      const searchInput = screen.getByPlaceholderText("Search in #engineering…");
+      fireEvent.change(searchInput, { target: { value: "lightbox" } });
 
-    await waitFor(() => {
-      const marks = container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]');
-      expect(marks.length).toBe(1);
-      expect(marks[0].textContent).toBe("lightbox");
-      expect(container.querySelector('[data-message-id="msg-1"]')?.getAttribute("data-search-active")).toBe("true");
-    });
-
-    // Closing search clears inline highlights.
-    fireEvent.keyDown(searchInput, { key: "Escape" });
-    await waitFor(() => {
+      await waitFor(() => {
+        expect(screen.getByRole("option")).toBeTruthy();
+      });
+      // Typing shows the match list without auto-jumping or injecting inline marks into the message stream.
+      expect(scrollSpy).not.toHaveBeenCalled();
       expect(container.querySelectorAll('[data-message-stream="true"] mark[data-doc-search-match]').length).toBe(0);
-    });
+
+      // Explicitly selecting a match jumps immediately with behavior: "auto".
+      fireEvent.click(screen.getByRole("option"));
+      await waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
+      });
+
+      // Clearing search keeps the message stream visible and does not trigger another jump.
+      scrollSpy.mockClear();
+      fireEvent.change(searchInput, { target: { value: "" } });
+      expect(screen.getByText("Deploy the lightbox zoom patch")).toBeTruthy();
+      expect(scrollSpy).not.toHaveBeenCalled();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView;
+    }
   });
 });

@@ -1113,8 +1113,6 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen,
   quickEmoji,
   readAgents,
-  searchHighlightQuery,
-  searchActive,
   onOpenDetail,
   onOpenDM,
   onReviewAgentProposal,
@@ -1151,8 +1149,6 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen: boolean;
   quickEmoji: ReactionEmoji;
   readAgents?: Member[];
-  searchHighlightQuery?: string;
-  searchActive?: boolean;
   onOpenDetail: (t: DetailTarget) => void;
   onOpenDM?: (memberID: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
@@ -1175,7 +1171,6 @@ const MessageRow = memo(function MessageRow({
   return (
     <div
       data-message-id={m.id}
-      data-search-active={searchActive ? "true" : undefined}
       className={animateArrival ? "animate-rise-in" : undefined}
     >
       {showDay && <DayDivider iso={m.created_at} />}
@@ -1299,7 +1294,6 @@ const MessageRow = memo(function MessageRow({
                     attachments={m.attachments}
                     boot={boot}
                     selfID={boot.current_member.id}
-                    highlightQuery={searchHighlightQuery}
                     fileResolveContext={m.author_kind === "agent" ? { spaceSlug, agentID: m.author_member_id } : undefined}
                     onSelectMember={(member) => onOpenDetail(memberDetailTarget(member))}
                     onSelectTask={(tk) => onOpenDetail({ kind: "task", taskID: tk.id })}
@@ -1545,7 +1539,6 @@ export function ConversationView({
   boot,
   conv,
   focusMessageID,
-  focusSearchQuery,
   composerFocusNonce,
   activeDetail,
   onOpenDetail,
@@ -1561,7 +1554,6 @@ export function ConversationView({
   boot: BootstrapData;
   conv: Conversation;
   focusMessageID?: string;
-  focusSearchQuery?: string;
   composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
   onOpenDetail: (t: DetailTarget) => void;
@@ -1583,19 +1575,9 @@ export function ConversationView({
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
   const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [searchFocusNonce, setSearchFocusNonce] = useState(0);
   const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
-  const [dismissedFocusQuery, setDismissedFocusQuery] = useState(false);
-
-  useEffect(() => {
-    setDismissedFocusQuery(false);
-  }, [conv.id, focusMessageID, focusSearchQuery]);
-
-  useEffect(() => {
-    if (!searchOpen) setSearchQuery("");
-    else setDismissedFocusQuery(true);
-  }, [searchOpen]);
+  const lastScrolledJumpRef = useRef<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
@@ -1673,6 +1655,7 @@ export function ConversationView({
     setReactionPickerMsgID(null);
     setSearchOpen(false);
     setLocalJump(null);
+    lastScrolledJumpRef.current = null;
   }, [conv.id]);
 
   useEffect(() => {
@@ -1701,13 +1684,16 @@ export function ConversationView({
 
   useEffect(() => {
     if (!activeJumpID || !messages) return;
+    const jumpKey = `${conv.id}:${activeJumpID}:${activeJumpNonce}`;
+    if (lastScrolledJumpRef.current === jumpKey) return;
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${activeJumpID}"]`);
     if (!el) return;
-    el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    lastScrolledJumpRef.current = jumpKey;
+    el.scrollIntoView?.({ block: "center", behavior: "auto" });
     setHighlightedMsgID(activeJumpID);
     const timer = window.setTimeout(() => setHighlightedMsgID((cur) => (cur === activeJumpID ? null : cur)), 2000);
     return () => window.clearTimeout(timer);
-  }, [activeJumpID, activeJumpNonce, messages, scrollRef]);
+  }, [conv.id, activeJumpID, activeJumpNonce, messages, scrollRef]);
 
   const peer = conv.kind === "dm" ? boot.members.find((m) => m.id === conv.peer_member_id) : undefined;
   const title = conv.kind === "dm" ? conv.peer_display_name ?? "Direct message" : conv.slug ?? "";
@@ -2469,13 +2455,17 @@ export function ConversationView({
         compact={Boolean(onMobileBack)}
         onClose={() => {
           setSearchOpen(false);
-          setSearchQuery("");
+          setLocalJump(null);
+          setHighlightedMsgID(null);
           if (shouldAutoFocusComposer()) {
             composerFocusRef.current?.();
           }
         }}
+        onClear={() => {
+          setLocalJump(null);
+          setHighlightedMsgID(null);
+        }}
         onJumpToHit={handleJumpToSearchHit}
-        onQueryChange={setSearchQuery}
       />
 
       <div className="relative flex-1 min-h-0">
@@ -2546,13 +2536,6 @@ export function ConversationView({
                   new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS,
                 );
                 const creatingTask = creatingTaskOnMsg === m.id;
-                const activeInlineQuery =
-                  searchOpen && searchQuery.trim() !== ""
-                    ? searchQuery.trim()
-                    : !dismissedFocusQuery && focusSearchQuery?.trim() && focusMessageID === m.id
-                      ? focusSearchQuery.trim()
-                      : undefined;
-                const isSearchActiveRow = Boolean(activeInlineQuery && activeJumpID === m.id);
                 return (
                   <MessageRow
                     key={m.id}
@@ -2577,8 +2560,6 @@ export function ConversationView({
                     moreMenuOpen={moreMenuMsgID === m.id}
                     quickEmoji={quickEmoji}
                     readAgents={agentReadMap.get(m.id)}
-                    searchHighlightQuery={activeInlineQuery}
-                    searchActive={isSearchActiveRow}
                     onOpenDetail={onOpenDetail}
                     onOpenDM={onOpenDM}
                     onReviewAgentProposal={onReviewAgentProposal}

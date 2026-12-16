@@ -28,7 +28,7 @@ struct WebViewScreen: View {
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SumiTheme.bg)
-        .ignoresSafeArea(edges: .bottom)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 }
 

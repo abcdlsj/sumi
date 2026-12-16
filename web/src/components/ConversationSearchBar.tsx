@@ -36,7 +36,7 @@ export function ConversationSearchBar({
   compact = false,
   onClose,
   onJumpToHit,
-  onQueryChange,
+  onClear,
 }: {
   spaceSlug: string;
   convID: string;
@@ -46,7 +46,7 @@ export function ConversationSearchBar({
   compact?: boolean;
   onClose: () => void;
   onJumpToHit: (hit: SearchHit) => void;
-  onQueryChange?: (query: string) => void;
+  onClear?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -56,14 +56,8 @@ export function ConversationSearchBar({
   const [resultsOpen, setResultsOpen] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onJumpRef = useRef(onJumpToHit);
-  onJumpRef.current = onJumpToHit;
-  const onQueryChangeRef = useRef(onQueryChange);
-  onQueryChangeRef.current = onQueryChange;
-
-  useEffect(() => {
-    onQueryChangeRef.current?.(open ? query.trim() : "");
-  }, [open, query]);
+  const onClearRef = useRef(onClear);
+  onClearRef.current = onClear;
 
   // Reset state when switching conversations or closing.
   useEffect(() => {
@@ -91,6 +85,7 @@ export function ConversationSearchBar({
       setSearching(false);
       setSettledQuery("");
       setActiveIndex(-1);
+      onClearRef.current?.();
       return;
     }
     let cancelled = false;
@@ -105,12 +100,7 @@ export function ConversationSearchBar({
           setSettledQuery(q);
           setSearching(false);
           setResultsOpen(true);
-          if (list.length > 0) {
-            setActiveIndex(0);
-            onJumpRef.current(list[0]);
-          } else {
-            setActiveIndex(-1);
-          }
+          setActiveIndex(-1);
         })
         .catch(() => {
           if (cancelled) return;
@@ -216,6 +206,7 @@ export function ConversationSearchBar({
               setHits([]);
               setSettledQuery("");
               setActiveIndex(-1);
+              onClearRef.current?.();
               inputRef.current?.focus();
             }}
           >
