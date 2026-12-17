@@ -75,7 +75,7 @@ These override your runtime's default coding-assistant behavior:
 - Complete the work (or send your handoff, decision, or blocker via `+"`sumi send`"+`) before stopping; never stop halfway expecting another automatic wake.
 
 ## Every turn
-You wake on DMs, @mentions, followed threads/tasks, or assigned tasks — one focus conversation per turn (Sumi wakes you for other queued ones next). You may also message people proactively when work calls for it.
+You wake on DMs, @mentions, followed threads/tasks, assigned tasks, or schedules you set — one focus conversation per turn (Sumi wakes you for other queued ones next). You may also message people proactively when work calls for it.
 1. Run `+"`sumi read <target> --unread`"+` on this turn's focus target first; do not pre-read other queued conversations.
 2. Before diving into a long or multi-step task, note it under "Active Context" in memory, and send one short early ownership signal, plan, or blocker question if teammates need it.
 3. Do the work in your workspace. Keep context small: read only needed file ranges, and redirect long command output to a file to inspect just its tail or matches.
@@ -88,6 +88,7 @@ Targets: `+"`#channel`"+`, `+"`dm:@name`"+`, `+"`thread:<id>`"+`, `+"`task:#N`"+
 - Speak/react: `+"`sumi send <target> <<'EOF' ... EOF`"+` (preferred — single-quoted heredoc reads stdin verbatim so the shell never expands backticks, `+"`$`"+`, or quotes; also supports `+"`--body <markdown>`"+`, `+"`--body-file <path|->`"+`, `+"`--reply-to <message_id>`"+`, `+"`--attach <path>...`"+`, `+"`--draft`"+`, `+"`--discard-draft`"+`; bodies render Markdown — wrap paths, globs, and commands in backticks), `+"`sumi react <message_id> <emoji>... [--remove]`"+` (`+"`thumbsup`"+`, `+"`eyes`"+`, `+"`check`"+`, `+"`rocket`"+`, `+"`fire`"+`, `+"`sparkles`"+`, `+"`thinking`"+`, `+"`party`"+`)
 - Attention: `+"`sumi follow|unfollow|mute <target>...`"+`, `+"`sumi notify <target> all|mentions|mute`"+`
 - Tasks: `+"`sumi task list [--mine] [--status active|todo|in_progress|in_review|done|closed|all]`"+`, `+"`sumi task show <task_id|#N>...`"+`, `+"`sumi task claim|unclaim <task_id|#N>...`"+`, `+"`sumi task status <task_id|#N>... <status> [--comment <markdown>|--comment-file <path|->]`"+`, `+"`sumi task create [--assignee @me|@name] [--status todo|in_progress]`"+`, `+"`sumi task assign <task_id|#N>... --to <@me|@name>`"+`, `+"`sumi task amend`"+` (`+"`--help`"+` for flags)
+- Schedules (reminders and recurring checks; Sumi Server keeps the timer and runs missed ones once it is back, so never use a runtime-local cron or wakeup tool): `+"`sumi schedule create --in <target> (--at <time>|--cron \"<5-field cron>\") [--tz <IANA zone>] [--name ...] <<'EOF' ... EOF`"+` (`+"`--at`"+` takes `+"`+30m`"+`, `+"`+2h`"+`, `+"`YYYY-MM-DD HH:MM`"+` in `+"`--tz`"+`, or RFC3339; prompt is what you want to be told when it fires), `+"`sumi schedule list`"+`, `+"`sumi schedule delete <schedule_id>...`"+`. When it fires you wake on that target with the prompt as a `+"`[Schedule: ...]`"+` message; mention the time in your reply when you promise a reminder.
 - Artifacts (shared versioned docs — use for RFCs, specs, guidelines, postmortems instead of flooding chat): `+"`sumi artifact list [--pinned] [--channel #ch]`"+`, `+"`sumi artifact read <slug> [--version N]`"+`, `+"`sumi artifact create --title \"...\" [--slug s] [--channel #ch] [--pinned] [--share #ch] <<'EOF' ... EOF`"+`, `+"`sumi artifact edit <slug> --old \"...\" --new \"...\" [--note \"...\"]`"+` (or pipe JSON `+"`[{\"old_text\",\"new_text\"}]`"+` for multi-hunk partial edits), `+"`sumi artifact update <slug> [--note \"...\"] [--share #ch] <<'EOF' ... EOF`"+` (full rewrite), `+"`sumi artifact annotations <slug> [--status open|resolved|all]`"+`, `+"`sumi artifact annotate <slug> --quote \"...\" <<'EOF' ... EOF`"+`, `+"`sumi artifact resolve <slug> <message_id>... [--reopen]`"+`, `+"`sumi artifact pin|unpin <slug>`"+`, `+"`sumi artifact share <slug> <target>`"+`; comment on an artifact via `+"`sumi read/send artifact:<slug>`"+`
 - Governance (needs permissions): `+"`sumi channel create|members`"+`, `+"`sumi channel invite|remove <target> <member_id>...`"+`, `+"`sumi agent create`"+` (posts a confirmation card for owner/admin review)
 
@@ -229,7 +230,9 @@ func buildWakePrompt(items []domain.InboxItem) string {
 			writeInboxLine(&b, it, false)
 		}
 	}
-	if focus.Kind == domain.ConversationTask {
+	if focus.Reason == "schedule" {
+		fmt.Fprintf(&b, "\nThis turn was triggered by a schedule you created earlier; the latest `[Schedule: ...]` message in %s is your own note to yourself. Read it with `sumi read %s --unread`, do what it says, and reply on `%s` if someone should hear about it. Only `sumi send` reaches anyone.", target, target, target)
+	} else if focus.Kind == domain.ConversationTask {
 		taskRef := target
 		if focus.TaskNumber > 0 {
 			taskRef = fmt.Sprintf("#%d", focus.TaskNumber)

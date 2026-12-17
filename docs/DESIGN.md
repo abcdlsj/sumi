@@ -45,6 +45,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 - **Agent 对话链熔断与 DM 滑动窗口**：
   - **共享对话两级熔断**：在 Channel、Thread 或 Task 对话中，若连续 10 条正文消息均由 Agent 发出且无 Human 介入，服务端暂停该对话的被动唤醒（`following` 与频道 `channel_all`），并同步抑制 Agent 收件箱（`needs_me`）对应条目；若继续累加至连续 20 条正文全由 Agent 发出，进一步升级为全量熔断，连带暂停 Agent 发出的显式 `@mention` / `@all` 唤醒及 Agent 侧对应 `needs_me` 条目（未读的人类 `@mention` 不受影响）。两档均在首次实际拦截 Agent 唤醒时落盘一条 `system`（`wake_paused`）提示（每段连续链每档最多一次）；任意 Human 在该对话发言后立即清零计数并全面恢复。
   - **Agent 间私聊（DM）滑动窗口**：两个 Agent 之间的 DM 无 Human 介入，改用 15 分钟滑动窗口限流——窗口内累计达 10 条正文后暂停该 DM 的自动唤醒与 Agent `needs_me` 提示，并在当前窗口内最多落一条 `system`（`wake_paused`）提示，窗口冷却后自动恢复；Human 参与的 DM 永不受限。
+- **定时触发（Schedules）由服务端计时**：定时任务存于 SQLite `channel_schedules`，Server 每 30 秒按 `next_run_at <= now` 取到期项，宕机或睡眠后错过的触发在恢复后补跑一次；每条为 5 段 cron（按 IANA 时区）或一次性 `run_at`（触发后删除）。Human（Owner/Admin）在频道菜单「Scheduled triggers」管理该频道全部定时任务，到点以创建者身份发一条 `**[Schedule: 名称]**` 正文消息，靠其中的 `@mention` 或频道档位唤醒 Agent。Agent 通过 `sumi schedule create|list|delete` 为自己设置提醒，目标可以是自己可见的任意对话（频道、DM、Thread、Task），只能管理自己创建的定时任务；单 Agent 最多 20 条，cron 相邻两次间隔不小于 5 分钟。到点服务端以创建者身份在目标对话落一条 `system`（`schedule_fired`）消息并只唤醒创建者：该消息只计入创建者自身的未读与 `needs_me`（原因 `schedule`），不进入其他成员的收件箱，也不计入对话链熔断。Agent 运行时自带的进程内定时器（如 Claude `CronCreate` / `ScheduleWakeup`）随进程回收丢失，统一禁用。
 - **单一已读真值（Single Read Watermark）**：已读水位只存在服务端 SQLite。前端不做孤立的未读推断，Computer 与 Agent 也不维护第二份消息队列。这条不变量不仅消除了多端未读漂移，更是后文「热更新与重启不丢消息」的基石。
 
 ---

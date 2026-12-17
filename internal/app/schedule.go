@@ -239,12 +239,22 @@ func (s *Service) UpdateChannelSchedule(ctx context.Context, actor domain.Member
 			enabled = *in.Enabled
 		}
 
-		name, cronExpr, tz, prompt, nextRun, err := validateScheduleSpec(name, cronExpr, tz, prompt, now)
-		if err != nil {
-			return err
-		}
-		if !recomputeNext {
-			nextRun = cur.NextRunAt
+		var nextRun time.Time
+		if strings.TrimSpace(cronExpr) == "" && cur.CronExpr == "" {
+			// One-off reminder: keep its run_at; only name, prompt, and enabled are editable.
+			name, prompt = strings.TrimSpace(name), strings.TrimSpace(prompt)
+			if err := validateOneOffSpec(name, prompt); err != nil {
+				return err
+			}
+			cronExpr, tz, nextRun = "", cur.Timezone, cur.NextRunAt
+		} else {
+			name, cronExpr, tz, prompt, nextRun, err = validateScheduleSpec(name, cronExpr, tz, prompt, now)
+			if err != nil {
+				return err
+			}
+			if !recomputeNext {
+				nextRun = cur.NextRunAt
+			}
 		}
 		enabledInt := 0
 		if enabled {
@@ -315,6 +325,13 @@ func (s *Service) RunChannelScheduleNow(ctx context.Context, actor domain.Member
 		}
 		return SendMessageResult{}, err
 	}
+	creator, err := loadMember(ctx, s.store.ReadDB(), sc.CreatedByMemberID)
+	if err == nil && creator.Kind == domain.MemberKindAgent {
+		if creator.RetiredAt != nil {
+			return SendMessageResult{}, domain.NewError(domain.CodeConflict, "schedule creator is no longer active")
+		}
+		actor = creator
+	}
 	return s.fireSchedule(ctx, sc, actor, false)
 }
 
@@ -365,11 +382,24 @@ func (s *Service) RunDueSchedules(ctx context.Context, now time.Time) (int, erro
 
 func (s *Service) fireSchedule(ctx context.Context, sc ChannelSchedule, actor domain.Member, advanceNext bool) (SendMessageResult, error) {
 	now := time.Now().UTC()
-	body := "**[Schedule: " + sc.Name + "]**\n\n" + sc.PromptMarkdown
-	res, err := s.SendMessage(ctx, actor, SendMessageInput{
-		ConversationID: sc.ConversationID,
-		BodyMarkdown:   body,
-	})
+	var res SendMessageResult
+	var err error
+	if actor.Kind == domain.MemberKindAgent {
+		res, err = s.fireAgentSchedule(ctx, sc, actor)
+	} else {
+		res, err = s.SendMessage(ctx, actor, SendMessageInput{
+			ConversationID: sc.ConversationID,
+			BodyMarkdown:   "**[Schedule: " + sc.Name + "]**\n\n" + sc.PromptMarkdown,
+		})
+	}
+	if advanceNext && sc.CronExpr == "" && err == nil {
+		// One-off reminders are consumed once they fire.
+		_ = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM channel_schedules WHERE id = ?`, sc.ID)
+			return err
+		})
+		return res, nil
+	}
 	errStr := ""
 	if err != nil {
 		errStr = err.Error()
@@ -380,6 +410,21 @@ func (s *Service) fireSchedule(ctx context.Context, sc ChannelSchedule, actor do
 
 func (s *Service) recordScheduleRun(ctx context.Context, sc ChannelSchedule, now time.Time, advanceNext bool, lastErr string) {
 	nextRun := sc.NextRunAt
+	if advanceNext && sc.CronExpr == "" {
+		// A one-off reminder that failed to fire is disabled rather than retried every tick.
+		if len(lastErr) > 300 {
+			lastErr = lastErr[:300]
+		}
+		_ = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `
+				UPDATE channel_schedules
+				SET enabled = 0, last_run_at = ?, last_error = ?, updated_at = ?
+				WHERE id = ?
+			`, store.FormatTime(now), lastErr, store.FormatTime(now), sc.ID)
+			return err
+		})
+		return
+	}
 	if advanceNext {
 		loc, err := time.LoadLocation(sc.Timezone)
 		if err != nil {

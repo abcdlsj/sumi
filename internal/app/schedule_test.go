@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/abcdlsj/sumi/internal/domain"
+	"github.com/abcdlsj/sumi/internal/protocol"
 )
 
 func TestParseCronAndNext(t *testing.T) {
@@ -109,4 +110,121 @@ func TestChannelScheduleCRUDAndFire(t *testing.T) {
 		t.Fatalf("DeleteChannelSchedule: %v", err)
 	}
 	_ = space
+}
+
+func TestAgentScheduleWakesOnlyCreator(t *testing.T) {
+	svc, spy, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+
+	momo, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName: "Momo", RoleText: "dev", ComputerID: comp.ID,
+		DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName: "Kira", RoleText: "dev", ComputerID: comp.ID,
+		DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Kind: domain.ConversationPublic, Slug: "cny", Topic: "CNY", MemberIDs: []string{momo.ID, other.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := loadMember(ctx, svc.store.ReadDB(), momo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateAgentSchedule(ctx, owner, CreateAgentScheduleInput{ConversationID: ch.ID, RunAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), PromptMarkdown: "x"}); err == nil {
+		t.Fatal("humans must not use the agent schedule API")
+	}
+	if _, err := svc.CreateAgentSchedule(ctx, agent, CreateAgentScheduleInput{ConversationID: ch.ID, CronExpr: "* * * * *", PromptMarkdown: "x"}); err == nil {
+		t.Fatal("expected sub-5-minute cron to be rejected")
+	}
+	if _, err := svc.CreateAgentSchedule(ctx, agent, CreateAgentScheduleInput{ConversationID: ch.ID, RunAt: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), PromptMarkdown: "x"}); err == nil {
+		t.Fatal("expected past run_at to be rejected")
+	}
+
+	sc, err := svc.CreateAgentSchedule(ctx, agent, CreateAgentScheduleInput{
+		ConversationID: ch.ID,
+		RunAt:          time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		PromptMarkdown: "Ask abcdlsj about the danmaku data source.",
+	})
+	if err != nil {
+		t.Fatalf("CreateAgentSchedule: %v", err)
+	}
+	if sc.CronExpr != "" || sc.Name == "" {
+		t.Fatalf("unexpected one-off schedule: %+v", sc)
+	}
+	// Humans still see agent schedules in the channel list.
+	if list, err := svc.ListChannelSchedules(ctx, owner, ch.ID); err != nil || len(list) != 1 {
+		t.Fatalf("owner list: %+v err=%v", list, err)
+	}
+
+	if err := svc.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE channel_schedules SET next_run_at = ? WHERE id = ?`,
+			time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano), sc.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	spy.mu.Lock()
+	spy.wakes = nil
+	spy.mu.Unlock()
+	fired, err := svc.RunDueSchedules(ctx, time.Now().UTC())
+	if err != nil || fired != 1 {
+		t.Fatalf("RunDueSchedules fired=%d err=%v", fired, err)
+	}
+	spy.mu.Lock()
+	wakes := append([]protocol.WakeFrame(nil), spy.wakes...)
+	spy.mu.Unlock()
+	if len(wakes) != 1 || wakes[0].AgentMemberID != momo.ID || wakes[0].Reason != "schedule" || wakes[0].ConversationID != ch.ID {
+		t.Fatalf("expected one schedule wake for Momo, got %+v", wakes)
+	}
+
+	inbox, err := svc.ListInbox(ctx, agent, "needs_me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range inbox {
+		if it.ConversationID == ch.ID {
+			found = it.Reason == "schedule" && it.UnreadCount == 1
+		}
+	}
+	if !found {
+		t.Fatalf("expected schedule item in creator inbox, got %+v", inbox)
+	}
+	kira, err := loadMember(ctx, svc.store.ReadDB(), other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kiraInbox, err := svc.ListInbox(ctx, kira, "needs_me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range kiraInbox {
+		if it.ConversationID == ch.ID {
+			t.Fatalf("schedule message must not page other agents: %+v", it)
+		}
+	}
+
+	// One-off schedules are consumed after firing.
+	if list, err := svc.ListAgentSchedules(ctx, agent); err != nil || len(list) != 0 {
+		t.Fatalf("expected one-off schedule to be deleted, got %+v err=%v", list, err)
+	}
+
+	cron, err := svc.CreateAgentSchedule(ctx, agent, CreateAgentScheduleInput{ConversationID: ch.ID, CronExpr: "0 10 * * 1-5", Timezone: "Asia/Shanghai", PromptMarkdown: "daily check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteAgentSchedule(ctx, kira, cron.ID); err == nil {
+		t.Fatal("agents must not delete schedules they did not create")
+	}
+	if err := svc.DeleteAgentSchedule(ctx, agent, cron.ID); err != nil {
+		t.Fatalf("DeleteAgentSchedule: %v", err)
+	}
 }

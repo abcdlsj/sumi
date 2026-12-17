@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -246,6 +247,9 @@ func TestClaudeContextWindowAutoCompactAndOccupancyTracking(t *testing.T) {
 		OpenFunc: func(ctx context.Context, cfg ryn.Config) (ryn.Session, error) {
 			opens++
 			capturedEnv = cfg.Env
+			if !slices.Contains(cfg.DisallowedTools, "CronCreate") || !slices.Contains(cfg.DisallowedTools, "ScheduleWakeup") {
+				t.Errorf("claude session must disallow runtime-local schedulers, got %v", cfg.DisallowedTools)
+			}
 			return ryntesting.NewFakeSession(ctx, ryntesting.FakeConfig{
 				Provider: ryn.ProviderClaude,
 				Model:    "claude-sonnet-4-6",

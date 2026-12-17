@@ -70,3 +70,34 @@ func (s *Server) handleRunChannelScheduleNow(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusCreated, res)
 }
+
+func (s *Server) handleListAgentSchedules(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	schedules, err := s.svc.ListAgentSchedules(r.Context(), actor)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": schedules})
+}
+
+func (s *Server) handleCreateAgentSchedule(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body app.CreateAgentScheduleInput
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	sc, err := s.svc.CreateAgentSchedule(r.Context(), actor, body)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"schedule": sc})
+}
+
+func (s *Server) handleDeleteAgentSchedule(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	if err := s.svc.DeleteAgentSchedule(r.Context(), actor, chi.URLParam(r, "scheduleID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

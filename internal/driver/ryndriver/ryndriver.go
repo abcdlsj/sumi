@@ -441,6 +441,14 @@ func (d *Driver) Close() error {
 	return sess.Close()
 }
 
+// claudeDisallowedTools removes Claude Code tools that schedule work outside a Sumi Turn (timers die with
+// the process; use `sumi schedule`) or block on interactive human input that never arrives in a headless run.
+var claudeDisallowedTools = []string{
+	"CronCreate", "CronDelete", "CronList", "ScheduleWakeup",
+	"EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree",
+	"Workflow", "AskUserQuestion",
+}
+
 func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Session, bool, error) {
 	d.mu.Lock()
 	now := d.now().UTC()
@@ -504,6 +512,9 @@ func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Se
 		Isolation:  isoCfg,
 		MCPServers: d.cfg.MCPServers,
 		SkillDirs:  append([]string(nil), d.cfg.SkillDirs...),
+	}
+	if d.provider == ryn.ProviderClaude {
+		openCfg.DisallowedTools = append([]string(nil), claudeDisallowedTools...)
 	}
 	if fileStore != nil {
 		openCfg.SessionStore = fileStore

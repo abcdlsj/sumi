@@ -159,7 +159,7 @@ export function ChannelSchedulesModal({
                       <span className={`text-footnote font-medium truncate ${sc.enabled ? "text-fg" : "text-fg-3 line-through"}`}>
                         {sc.name}
                       </span>
-                      <span className="font-mono text-caption text-fg-3 shrink-0">{sc.cron_expr}</span>
+                      <span className="font-mono text-caption text-fg-3 shrink-0">{sc.cron_expr || "once"}</span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <Button
@@ -218,6 +218,12 @@ export function ChannelSchedulesModal({
                     <span>{sc.last_run_at ? `Last ${formatTimestamp(sc.last_run_at)}` : "Never run"}</span>
                     <span>·</span>
                     <span>{sc.timezone}</span>
+                    {sc.created_by_display_name && (
+                      <>
+                        <span>·</span>
+                        <span>by {sc.created_by_display_name}</span>
+                      </>
+                    )}
                   </div>
                   {sc.last_error && (
                     <div className="pl-5 text-caption font-mono text-danger truncate">{sc.last_error}</div>

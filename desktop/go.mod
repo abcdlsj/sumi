@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/abcdlsj/ryn v0.2.1-0.20261214190745-b40a78103175 // indirect
+	github.com/abcdlsj/ryn v0.2.1 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
