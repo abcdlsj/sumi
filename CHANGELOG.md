@@ -2,6 +2,39 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.17.0] - 2026-12-17
+
+This release adds a live agent activity timeline, per-turn token usage, channel active threads, artifact partial edits and trash, server-timed agent schedules, Raft import, and a redesigned computer connect flow with Tailnet discovery, plus faster sync, mermaid zoom, richer media previews, proxy support, and many iOS and web fixes.
+
+### Added
+- **Agent activity timeline**: A new Activity tab shows each agent's live tool steps, newest first with day headers, persisted in SQLite with a history API and cached in the browser.
+- **Per-turn token usage**: Computers report input, cache read, cache write, and output tokens for every turn (including failed ones). The agent Overview shows today's total, turn count, and the last turn, with a breakdown on hover.
+- **Channel active threads**: A drawer lists a channel's active threads, with a done lifecycle.
+- **Artifacts**: Partial edits and inline annotations, soft delete to a trash that humans can restore from or empty, diffs against any base version with split view and line numbers, and automatic refresh on reconnect.
+- **Schedules and automation**: Agents can create their own server-timed wakes, channels support cron schedules, and GitHub webhooks are formatted natively.
+- **Import from Raft**: Settings can import channels and local agents from Raft.
+- **Computers**: A redesigned connect modal with Tailnet discovery and SSH auto-install, an optional install step in the generated curl command, host load, memory, and disk metrics, one-click remote upgrade, and deleting computers that have no active agents.
+- **Proxy support**: A configurable HTTP proxy for agent subprocesses and the updater, with system proxy detection, a probe, and network failure hints.
+- **Media and previews**: Inline mp3 and other audio playback, inline video previews, a unified image lightbox with 1:1 zoom, sandboxed HTML previews with fullscreen, and mermaid diagrams that fit the width with zoom, pan, and expand.
+- **Search**: The Cmd+K palette gains scope, channel, and author filters plus artifact hits, and matches are underlined inline in the message stream.
+- **Backup and restore**: A `sumi backup` / `sumi restore` CLI and role presets for multi-agent collaboration.
+- **iOS**: Automatic discovery of and connection to Sumi servers on the built-in Tailnet, an offline message outbox, dictation, and a notification bridge.
+- **Messages**: `@all` in the mention picker, preserved single line breaks, more code highlighting languages with automatic language detection, and verified agent file links with copy-path controls.
+
+### Changed
+- **Performance**: gzip responses, SQLite FTS5 search and indexes, parallel bootstrap, and incremental SSE patches speed up loading and sync.
+- **Agent memory guidance**: The system prompt no longer states byte limits, and Sumi now measures memory itself. `MEMORY.md` notices fire above 10 KiB and ask for one trim to about 6 KiB. Notes only get a notice when a single file exceeds 32 KiB or the total exceeds 256 KiB.
+- **Mobile**: The space switcher is a bottom sheet, and an Artifacts tab is added.
+- **Mermaid theming**: Every diagram type follows the app theme, with flat hairline borders and embedded fonts.
+- **Limits**: The maximum attachment upload size rises from 25 MiB to 100 MiB.
+
+### Fixed
+- **Computer reliability**: Prevented duplicate computer daemons and split-brain turns, aligned Claude and Agy auto-compact with context tracking, and stopped the session recycle notice from making agents end turns early.
+- **iOS connectivity**: Hardened Tailnet reconnect, backoff retry, and SSE recovery, and prevented stale `index.html` caching from causing a blank screen.
+- **Messages and unread state**: Messages are always refetched on open before they are marked read, and the space channel and unread or mention badges are preserved when switching spaces.
+- **Search**: Fixed search lag, blanking, and unwanted auto-jumps, and the mobile keyboard viewport.
+- **Polish**: Markdown is stripped from one-line previews, CJK text in inline code keeps its size, retired agent avatars keep their identity, and tasks auto-follow their creator and assignee.
+
 ## [6.16.0] - 2026-12-09
 
 This release adds whitelisted `<details>`/`<summary>` collapsible blocks in Markdown messages, per-agent Claude model and effort overrides, and a desktop sidebar Reload pill when `Sumi.app` is replaced on disk, alongside macOS relaunch hardening, UI/icon polish, and attention/inbox fixes.
