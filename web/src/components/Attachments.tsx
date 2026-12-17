@@ -1606,7 +1606,7 @@ function InlineImage({
 
   return (
     <div
-      className={`group/img relative inline-block border border-line rounded-container overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
+      className={`group/img relative inline-block max-w-[min(362px,100%)] border border-line rounded-container overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
         loaded ? "" : "min-w-[180px] min-h-[120px]"
       }`}
     >
@@ -1617,7 +1617,7 @@ function InlineImage({
         onClick={onPreview}
         onLoad={() => setLoaded(true)}
         onError={() => setLoaded(true)}
-        className={`max-h-[280px] max-w-[360px] object-contain block cursor-zoom-in transition-opacity duration-150 ${
+        className={`max-h-[280px] max-w-full object-contain block cursor-zoom-in transition-opacity duration-150 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -1725,7 +1725,7 @@ function VideoPreviewModal({
       <div
         ref={backdropRef}
         aria-hidden="true"
-        className="absolute inset-0 bg-scrim backdrop-blur-xs pointer-events-none"
+        className="absolute inset-0 bg-black/80 backdrop-blur-xs pointer-events-none"
       />
       <div
         ref={contentRef}

@@ -162,12 +162,12 @@ export function LocalFilePreviewModal({
       }}
     >
       <div
-        className={`w-full bg-panel shadow-2xl flex flex-col overflow-hidden ${
+        className={`w-full bg-panel shadow-lg flex flex-col overflow-hidden ${
           isFullscreen
             ? "h-screen max-w-none max-h-none rounded-none border-0"
             : showingHtmlPreview
-              ? "max-w-[960px] h-[86vh] rounded-card border border-line"
-              : "max-w-4xl max-h-[86vh] rounded-card border border-line"
+              ? "max-w-[960px] h-[86vh] rounded-dialog border border-line"
+              : "max-w-4xl max-h-[86vh] rounded-dialog border border-line"
         }`}
         onClick={(e) => e.stopPropagation()}
       >

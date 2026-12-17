@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampView, fitScale, parseSvgSize, zoomViewAt } from "./MermaidBlock";
+import { clampView, fitScale, mixHex, parseSvgSize, textOn, zoomViewAt } from "./MermaidBlock";
 
 describe("MermaidBlock geometry", () => {
   it("reads the diagram size from the mermaid viewBox", () => {
@@ -30,5 +30,14 @@ describe("MermaidBlock geometry", () => {
     // The diagram point under the cursor (300, 250) stays under the cursor.
     expect((200 - v.x) / v.scale).toBeCloseTo(300);
     expect((150 - v.y) / v.scale).toBeCloseTo(250);
+  });
+
+  it("tints chart hues over the card and picks readable label ink", () => {
+    expect(mixHex("#2a78d6", "#ffffff", 0)).toBe("#ffffff");
+    expect(mixHex("#2a78d6", "#ffffff", 1)).toBe("#2a78d6");
+    expect(mixHex("#000000", "#ffffff", 0.5)).toBe("#808080");
+    expect(mixHex("rgba(0,0,0,0.1)", "#ffffff", 0.5)).toBe("rgba(0,0,0,0.1)");
+    expect(textOn("#eda100", "#ffffff", "#171515")).toBe("#171515");
+    expect(textOn("#6250d6", "#ffffff", "#171515")).toBe("#ffffff");
   });
 });

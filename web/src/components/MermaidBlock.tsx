@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Code2, GitBranch, Maximize2, X, ZoomIn, ZoomOut } from "lucide-react";
+import spaceGroteskLatin from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
+import spaceGroteskLatinExt from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-ext-wght-normal.woff2?url";
 import { isTopLayer, pushLayer, releaseLayer } from "../layers";
 
 function useThemeSignature(): { dark: boolean; accent: string } {
@@ -28,6 +30,70 @@ function readCssToken(name: string, fallback: string): string {
   if (typeof window === "undefined" || typeof document === "undefined") return fallback;
   const val = window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return val || fallback;
+}
+
+const DIAGRAM_FONT = '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif';
+const CHART_SLOTS = 8;
+
+async function fontFaceRule(url: string, unicodeRange: string): Promise<string> {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `@font-face{font-family:"Space Grotesk Variable";font-style:normal;font-weight:300 700;font-display:block;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2");unicode-range:${unicodeRange};}`;
+}
+
+let diagramFontCss: Promise<string> | null = null;
+
+/**
+ * The sandboxed iframe can't reach app fonts, but Mermaid measures labels with Space Grotesk in
+ * the main document. Inline the same faces as data URLs so rendered text matches its measured box.
+ */
+function loadDiagramFontCss(): Promise<string> {
+  diagramFontCss ??= Promise.all([
+    fontFaceRule(spaceGroteskLatin, "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"),
+    fontFaceRule(spaceGroteskLatinExt, "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF"),
+  ])
+    .then((rules) => rules.join(""))
+    .catch(() => {
+      diagramFontCss = null;
+      return "";
+    });
+  return diagramFontCss;
+}
+
+function parseHex(hex: string): [number, number, number] | null {
+  const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return null;
+  const n = Number.parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Mixes `hex` over an opaque `bgHex` at `amount` (0..1); returns `hex` if either isn't #rrggbb. */
+export function mixHex(hex: string, bgHex: string, amount: number): string {
+  const a = parseHex(hex);
+  const b = parseHex(bgHex);
+  if (!a || !b) return hex;
+  const out = a.map((c, i) => Math.round(c * amount + b[i] * (1 - amount)));
+  return `#${out.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function luminance(hex: string): number {
+  const rgb = parseHex(hex);
+  if (!rgb) return 0;
+  const [r, g, b] = rgb.map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Picks whichever of `light` / `dark` text reads better on a solid `fill`. */
+export function textOn(fill: string, light: string, dark: string): string {
+  const l = luminance(fill);
+  const vsLight = (luminance(light) + 0.05) / (l + 0.05);
+  const vsDark = (l + 0.05) / (luminance(dark) + 0.05);
+  return vsLight >= vsDark ? light : dark;
 }
 
 export interface DiagramSize {
@@ -351,19 +417,21 @@ function MermaidOverlay({ natural, srcDoc, onClose }: { natural: DiagramSize; sr
 export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNode }) {
   const { dark, accent } = useThemeSignature();
   const [mode, setMode] = useState<"diagram" | "code">("diagram");
-  const [svg, setSvg] = useState<string | null>(null);
+  const [rendered, setRendered] = useState<{ svg: string; fontCss: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const svg = rendered?.svg ?? null;
 
   const cardBg = readCssToken("--card", dark ? "#252523" : "#ffffff");
   const groupBorder = readCssToken("--line", dark ? "rgba(250, 250, 245, 0.1)" : "rgba(23, 21, 21, 0.12)");
+  const timelineLine = readCssToken("--text-3", dark ? "rgba(230, 230, 226, 0.64)" : "rgba(23, 21, 21, 0.62)");
   const groupLabel = readCssToken("--text-2", dark ? "rgba(230, 230, 226, 0.84)" : "rgba(23, 21, 21, 0.8)");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
     setFailed(false);
-    setSvg(null);
+    setRendered(null);
     const subtle = readCssToken("--subtle", dark ? "#262624" : "#f5f4f1");
     const panel = readCssToken("--panel", dark ? "#1d1d1b" : "#ffffff");
     const hover = readCssToken("--hover", dark ? "#2e2e2b" : "#eeede9");
@@ -376,6 +444,33 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
     // Nodes sit one step above the card and groups one step below it, so nesting reads without heavy borders.
     const nodeFill = dark ? hover : cardBg;
     const groupFill = dark ? panel : subtle;
+    const ink = readCssToken("--sticker-ink", "#171515");
+    const white = readCssToken("--accent-fg", "#ffffff");
+    const danger = readCssToken("--danger", dark ? "#ff6b6b" : "#d93636");
+    const dangerSoft = readCssToken("--danger-soft", dark ? "rgba(255, 107, 107, 0.14)" : "#fdeaea");
+    const link = readCssToken("--link", dark ? "#8fb4f5" : "#2257b5");
+    const hues = Array.from({ length: CHART_SLOTS }, (_, i) => readCssToken(`--chart-${i + 1}`, "#2a78d6"));
+    const tints = hues.map((h) => mixHex(h, cardBg, dark ? 0.3 : 0.18));
+    // Sectioned diagrams (mindmap, timeline, journey) fill with soft tints and draw lines in the full hue;
+    // pie, xychart and git branches use the full hue. Mermaid allows 12 section slots, so slots repeat past 8.
+    const palette: Record<string, string> = {};
+    for (let i = 0; i < 12; i++) {
+      const h = hues[i % CHART_SLOTS];
+      // Mindmap and timeline offset sections by one: slot 0 is the root / first period, drawn neutral.
+      const sec = i === 0 ? (dark ? hover : subtle) : tints[(i - 1) % CHART_SLOTS];
+      palette[`cScale${i}`] = sec;
+      palette[`cScalePeer${i}`] = i === 0 ? lineStrong : hues[(i - 1) % CHART_SLOTS];
+      palette[`cScaleInv${i}`] = i === 0 ? text3 : hues[(i - 1) % CHART_SLOTS];
+      palette[`cScaleLabel${i}`] = text;
+      palette[`fillType${i}`] = tints[i % CHART_SLOTS];
+      if (i < CHART_SLOTS) {
+        palette[`pie${i + 1}`] = h;
+        palette[`git${i}`] = h;
+        palette[`gitBranchLabel${i}`] = textOn(h, white, ink);
+        palette[`gitInv${i}`] = cardBg;
+        palette[`actor${i}`] = h;
+      }
+    }
     void import("mermaid")
       .then(async (mod) => {
         const mermaid = mod.default;
@@ -410,19 +505,73 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
             actorLineColor: line,
             signalColor: text3,
             labelBoxBkgColor: nodeFill,
+            // ER/class attribute rows: Mermaid darkens the node fill by default, which goes near-black in dark mode.
+            attributeBackgroundColorOdd: nodeFill,
+            attributeBackgroundColorEven: dark ? cardBg : subtle,
+            rowOdd: nodeFill,
+            rowEven: dark ? cardBg : subtle,
             labelBoxBorderColor: lineStrong,
             // Mermaid 12 strokes nodes with a primary-to-secondary (accent) gradient and adds a drop shadow by default.
             useGradient: false,
             dropShadow: "none",
             nodeShadow: false,
-            fontFamily: '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif',
+            ...palette,
+            pieStrokeColor: cardBg,
+            pieStrokeWidth: "2px",
+            pieOuterStrokeColor: line,
+            pieOuterStrokeWidth: "1px",
+            pieSectionTextColor: ink,
+            pieTitleTextColor: text,
+            pieLegendTextColor: text,
+            pieOpacity: "1",
+            commitLabelColor: text,
+            commitLabelBackground: subtle,
+            tagLabelColor: text,
+            tagLabelBackground: accentSoft,
+            tagLabelBorder: accentColor,
+            faceColor: subtle,
+            gridColor: line,
+            sectionBkgColor: groupFill,
+            altSectionBkgColor: cardBg,
+            sectionBkgColor2: groupFill,
+            taskBkgColor: accentSoft,
+            taskBorderColor: accentColor,
+            taskTextColor: text,
+            taskTextLightColor: text,
+            taskTextDarkColor: text,
+            taskTextOutsideColor: text,
+            taskTextClickableColor: link,
+            activeTaskBkgColor: nodeFill,
+            activeTaskBorderColor: accentColor,
+            doneTaskBkgColor: hover,
+            doneTaskBorderColor: lineStrong,
+            critBkgColor: dangerSoft,
+            critBorderColor: danger,
+            todayLineColor: accentColor,
+            xyChart: {
+              backgroundColor: cardBg,
+              titleColor: text,
+              xAxisLabelColor: text3,
+              xAxisTitleColor: text3,
+              xAxisTickColor: lineStrong,
+              xAxisLineColor: lineStrong,
+              yAxisLabelColor: text3,
+              yAxisTitleColor: text3,
+              yAxisTickColor: lineStrong,
+              yAxisLineColor: lineStrong,
+              plotColorPalette: hues.join(","),
+            },
+            fontFamily: DIAGRAM_FONT,
             fontSize: "13px",
           },
-          fontFamily: '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif',
+          fontFamily: DIAGRAM_FONT,
+          // Short dates keep gantt ticks from colliding; a diagram's own `axisFormat` still wins.
+          gantt: { axisFormat: "%m-%d" },
         });
+        const [fontCss] = await Promise.all([loadDiagramFontCss(), document.fonts?.load(`13px ${DIAGRAM_FONT}`).catch(() => undefined)]);
         const id = `sumi-mmd-${Math.random().toString(36).slice(2, 10)}`;
-        const rendered = await mermaid.render(id, code.trim());
-        if (!cancelled) setSvg(rendered.svg);
+        const out = await mermaid.render(id, code.trim());
+        if (!cancelled) setRendered({ svg: out.svg, fontCss });
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -444,9 +593,27 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
 
   // The iframe is resized (not CSS-transformed) on zoom, so the SVG fills it and stays crisp.
   const srcDoc = useMemo(() => {
-    if (!svg) return "";
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${cardBg};}svg{display:block;width:100%!important;height:100%!important;max-width:none!important;}.node rect,.node polygon,.node path,.node circle,.cluster rect,rect.actor,.note{stroke-width:1px!important;filter:none!important;}.node rect{rx:6px;ry:6px;}.cluster rect{rx:8px;ry:8px;stroke:${groupBorder}!important;}.cluster-label,.cluster .nodeLabel{color:${groupLabel}!important;fill:${groupLabel}!important;}</style></head><body>${svg}</body></html>`;
-  }, [svg, cardBg, groupBorder, groupLabel]);
+    if (!rendered) return "";
+    const hueVars = Array.from({ length: CHART_SLOTS }, (_, i) => readCssToken(`--chart-${i + 1}`, "#2a78d6"));
+    // Mindmap edges take the (soft) section fill by default; draw them in the full hue instead.
+    const edgeCss = Array.from({ length: 11 }, (_, i) => `.section-edge-${i}{stroke:${hueVars[i % CHART_SLOTS]}!important;}`).join("");
+    const css = [
+      rendered.fontCss,
+      `html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${cardBg};}`,
+      "svg{display:block;width:100%!important;height:100%!important;max-width:none!important;}",
+      ".node rect,.node polygon,.node path,.node circle,.cluster rect,rect.actor,.note{stroke-width:1px!important;filter:none!important;}",
+      ".node rect{rx:6px;ry:6px;}",
+      `.cluster rect{rx:8px;ry:8px;stroke:${groupBorder}!important;}`,
+      `.cluster-label,.cluster .nodeLabel{color:${groupLabel}!important;fill:${groupLabel}!important;}`,
+      edgeCss,
+      // Timeline draws its axis and period guides in full-strength text color.
+      `.lineWrapper line{stroke:${timelineLine}!important;}`,
+      // Gantt grid ticks inherit currentColor (black inside the iframe); draw them as hairlines.
+      `.grid .tick line{stroke:${groupBorder}!important;}.grid path.domain{stroke:none!important;}`,
+    ].join("");
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"><style>${css}</style></head><body>${rendered.svg}</body></html>`;
+    // dark is a dependency so the chart hues re-read after a theme switch.
+  }, [rendered, cardBg, groupBorder, groupLabel, timelineLine, dark]);
 
   const showDiagram = mode === "diagram" && !failed;
 

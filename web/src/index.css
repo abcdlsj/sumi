@@ -75,6 +75,15 @@
   --shadow-lg: 0 12px 32px rgba(23, 21, 21, 0.14), 0 0 0 1px rgba(23, 21, 21, 0.06);
   --ring: 0 0 0 2px var(--accent-ring);
   --avatar-edge: var(--ink);
+  /* Categorical chart hues in fixed order (CVD-checked against --card); assign by slot, never cycle by rank. */
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-6: #008300;
+  --chart-7: #6250d6;
+  --chart-8: #e34948;
   color-scheme: light;
 }
 
@@ -131,6 +140,14 @@
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   /* The sticker ink stays dark so accent fills keep their edge; avatars use a light edge instead. */
   --avatar-edge: rgba(250, 250, 245, 0.34);
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #0ca30c;
+  --chart-7: #9085e9;
+  --chart-8: #e66767;
   color-scheme: dark;
 }
 
