@@ -356,6 +356,8 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
   const [expanded, setExpanded] = useState(false);
 
   const cardBg = readCssToken("--card", dark ? "#252523" : "#ffffff");
+  const groupBorder = readCssToken("--line", dark ? "rgba(250, 250, 245, 0.1)" : "rgba(23, 21, 21, 0.12)");
+  const groupLabel = readCssToken("--text-2", dark ? "rgba(230, 230, 226, 0.84)" : "rgba(23, 21, 21, 0.8)");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -364,12 +366,16 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
     setSvg(null);
     const subtle = readCssToken("--subtle", dark ? "#262624" : "#f5f4f1");
     const panel = readCssToken("--panel", dark ? "#1d1d1b" : "#ffffff");
-    const line = readCssToken("--line", dark ? "#343432" : "#e3e1dd");
-    const lineStrong = readCssToken("--line-strong", dark ? "#5a5a56" : "#a9a6a2");
+    const hover = readCssToken("--hover", dark ? "#2e2e2b" : "#eeede9");
+    const line = readCssToken("--line", dark ? "rgba(250, 250, 245, 0.1)" : "rgba(23, 21, 21, 0.12)");
+    const lineStrong = readCssToken("--line-strong", dark ? "rgba(250, 250, 245, 0.3)" : "rgba(23, 21, 21, 0.36)");
     const text = readCssToken("--text", dark ? "#e6e6e2" : "#171515");
-    const text3 = readCssToken("--text-3", dark ? "#9a9a96" : "#6c6a6a");
+    const text3 = readCssToken("--text-3", dark ? "rgba(230, 230, 226, 0.64)" : "rgba(23, 21, 21, 0.62)");
     const accentColor = readCssToken("--accent", dark ? "#ff7a45" : "#f0602f");
-    const accentSoft = readCssToken("--accent-soft", dark ? "#3a2a22" : "#fde8df");
+    const accentSoft = readCssToken("--accent-soft", dark ? "rgba(255, 122, 69, 0.16)" : "#fde8df");
+    // Nodes sit one step above the card and groups one step below it, so nesting reads without heavy borders.
+    const nodeFill = dark ? hover : cardBg;
+    const groupFill = dark ? panel : subtle;
     void import("mermaid")
       .then(async (mod) => {
         const mermaid = mod.default;
@@ -380,20 +386,35 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
           themeVariables: {
             darkMode: dark,
             background: cardBg,
-            primaryColor: subtle,
+            primaryColor: nodeFill,
             primaryBorderColor: lineStrong,
+            mainBkg: nodeFill,
+            nodeBorder: lineStrong,
             primaryTextColor: text,
             secondaryColor: accentSoft,
             secondaryBorderColor: accentColor,
             secondaryTextColor: text,
-            tertiaryColor: panel,
+            tertiaryColor: groupFill,
             tertiaryBorderColor: line,
             tertiaryTextColor: text,
             lineColor: text3,
             textColor: text,
-            clusterBkg: subtle,
-            clusterBorder: lineStrong,
+            clusterBkg: groupFill,
+            clusterBorder: line,
             edgeLabelBackground: cardBg,
+            noteBkgColor: accentSoft,
+            noteBorderColor: line,
+            noteTextColor: text,
+            actorBkg: nodeFill,
+            actorBorder: lineStrong,
+            actorLineColor: line,
+            signalColor: text3,
+            labelBoxBkgColor: nodeFill,
+            labelBoxBorderColor: lineStrong,
+            // Mermaid 12 strokes nodes with a primary-to-secondary (accent) gradient and adds a drop shadow by default.
+            useGradient: false,
+            dropShadow: "none",
+            nodeShadow: false,
             fontFamily: '"Space Grotesk Variable", Arial, "PingFang SC", sans-serif',
             fontSize: "13px",
           },
@@ -424,8 +445,8 @@ export function MermaidBlock({ code, copyBtn }: { code: string; copyBtn: ReactNo
   // The iframe is resized (not CSS-transformed) on zoom, so the SVG fills it and stays crisp.
   const srcDoc = useMemo(() => {
     if (!svg) return "";
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${cardBg};}svg{display:block;width:100%!important;height:100%!important;max-width:none!important;}</style></head><body>${svg}</body></html>`;
-  }, [svg, cardBg]);
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${cardBg};}svg{display:block;width:100%!important;height:100%!important;max-width:none!important;}.node rect,.node polygon,.node path,.node circle,.cluster rect,rect.actor,.note{stroke-width:1px!important;filter:none!important;}.node rect{rx:6px;ry:6px;}.cluster rect{rx:8px;ry:8px;stroke:${groupBorder}!important;}.cluster-label,.cluster .nodeLabel{color:${groupLabel}!important;fill:${groupLabel}!important;}</style></head><body>${svg}</body></html>`;
+  }, [svg, cardBg, groupBorder, groupLabel]);
 
   const showDiagram = mode === "diagram" && !failed;
 
