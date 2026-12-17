@@ -2454,6 +2454,13 @@ interface ActivityDayGroup {
   steps: AgentActivityStep[];
 }
 
+function compactStepPath(rawPath: string): string {
+  const cleaned = rawPath.trim().replace(/^(?:\.\.\/)+/, "");
+  const parts = cleaned.split("/").filter(Boolean);
+  if (parts.length <= 3) return cleaned;
+  return `…/${parts.slice(-3).join("/")}`;
+}
+
 function formatStepToolTitle(step: AgentActivityStep): string {
   const raw = step.tool.trim();
   const lower = raw.toLowerCase();
@@ -2461,6 +2468,11 @@ function formatStepToolTitle(step: AgentActivityStep): string {
   if (/^(read|read_file|view|cat)$/.test(lower)) return "Reading file";
   if (/^(edit|edit_file|write|write_file|patch)$/.test(lower)) return "Editing file";
   if (/^(search_web|web_search|fetch)$/.test(lower)) return "Searching web";
+  const fileMatch = raw.match(/^(File|Read|Edit|Write)\s+(.+)$/i);
+  if (fileMatch) {
+    const verb = fileMatch[1][0].toUpperCase() + fileMatch[1].slice(1).toLowerCase();
+    return `${verb} · ${compactStepPath(fileMatch[2])}`;
+  }
   return raw || "Tool call";
 }
 
@@ -2474,7 +2486,10 @@ function formatStepDetail(step: AgentActivityStep): string {
 
 function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast: boolean }) {
   const detail = formatStepDetail(step);
-  const isLong = detail.length > 140 || detail.includes("\n");
+  const title = formatStepToolTitle(step);
+  const isLongDetail = detail.length > 140 || detail.includes("\n");
+  const isLongTitle = title.length > 72 || title.includes("\n");
+  const expandable = isLongDetail || isLongTitle;
   const [expanded, setExpanded] = useState(step.status === "running");
   const pixelStyle =
     step.status === "running"
@@ -2482,13 +2497,14 @@ function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast
       : step.status === "error"
         ? { background: "var(--dot-error)" }
         : { background: "var(--dot-online)" };
-  const title = formatStepToolTitle(step);
   const duration =
     step.status !== "running" && step.duration_ms && step.duration_ms > 0
       ? step.duration_ms < 1000
         ? `${step.duration_ms}ms`
         : `${(step.duration_ms / 1000).toFixed(1)}s`
       : null;
+  const timeLabel = formatStepTime(step.started_at);
+  const titleTooltip = step.tool.trim() && step.tool.trim() !== title ? step.tool.trim() : undefined;
 
   return (
     <li
@@ -2501,42 +2517,58 @@ function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast
         style={pixelStyle}
         className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
       />
-      <div className="min-w-0">
-        {isLong ? (
+      <div className="min-w-0 overflow-hidden">
+        {expandable ? (
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className="flex items-center gap-1.5 text-left font-mono text-[12px] leading-[18px] text-fg-2 hover:text-fg transition-colors"
+            title={titleTooltip}
+            className="w-full flex items-start gap-1 text-left font-mono text-[12px] leading-[18px] text-fg-2 hover:text-fg transition-colors"
           >
-            <span className={step.status === "running" ? "text-fg font-medium" : ""}>{title}</span>
-            {step.status === "error" && <span className="text-danger">· failed</span>}
-            {duration && <span className="text-fg-4">{duration}</span>}
-            <span className="text-fg-4 text-[10px]">{expanded ? "▾" : "▸"}</span>
+            <span
+              className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${
+                isLongTitle && !expanded ? "line-clamp-2" : ""
+              } ${step.status === "running" ? "text-fg font-medium" : ""}`}
+            >
+              {title}
+            </span>
+            <span className="shrink-0 text-fg-4 text-[10px] leading-[18px]">{expanded ? "▾" : "▸"}</span>
           </button>
         ) : (
-          <div className="flex items-center gap-1.5 font-mono text-[12px] leading-[18px] text-fg-2">
-            <span className={step.status === "running" ? "text-fg font-medium" : ""}>{title}</span>
-            {step.status === "error" && <span className="text-danger">· failed</span>}
-            {duration && <span className="text-fg-4">{duration}</span>}
+          <div
+            title={titleTooltip}
+            className={`font-mono text-[12px] leading-[18px] text-fg-2 [overflow-wrap:anywhere] ${
+              step.status === "running" ? "text-fg font-medium" : ""
+            }`}
+          >
+            {title}
           </div>
         )}
         {detail && (
           <p
             className={`mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 whitespace-pre-wrap [overflow-wrap:anywhere] ${
-              isLong && !expanded ? "line-clamp-2" : ""
+              isLongDetail && !expanded ? "line-clamp-2" : ""
             }`}
           >
             {detail}
           </p>
         )}
       </div>
-      <span
-        className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap tabular"
+      <div
+        className="shrink-0 self-start flex items-center gap-1.5 font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap tabular"
         title={formatTimestamp(step.started_at) || undefined}
       >
-        {formatStepTime(step.started_at)}
-      </span>
+        {step.status === "error" && <span className="text-danger">failed</span>}
+        {step.status === "error" && (duration || timeLabel) && (
+          <span aria-hidden className="text-fg-4/40">·</span>
+        )}
+        {duration && <span className="text-fg-4/80">{duration}</span>}
+        {duration && timeLabel && (
+          <span aria-hidden className="text-fg-4/40">·</span>
+        )}
+        {timeLabel && <span>{timeLabel}</span>}
+      </div>
     </li>
   );
 }

@@ -364,6 +364,42 @@ describe("AgentDetail activity", () => {
     expect(items[2]).toContain("yesterday-cmd");
   });
 
+  it("compacts deeply nested relative file paths and keeps duration/status in the right meta column", async () => {
+    const now = new Date();
+    const t1 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 13, 58, 50).toISOString();
+    vi.spyOn(api, "listAgentActivity").mockResolvedValue({
+      steps: [
+        {
+          id: "s1",
+          tool: "File ../../../../../Workspace/gh/abcdlsj/sumi/web/src/api.ts",
+          status: "done",
+          started_at: t1,
+          duration_ms: 5,
+        },
+      ],
+      updated_at: t1,
+    });
+
+    const member = {
+      id: "a1",
+      kind: "agent",
+      display_name: "Lin",
+      agent: { role_text: "", driver_kind: "builtin", runtime_state: "online" },
+    };
+    const data = { ...boot, members: [member] } as unknown as BootstrapData;
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={data} target={{ kind: "agent", memberID: "a1" }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    const titleEl = await screen.findByText("File · …/web/src/api.ts");
+    expect(titleEl.getAttribute("title")).toBe("File ../../../../../Workspace/gh/abcdlsj/sumi/web/src/api.ts");
+    expect(screen.getByText("5ms")).toBeTruthy();
+  });
+
   it("switches to the Workspace tab and previews a file", async () => {
     const listSpy = vi.spyOn(api, "listAgentWorkspace").mockResolvedValue({
       root_path: "/tmp/agents/a1/workspace",
