@@ -14,6 +14,7 @@ func TestDiscoverHostExtensionsAndHydration(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("GEMINI_DIR", "")
 
 	// 1. Skills:
 	// - one canonical skill in ~/.agents/skills, symlinked into ~/.claude/skills (preserved per driver)
@@ -197,5 +198,49 @@ enabled = false
 	}
 	if resolved[1].URL != "https://mcp.example.com/sse" || resolved[1].Headers["Authorization"] != "Bearer top-secret" {
 		t.Fatalf("expected hydrated codex:remote, got %+v", resolved[1])
+	}
+}
+
+// The agy CLI keeps skills in ~/.gemini/config/skills (mirrored in ~/.gemini/antigravity-cli/skills)
+// and MCP servers in ~/.gemini/config/mcp_config.json. Installers like cua-driver write there.
+func TestDiscoverHostExtensionsAgyCurrentLayout(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("GEMINI_DIR", "")
+
+	real := filepath.Join(home, ".cua-driver", "skills", "cua-driver")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "SKILL.md"), []byte("---\nname: cua-driver\ndescription: Drive macOS apps\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{
+		filepath.Join(home, ".gemini", "config", "skills"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "skills"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(real, filepath.Join(dir, "cua-driver")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mcp := `{"mcpServers":{"cua-driver":{"command":"/usr/local/bin/cua-driver","args":["mcp"]}}}`
+	if err := os.WriteFile(filepath.Join(home, ".gemini", "config", "mcp_config.json"), []byte(mcp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cat := discoverHostExtensionsFromHome(home)
+
+	if len(cat.Skills) != 1 || cat.Skills[0].Source != "agy" || cat.Skills[0].Name != "cua-driver" ||
+		cat.Skills[0].SourceDir != "~/.gemini/config/skills" {
+		t.Fatalf("expected one agy cua-driver skill from ~/.gemini/config/skills, got %+v", cat.Skills)
+	}
+	if len(cat.MCPServers) != 1 || cat.MCPServers[0].Source != "agy" || cat.MCPServers[0].Name != "cua-driver" ||
+		cat.MCPServers[0].Command != "/usr/local/bin/cua-driver" {
+		t.Fatalf("expected agy cua-driver MCP from ~/.gemini/config/mcp_config.json, got %+v", cat.MCPServers)
 	}
 }

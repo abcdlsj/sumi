@@ -73,6 +73,7 @@ func defaultHostSkillRoots(home string) []hostSkillRoot {
 	}
 	codexRoot := resolveHostDir("CODEX_HOME", filepath.Join(home, ".codex"))
 	piRoot := resolveHostDir("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+	geminiRoot := resolveHostDir("GEMINI_DIR", filepath.Join(home, ".gemini"))
 	roots := []hostSkillRoot{
 		{source: "agents", dir: filepath.Join(home, ".agents", "skills")},
 		{source: "claude", dir: filepath.Join(home, ".claude", "skills")},
@@ -81,8 +82,12 @@ func defaultHostSkillRoots(home string) []hostSkillRoot {
 	roots = append(roots,
 		hostSkillRoot{source: "codex", dir: filepath.Join(codexRoot, "skills")},
 		hostSkillRoot{source: "pi", dir: filepath.Join(piRoot, "skills")},
-		hostSkillRoot{source: "agy", dir: filepath.Join(home, ".gemini", "antigravity", "skills")},
-		hostSkillRoot{source: "gemini", dir: filepath.Join(home, ".gemini", "skills")},
+		// The agy CLI reads ~/.gemini/config and ~/.gemini/antigravity-cli; ~/.gemini/antigravity
+		// is the older layout and is kept for hosts that still have it.
+		hostSkillRoot{source: "agy", dir: filepath.Join(geminiRoot, "config", "skills")},
+		hostSkillRoot{source: "agy", dir: filepath.Join(geminiRoot, "antigravity-cli", "skills")},
+		hostSkillRoot{source: "agy", dir: filepath.Join(geminiRoot, "antigravity", "skills")},
+		hostSkillRoot{source: "gemini", dir: filepath.Join(geminiRoot, "skills")},
 	)
 	return roots
 }
@@ -242,11 +247,13 @@ func defaultHostMCPFiles(home string) []hostMCPConfigFile {
 	}
 	codexRoot := resolveHostDir("CODEX_HOME", filepath.Join(home, ".codex"))
 	piRoot := resolveHostDir("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+	geminiRoot := resolveHostDir("GEMINI_DIR", filepath.Join(home, ".gemini"))
 	return []hostMCPConfigFile{
 		{source: "claude", path: filepath.Join(home, ".claude.json"), format: "json"},
 		{source: "claude", path: filepath.Join(home, ".claude", "settings.json"), format: "json"},
 		{source: "codex", path: filepath.Join(codexRoot, "config.toml"), format: "codex_toml"},
-		{source: "agy", path: filepath.Join(home, ".gemini", "antigravity", "mcp_config.json"), format: "json"},
+		{source: "agy", path: filepath.Join(geminiRoot, "config", "mcp_config.json"), format: "json"},
+		{source: "agy", path: filepath.Join(geminiRoot, "antigravity", "mcp_config.json"), format: "json"},
 		{source: "pi", path: filepath.Join(piRoot, "mcp.json"), format: "json"},
 		{source: "agents", path: filepath.Join(home, ".agents", "mcp_config.json"), format: "json"},
 	}
