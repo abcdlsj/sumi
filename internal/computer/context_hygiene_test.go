@@ -13,7 +13,7 @@ import (
 	"github.com/abcdlsj/sumi/internal/protocol"
 )
 
-func TestMemoryHygieneNoticeCooldownAndGrowth(t *testing.T) {
+func TestMemoryHygieneNoticeHysteresisAndSections(t *testing.T) {
 	home := t.TempDir()
 	memDir := filepath.Join(home, "memory")
 	notesDir := filepath.Join(memDir, "notes")
@@ -26,53 +26,63 @@ func TestMemoryHygieneNoticeCooldownAndGrowth(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	var tracker turnHygieneTracker
-
-	// Healthy MEMORY.md (<= 8 KiB) emits no notice.
 	memFile := filepath.Join(memDir, "MEMORY.md")
-	_ = os.WriteFile(memFile, []byte(strings.Repeat("a", 6<<10)), 0o600)
-	if got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(got) != 0 {
-		t.Fatalf("healthy memory should emit no notices, got %v", got)
+	writeMem := func(knowledge, active int) {
+		body := "# MEMORY\n## Role\n- agent\n## Key Knowledge\n" + strings.Repeat("k", knowledge) + "\n## Active Context\n" + strings.Repeat("a", active) + "\n"
+		if err := os.WriteFile(memFile, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notice := func() []string {
+		return tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
 	}
 
-	// Crossing 8 KiB triggers a memory notice immediately.
-	_ = os.WriteFile(memFile, []byte(strings.Repeat("a", 9<<10)), 0o600)
-	got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	if len(got) != 1 || !strings.Contains(got[0], "[Sumi memory notice:") || !strings.Contains(got[0], "target <=8 KiB") {
-		t.Fatalf("expected memory notice at 9 KiB, got %v", got)
+	// 9 KiB used to trip the old 8 KiB line; it now stays quiet below the 10 KiB notice line.
+	writeMem(6<<10, 3<<10)
+	if got := notice(); len(got) != 0 {
+		t.Fatalf("9 KiB memory should emit no notice, got %v", got)
 	}
 
-	// Subsequent turns with little/no growth stay quiet during the 5-turn cooldown.
+	// Crossing 10 KiB names the target, the amount to cut, and the largest sections.
+	writeMem(7<<10, 4<<10)
+	got := notice()
+	if len(got) != 1 || !strings.Contains(got[0], "[Sumi memory notice:") ||
+		!strings.Contains(got[0], "trim it to about 6 KiB") ||
+		!strings.Contains(got[0], `Largest sections: "Key Knowledge" 7.0 KiB, "Active Context" 4.0 KiB`) ||
+		!strings.Contains(got[0], "do not check sizes yourself") {
+		t.Fatalf("expected memory notice at 11 KiB, got %v", got)
+	}
+
+	// Quiet during the cooldown, then repeats while still above the line.
 	for i := 0; i < memoryNoticeCooldownTurns-1; i++ {
-		if n := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(n) != 0 {
+		if n := notice(); len(n) != 0 {
 			t.Fatalf("turn +%d should be cooled down, got %v", i+1, n)
 		}
 	}
-
-	// 5th turn after notice re-triggers.
-	got = tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	if len(got) != 1 || !strings.Contains(got[0], "[Sumi memory notice:") {
-		t.Fatalf("expected cooldown expiry re-trigger, got %v", got)
+	if n := notice(); len(n) != 1 {
+		t.Fatalf("expected cooldown expiry re-trigger, got %v", n)
 	}
 
-	// Significant growth (>= 2 KiB) bypasses cooldown immediately.
-	_ = os.WriteFile(memFile, []byte(strings.Repeat("a", 12<<10)), 0o600)
-	got = tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	if len(got) != 1 || !strings.Contains(got[0], "[Sumi memory notice:") {
-		t.Fatalf("expected growth bypass re-trigger, got %v", got)
+	// Growth of 2 KiB bypasses the cooldown.
+	writeMem(9<<10, 4<<10)
+	if n := notice(); len(n) != 1 {
+		t.Fatalf("expected growth bypass re-trigger, got %v", n)
 	}
 
-	// Pruning back below 8 KiB clears state; crossing again triggers immediately.
-	_ = os.WriteFile(memFile, []byte(strings.Repeat("a", 4<<10)), 0o600)
-	if n := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(n) != 0 {
-		t.Fatalf("expected silence after pruning, got %v", n)
+	// Trimming below the line clears state; hovering between target and line stays quiet.
+	writeMem(5<<10, 4<<10)
+	for i := 0; i < memoryNoticeCooldownTurns+1; i++ {
+		if n := notice(); len(n) != 0 {
+			t.Fatalf("expected silence below the notice line, got %v", n)
+		}
 	}
-	_ = os.WriteFile(memFile, []byte(strings.Repeat("a", 9<<10)), 0o600)
-	if n := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(n) != 1 {
-		t.Fatalf("expected immediate trigger after re-breach, got %v", n)
+	writeMem(7<<10, 4<<10)
+	if n := notice(); len(n) != 1 {
+		t.Fatalf("expected immediate trigger after re-crossing, got %v", n)
 	}
 }
 
-func TestNotesHygieneNoticeByFileCountAndSize(t *testing.T) {
+func TestNotesHygieneNoticeByFileSizeAndTotal(t *testing.T) {
 	home := t.TempDir()
 	memDir := filepath.Join(home, "memory")
 	notesDir := filepath.Join(memDir, "notes")
@@ -90,32 +100,56 @@ func TestNotesHygieneNoticeByFileCountAndSize(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	var tracker turnHygieneTracker
+	notice := func() []string {
+		return tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
+	}
 
-	if got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(got) != 0 {
+	if got := notice(); len(got) != 0 {
 		t.Fatalf("dotfiles and symlinks must be ignored, got %v", got)
 	}
 
-	// Create 17 small note files (> 16 soft file cap).
-	for i := 0; i < memoryNotesSoftFiles+1; i++ {
-		_ = os.WriteFile(filepath.Join(notesDir, fmt.Sprintf("n%02d.md", i)), []byte("note"), 0o600)
+	// Many small files totalling ~94 KiB (Ship's real shape) no longer trigger anything.
+	for i := 0; i < 20; i++ {
+		_ = os.WriteFile(filepath.Join(notesDir, fmt.Sprintf("n%02d.md", i)), []byte(strings.Repeat("n", 4700)), 0o600)
 	}
-	got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	if len(got) != 1 || !strings.Contains(got[0], "17 files") || !strings.Contains(got[0], "target <=16 files / 64 KiB") {
-		t.Fatalf("expected notes count hygiene notice, got %v", got)
+	if got := notice(); len(got) != 0 {
+		t.Fatalf("20 small notes should emit no notice, got %v", got)
 	}
 
-	// Remove files down to 1 big note > 64 KiB -> resets on drop, triggers on byte cap.
-	entries, _ := os.ReadDir(notesDir)
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), ".") && e.Name() != "link.md" {
-			_ = os.Remove(filepath.Join(notesDir, e.Name()))
+	// A single oversized note is named with its size.
+	_ = os.WriteFile(filepath.Join(notesDir, "sumi.md"), []byte(strings.Repeat("b", 40<<10)), 0o600)
+	got := notice()
+	if len(got) != 1 || !strings.Contains(got[0], "sumi.md is 40.0 KiB") || !strings.Contains(got[0], "split notes above 32 KiB") {
+		t.Fatalf("expected oversized note notice, got %v", got)
+	}
+	// Same oversized set stays quiet until the long cooldown passes.
+	for i := 0; i < notesNoticeCooldownTurns-1; i++ {
+		if n := notice(); len(n) != 0 {
+			t.Fatalf("turn +%d should be cooled down, got %v", i+1, n)
 		}
 	}
-	_ = tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	_ = os.WriteFile(filepath.Join(notesDir, "big.md"), []byte(strings.Repeat("b", 70<<10)), 0o600)
-	got = tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now))
-	if len(got) != 1 || !strings.Contains(got[0], "1 files / 70.0 KiB") {
-		t.Fatalf("expected notes byte hygiene notice, got %v", got)
+	if n := notice(); len(n) != 1 {
+		t.Fatalf("expected notes cooldown expiry re-trigger, got %v", n)
+	}
+	// A newly oversized file re-triggers at once.
+	_ = os.WriteFile(filepath.Join(notesDir, "quiet.md"), []byte(strings.Repeat("q", 33<<10)), 0o600)
+	if n := notice(); len(n) != 1 || !strings.Contains(n[0], "sumi.md is 40.0 KiB, quiet.md is 33.0 KiB") {
+		t.Fatalf("expected re-trigger on new oversized note, got %v", n)
+	}
+
+	// Splitting everything below 32 KiB clears the notice.
+	_ = os.Remove(filepath.Join(notesDir, "sumi.md"))
+	_ = os.Remove(filepath.Join(notesDir, "quiet.md"))
+	if n := notice(); len(n) != 0 {
+		t.Fatalf("expected silence after splitting, got %v", n)
+	}
+
+	// The loose total backstop still fires.
+	for i := 0; i < 9; i++ {
+		_ = os.WriteFile(filepath.Join(notesDir, fmt.Sprintf("big%d.md", i)), []byte(strings.Repeat("t", 20<<10)), 0o600)
+	}
+	if n := notice(); len(n) != 1 || !strings.Contains(n[0], "above 256 KiB") {
+		t.Fatalf("expected total backstop notice, got %v", n)
 	}
 }
 

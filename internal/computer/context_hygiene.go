@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,17 +18,27 @@ import (
 const (
 	memoryNoticeCooldownTurns = 5
 	memoryNoticeGrowthBytes   = 2 << 10
-	notesNoticeGrowthBytes    = 16 << 10
-	notesNoticeGrowthFiles    = 4
+	notesNoticeCooldownTurns  = 20
+	notesNoticeGrowthBytes    = 32 << 10
+	memoryNoticeTopSections   = 3
 
 	recycleWarnRatio           = 0.75
 	recycleNoticeCooldownTurns = 3
 )
 
+type sizedItem struct {
+	name  string
+	bytes int64
+}
+
 type memoryUsageSnapshot struct {
-	memBytes   int64
-	notesBytes int64
-	notesFiles int
+	memBytes int64
+	// memSections lists MEMORY.md's largest heading sections, biggest first.
+	memSections []sizedItem
+	notesBytes  int64
+	notesFiles  int
+	// bigNotes lists note files above noteFileNoticeBytes, biggest first.
+	bigNotes []sizedItem
 }
 
 type sessionRecycleSnapshot struct {
@@ -51,8 +62,10 @@ type turnHygieneTracker struct {
 
 	lastMemNoticeTurn int
 	lastMemBytes      int64
-	lastNotesBytes    int64
-	lastNotesFiles    int
+
+	lastNotesNoticeTurn int
+	lastNotesKey        string
+	lastNotesBytes      int64
 
 	lastRecycleSession    string
 	lastRecycleNoticeTurn int
@@ -77,46 +90,89 @@ func (t *turnHygieneTracker) applySnapshot(snap turnHygieneSnapshot) []string {
 	if n := t.memoryNotice(snap.spec, snap.memoryDir, snap.mem); n != "" {
 		notices = append(notices, n)
 	}
+	if n := t.notesNotice(snap.spec, snap.memoryDir, snap.mem); n != "" {
+		notices = append(notices, n)
+	}
 	if n := t.recycleNotice(snap.spec, snap.memoryDir, snap.session); n != "" {
 		notices = append(notices, n)
 	}
 	return notices
 }
 
+// memoryNotice asks the Agent to trim MEMORY.md once it crosses memoryNoticeBytes, naming the
+// target size and the largest sections so the Agent never has to measure files itself.
 func (t *turnHygieneTracker) memoryNotice(spec protocol.AssignedAgentSpec, memoryDir string, u memoryUsageSnapshot) string {
-	memOver := u.memBytes > memorySoftLimit
-	notesOver := u.notesBytes > memoryNotesSoftLimit || u.notesFiles > memoryNotesSoftFiles
-	if !memOver && !notesOver {
+	if u.memBytes <= memoryNoticeBytes {
 		t.lastMemNoticeTurn = 0
 		t.lastMemBytes = 0
-		t.lastNotesBytes = 0
-		t.lastNotesFiles = 0
 		return ""
 	}
 	due := t.lastMemNoticeTurn == 0 ||
 		(t.turnSeq-t.lastMemNoticeTurn) >= memoryNoticeCooldownTurns ||
-		(memOver && u.memBytes >= t.lastMemBytes+memoryNoticeGrowthBytes) ||
-		(notesOver && (u.notesBytes >= t.lastNotesBytes+notesNoticeGrowthBytes || u.notesFiles >= t.lastNotesFiles+notesNoticeGrowthFiles))
+		u.memBytes >= t.lastMemBytes+memoryNoticeGrowthBytes
 	if !due {
 		return ""
 	}
 	t.lastMemNoticeTurn = t.turnSeq
 	t.lastMemBytes = u.memBytes
-	t.lastNotesBytes = u.notesBytes
-	t.lastNotesFiles = u.notesFiles
 
 	memFile, notesDir := memoryPaths(spec.DriverKind, memoryDir)
+	var sections []string
+	for _, sec := range u.memSections {
+		sections = append(sections, fmt.Sprintf("%q %s", sec.name, kib(sec.bytes)))
+	}
+	largest := ""
+	if len(sections) > 0 {
+		largest = " Largest sections: " + strings.Join(sections, ", ") + "."
+	}
+	return fmt.Sprintf("[Sumi memory notice: %s is %s; fresh sessions truncate it above %d KiB. In one pass, trim it to about %d KiB (cut ~%s): delete finished items from \"Active Context\" and move details into topic files in %s.%s Sumi measures memory and will notify you again if needed, so do not check sizes yourself.]",
+		memFile, kib(u.memBytes), startupMemoryLimit>>10, memoryTargetBytes>>10, kib(u.memBytes-memoryTargetBytes), notesDir, largest)
+}
+
+// notesNotice flags note files large enough to be costly to read, plus a loose backstop on the
+// whole directory. Notes are never injected into context, so their total size alone is cheap.
+func (t *turnHygieneTracker) notesNotice(spec protocol.AssignedAgentSpec, memoryDir string, u memoryUsageSnapshot) string {
+	totalOver := u.notesBytes > notesTotalNoticeBytes
+	if len(u.bigNotes) == 0 && !totalOver {
+		t.lastNotesNoticeTurn = 0
+		t.lastNotesKey = ""
+		t.lastNotesBytes = 0
+		return ""
+	}
+	var names []string
+	for _, f := range u.bigNotes {
+		names = append(names, f.name)
+	}
+	key := fmt.Sprintf("%s|%t", strings.Join(names, ","), totalOver)
+	due := t.lastNotesNoticeTurn == 0 ||
+		key != t.lastNotesKey ||
+		(t.turnSeq-t.lastNotesNoticeTurn) >= notesNoticeCooldownTurns ||
+		u.notesBytes >= t.lastNotesBytes+notesNoticeGrowthBytes
+	if !due {
+		return ""
+	}
+	t.lastNotesNoticeTurn = t.turnSeq
+	t.lastNotesKey = key
+	t.lastNotesBytes = u.notesBytes
+
+	_, notesDir := memoryPaths(spec.DriverKind, memoryDir)
 	var parts []string
-	if memOver {
-		parts = append(parts, fmt.Sprintf("%s is %.1f KiB (target <=%d KiB; fresh sessions truncate above %d KiB)",
-			memFile, float64(u.memBytes)/1024, memorySoftLimit>>10, startupMemoryLimit>>10))
+	if len(u.bigNotes) > 0 {
+		var files []string
+		for _, f := range u.bigNotes {
+			files = append(files, fmt.Sprintf("%s is %s", f.name, kib(f.bytes)))
+		}
+		parts = append(parts, fmt.Sprintf("%s (split notes above %d KiB by topic)", strings.Join(files, ", "), noteFileNoticeBytes>>10))
 	}
-	if notesOver {
-		parts = append(parts, fmt.Sprintf("%s has %d files / %.1f KiB (target <=%d files / %d KiB)",
-			notesDir, u.notesFiles, float64(u.notesBytes)/1024, memoryNotesSoftFiles, memoryNotesSoftLimit>>10))
+	if totalOver {
+		parts = append(parts, fmt.Sprintf("the directory holds %s in %d files (above %d KiB)", kib(u.notesBytes), u.notesFiles, notesTotalNoticeBytes>>10))
 	}
-	return fmt.Sprintf("[Sumi memory notice: %s. Before finishing, prune completed items from \"Active Context\", move bulky details into topic files in %s, and merge or remove obsolete notes.]",
-		strings.Join(parts, "; "), notesDir)
+	return fmt.Sprintf("[Sumi memory notice: in %s, %s. Notes cost tokens only when read, so keep each file focused and drop history that git, CHANGELOG, or Sumi messages already keep. Sumi measures sizes, so do not check them yourself.]",
+		notesDir, strings.Join(parts, "; "))
+}
+
+func kib(n int64) string {
+	return fmt.Sprintf("%.1f KiB", float64(n)/1024)
 }
 
 func (t *turnHygieneTracker) recycleNotice(spec protocol.AssignedAgentSpec, memoryDir string, s sessionRecycleSnapshot) string {
@@ -144,8 +200,11 @@ func inspectMemoryUsage(memoryDir string) memoryUsageSnapshot {
 	if strings.TrimSpace(memoryDir) == "" {
 		return out
 	}
-	if fi, err := os.Stat(filepath.Join(memoryDir, "MEMORY.md")); err == nil && !fi.IsDir() {
-		out.memBytes = fi.Size()
+	if raw, err := os.ReadFile(filepath.Join(memoryDir, "MEMORY.md")); err == nil {
+		out.memBytes = int64(len(raw))
+		if out.memBytes > memoryNoticeBytes {
+			out.memSections = largestSections(string(raw), memoryNoticeTopSections)
+		}
 	}
 	notesRoot := filepath.Join(memoryDir, "notes")
 	_ = filepath.WalkDir(notesRoot, func(path string, d fs.DirEntry, err error) error {
@@ -167,10 +226,46 @@ func inspectMemoryUsage(memoryDir string) memoryUsageSnapshot {
 		if fi, infoErr := d.Info(); infoErr == nil && fi.Mode().IsRegular() {
 			out.notesFiles++
 			out.notesBytes += fi.Size()
+			if fi.Size() > noteFileNoticeBytes {
+				rel, relErr := filepath.Rel(notesRoot, path)
+				if relErr != nil {
+					rel = d.Name()
+				}
+				out.bigNotes = append(out.bigNotes, sizedItem{name: filepath.ToSlash(rel), bytes: fi.Size()})
+			}
 		}
 		return nil
 	})
+	sortBySizeDesc(out.bigNotes)
 	return out
+}
+
+// largestSections splits Markdown by heading lines and returns the n biggest sections by bytes,
+// each named after its heading (text before the first heading is "(preamble)").
+func largestSections(body string, n int) []sizedItem {
+	var secs []sizedItem
+	cur := sizedItem{name: "(preamble)"}
+	for _, line := range strings.SplitAfter(body, "\n") {
+		if strings.HasPrefix(line, "#") {
+			if cur.bytes > 0 {
+				secs = append(secs, cur)
+			}
+			cur = sizedItem{name: strings.TrimSpace(strings.TrimLeft(line, "#"))}
+		}
+		cur.bytes += int64(len(line))
+	}
+	if cur.bytes > 0 {
+		secs = append(secs, cur)
+	}
+	sortBySizeDesc(secs)
+	if len(secs) > n {
+		secs = secs[:n]
+	}
+	return secs
+}
+
+func sortBySizeDesc(items []sizedItem) {
+	sort.SliceStable(items, func(i, j int) bool { return items[i].bytes > items[j].bytes })
 }
 
 type persistedSessionUsage struct {

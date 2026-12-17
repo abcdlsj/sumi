@@ -230,9 +230,9 @@ func TestSystemPromptGuidesParallelBatchAndSingleSpeaker(t *testing.T) {
 		"`sumi channel invite|remove <target> <member_id>...`",
 		"data.results",
 		"prefer independent subtasks so others can work in parallel",
-		"keep under ~8 KiB; new sessions truncate above 12 KiB",
+		"short index injected into every fresh session",
 		"never use it as an append-only log",
-		"under ~64 KiB / ~16 files",
+		"do not check file sizes yourself",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("system prompt missing %q", want)

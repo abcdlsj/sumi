@@ -14,12 +14,19 @@ import (
 // startupMemoryLimit bounds the MEMORY.md excerpt injected into a fresh Runtime Session (~3k tokens).
 const startupMemoryLimit = 12 << 10
 
-// Soft hygiene targets for MEMORY.md and memory/notes/; crossing them triggers a gentle
-// runtime notice in UserPrompt before MEMORY.md reaches the startup truncation cap.
+// Memory hygiene thresholds. Sumi measures memory itself and tells the Agent when to act via a
+// UserPrompt notice, so the system prompt carries no numbers for the Agent to check on its own.
 const (
-	memorySoftLimit      = 8 << 10
-	memoryNotesSoftLimit = 64 << 10
-	memoryNotesSoftFiles = 16
+	// memoryNoticeBytes triggers a MEMORY.md notice, ahead of the startup truncation cap.
+	memoryNoticeBytes = 10 << 10
+	// memoryTargetBytes is where the notice asks the Agent to trim to, well under the notice
+	// line so the next Active Context update does not cross it again.
+	memoryTargetBytes = 6 << 10
+	// noteFileNoticeBytes flags a single note file that costs roughly 10k tokens per read.
+	noteFileNoticeBytes = 32 << 10
+	// notesTotalNoticeBytes is a loose backstop on the whole notes directory, which is never
+	// injected into context and only costs tokens when read.
+	notesTotalNoticeBytes = 256 << 10
 )
 
 const memoryTemplate = `# Memory
@@ -118,7 +125,7 @@ Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on fai
   - Large datasets, shared scripts, or cross-member local folders -> put them under `+"`%s/<topic>/`"+` (never in `+"`~/`"+` root).
 
 ## Memory
-%s is a concise index across resets (keep under ~8 KiB; new sessions truncate above 12 KiB). Three sections: Role, Key Knowledge (durable facts + links to %s), and Active Context (live in-flight snapshot only — overwrite in place and delete completed items, never use it as an append-only log). Keep %s curated too (under ~64 KiB / ~16 files): update topic notes in place and remove obsolete ones. Update memory when something durable changes, not every turn.
+%s is a short index injected into every fresh session, so keep it concise. Three sections: Role, Key Knowledge (durable facts + links to %s), and Active Context (live in-flight snapshot only — overwrite in place and delete completed items, never use it as an append-only log). %s holds topic notes that are read only on demand: update them in place, remove obsolete ones, and do not log each release or incident there (git, CHANGELOG, and Sumi messages already keep that history). Sumi measures memory size and sends a notice when something needs trimming; do not check file sizes yourself. Update memory when something durable changes, not every turn.
 `, spec.DisplayName, spec.DisplayName, spec.DisplayName, spec.MemberID, roleLine, workDir, memFile, sharedDir, workDir, sharedDir, memFile, notesDir, notesDir)
 	return b.String()
 }
