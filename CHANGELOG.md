@@ -33,6 +33,7 @@ This release adds a live agent activity timeline, per-turn token usage, channel 
 - **iOS connectivity**: Hardened Tailnet reconnect, backoff retry, and SSE recovery, and prevented stale `index.html` caching from causing a blank screen.
 - **Messages and unread state**: Messages are always refetched on open before they are marked read, and the space channel and unread or mention badges are preserved when switching spaces.
 - **Search**: Fixed search lag, blanking, and unwanted auto-jumps, and the mobile keyboard viewport.
+- **agy extensions**: Agent extension settings now discover agy skills and MCP servers in the current `~/.gemini/config` layout, so items such as `cua-driver` appear for agy agents.
 - **Polish**: Markdown is stripped from one-line previews, CJK text in inline code keeps its size, retired agent avatars keep their identity, and tasks auto-follow their creator and assignee.
 
 ## [6.16.0] - 2026-12-09
