@@ -2414,6 +2414,46 @@ function formatStepTime(iso?: string): string {
   return d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+function stepLocalDayKey(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatStepDateLabel(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  if (d.getFullYear() === today.getFullYear()) {
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  }
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatRecentActivityTime(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const clock = formatClock(iso);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return clock;
+  const dateLabel = formatStepDateLabel(iso);
+  return dateLabel ? `${dateLabel} ${clock}` : clock;
+}
+
+interface ActivityDayGroup {
+  key: string;
+  label: string;
+  includeWorking: boolean;
+  steps: AgentActivityStep[];
+}
+
 function formatStepToolTitle(step: AgentActivityStep): string {
   const raw = step.tool.trim();
   const lower = raw.toLowerCase();
@@ -2491,7 +2531,10 @@ function ActivityTimelineRow({ step, isLast }: { step: AgentActivityStep; isLast
           </p>
         )}
       </div>
-      <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap tabular">
+      <span
+        className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap tabular"
+        title={formatTimestamp(step.started_at) || undefined}
+      >
         {formatStepTime(step.started_at)}
       </span>
     </li>
@@ -2563,13 +2606,84 @@ function AgentActivityTimeline({
 
   const steps = useMemo(() => {
     const base = serverSteps.length > 0 ? serverSteps : (cached?.steps ?? []);
-    return liveSteps.length > 0 ? mergeAgentActivitySteps(base, liveSteps) : base;
+    const merged = liveSteps.length > 0 ? mergeAgentActivitySteps(base, liveSteps) : base;
+    return merged.slice().reverse();
   }, [serverSteps, cached?.steps, liveSteps]);
+
+  const { showDateHeaders, dayGroups } = useMemo(() => {
+    const todayKey = stepLocalDayKey(new Date().toISOString());
+    const distinctDays = new Set<string>();
+    if (working && todayKey) distinctDays.add(todayKey);
+    for (const s of steps) {
+      const k = stepLocalDayKey(s.started_at);
+      if (k) distinctDays.add(k);
+    }
+    const needHeaders = distinctDays.size > 1 || Array.from(distinctDays).some((k) => k !== todayKey);
+    if (!needHeaders) {
+      return {
+        showDateHeaders: false,
+        dayGroups: [{ key: "all", label: "", includeWorking: working, steps }] as ActivityDayGroup[],
+      };
+    }
+
+    const groups: ActivityDayGroup[] = [];
+    for (const s of steps) {
+      const key = stepLocalDayKey(s.started_at);
+      const prev = groups[groups.length - 1];
+      if (prev && (!key || prev.key === key)) {
+        prev.steps.push(s);
+      } else {
+        groups.push({
+          key: key || "undated",
+          label: formatStepDateLabel(s.started_at),
+          includeWorking: false,
+          steps: [s],
+        });
+      }
+    }
+    if (working) {
+      if (groups.length > 0 && groups[0].key === todayKey) {
+        groups[0].includeWorking = true;
+      } else {
+        groups.unshift({
+          key: todayKey || "today",
+          label: "Today",
+          includeWorking: true,
+          steps: [],
+        });
+      }
+    }
+    return { showDateHeaders: true, dayGroups: groups };
+  }, [steps, working]);
 
   const showingHistory = !working && liveSteps.length === 0 && steps.length > 0;
   const effectiveFocus = focusLabel || serverFocusLabel || cached?.focusLabel;
   const updatedAtISO = historyQ.data?.updated_at || (cached ? new Date(cached.updatedAt).toISOString() : undefined);
+  const recentTimeLabel = formatRecentActivityTime(updatedAtISO);
   const hasAny = working || steps.length > 0;
+
+  const renderWorkingRow = (hasStepsInGroup: boolean) => (
+    <li
+      className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-[15px] before:bottom-0 before:left-[5px] before:border-l before:border-line ${
+        !hasStepsInGroup ? "before:hidden" : ""
+      }`}
+    >
+      <span
+        aria-hidden
+        style={{ background: "var(--dot-busy)" }}
+        className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
+      />
+      <div className="min-w-0">
+        <div className="font-mono text-[12px] leading-[18px] text-fg-2">Working</div>
+        {effectiveFocus && (
+          <p className="mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 truncate">
+            Focused on {effectiveFocus}
+          </p>
+        )}
+      </div>
+      <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap">live</span>
+    </li>
+  );
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin bg-card">
@@ -2583,7 +2697,7 @@ function AgentActivityTimeline({
           {showingHistory && (
             <div className="px-5 py-2 border-b border-line flex items-center justify-between gap-2 text-caption text-fg-4">
               <span className="truncate font-mono">
-                Recent{effectiveFocus ? ` · ${effectiveFocus}` : ""}{updatedAtISO ? ` · ${formatClock(updatedAtISO)}` : ""}
+                Recent{effectiveFocus ? ` · ${effectiveFocus}` : ""}{recentTimeLabel ? ` · ${recentTimeLabel}` : ""}
               </span>
               <button
                 type="button"
@@ -2603,37 +2717,41 @@ function AgentActivityTimeline({
               </button>
             </div>
           )}
-          <ol className="list-none m-0 px-5 py-3">
-            {working && (
-              <li
-                className={`relative grid grid-cols-[10px_minmax(0,1fr)_auto] gap-x-3 py-[7px] before:absolute before:top-[15px] before:bottom-0 before:left-[5px] before:border-l before:border-line ${
-                  steps.length === 0 ? "before:hidden" : ""
-                }`}
-              >
-                <span
-                  aria-hidden
-                  style={{ background: "var(--dot-busy)" }}
-                  className="relative z-10 size-2 rounded-[2px] mt-[5px] ml-[1px] shadow-[inset_0_0_0_1px_rgba(23,21,21,0.18),0_0_0_3px_var(--card)]"
-                />
-                <div className="min-w-0">
-                  <div className="font-mono text-[12px] leading-[18px] text-fg-2">Working</div>
-                  {effectiveFocus && (
-                    <p className="mt-0.5 font-mono text-[11px] leading-[1.55] text-fg-3 truncate">
-                      Focused on {effectiveFocus}
-                    </p>
+          {showDateHeaders ? (
+            <div className="px-5 py-3 space-y-3">
+              {dayGroups.map((group) => (
+                <div key={group.key}>
+                  {group.label && (
+                    <div className="flex items-center gap-2 mb-1 select-none">
+                      <span className="font-mono text-[11px] text-fg-4 whitespace-nowrap">{group.label}</span>
+                      <span className="flex-1 h-px bg-line/70" />
+                    </div>
                   )}
+                  <ol className="list-none m-0">
+                    {group.includeWorking && renderWorkingRow(group.steps.length > 0)}
+                    {group.steps.map((step, i) => (
+                      <ActivityTimelineRow
+                        key={step.id || `${step.tool}-${step.started_at ?? ""}-${i}`}
+                        step={step}
+                        isLast={i === group.steps.length - 1}
+                      />
+                    ))}
+                  </ol>
                 </div>
-                <span className="font-mono text-[11px] leading-[18px] text-fg-4 whitespace-nowrap">live</span>
-              </li>
-            )}
-            {steps.map((step, i) => (
-              <ActivityTimelineRow
-                key={step.id || `${step.tool}-${i}`}
-                step={step}
-                isLast={i === steps.length - 1}
-              />
-            ))}
-          </ol>
+              ))}
+            </div>
+          ) : (
+            <ol className="list-none m-0 px-5 py-3">
+              {working && renderWorkingRow(steps.length > 0)}
+              {steps.map((step, i) => (
+                <ActivityTimelineRow
+                  key={step.id || `${step.tool}-${step.started_at ?? ""}-${i}`}
+                  step={step}
+                  isLast={i === steps.length - 1}
+                />
+              ))}
+            </ol>
+          )}
         </>
       )}
     </div>

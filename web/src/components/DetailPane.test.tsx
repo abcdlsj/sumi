@@ -292,6 +292,78 @@ describe("AgentDetail activity", () => {
     expect(screen.getByText("execute: no output for 12 min")).toBeTruthy();
   });
 
+  it("renders activity steps in reverse chronological order and omits date headers for single-day today", async () => {
+    const now = new Date();
+    const t1 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 10, 0).toISOString();
+    const t2 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 12, 0).toISOString();
+    vi.spyOn(api, "listAgentActivity").mockResolvedValue({
+      steps: [
+        { id: "s1", tool: "read_file", input: "older.ts", status: "done", started_at: t1 },
+        { id: "s2", tool: "edit_file", input: "newer.ts", status: "done", started_at: t2 },
+      ],
+      updated_at: t2,
+    });
+
+    const member = {
+      id: "a1",
+      kind: "agent",
+      display_name: "Lin",
+      agent: { role_text: "", driver_kind: "builtin", runtime_state: "online" },
+    };
+    const data = { ...boot, members: [member] } as unknown as BootstrapData;
+    const qc = new QueryClient();
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={data} target={{ kind: "agent", memberID: "a1" }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    await screen.findByText("newer.ts");
+    const items = Array.from(container.querySelectorAll("ol li")).map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("newer.ts");
+    expect(items[1]).toContain("older.ts");
+    expect(screen.queryByText("Today")).toBeNull();
+  });
+
+  it("renders concise date headers when activity spans multiple days", async () => {
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18, 30, 0).toISOString();
+    const todayEarly = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0, 0).toISOString();
+    const todayLate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 5, 0).toISOString();
+    vi.spyOn(api, "listAgentActivity").mockResolvedValue({
+      steps: [
+        { id: "s1", tool: "bash", input: "yesterday-cmd", status: "done", started_at: yesterday },
+        { id: "s2", tool: "read_file", input: "today-early.ts", status: "done", started_at: todayEarly },
+        { id: "s3", tool: "edit_file", input: "today-late.ts", status: "done", started_at: todayLate },
+      ],
+      updated_at: todayLate,
+    });
+
+    const member = {
+      id: "a1",
+      kind: "agent",
+      display_name: "Lin",
+      agent: { role_text: "", driver_kind: "builtin", runtime_state: "online" },
+    };
+    const data = { ...boot, members: [member] } as unknown as BootstrapData;
+    const qc = new QueryClient();
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <DetailPane spaceSlug="s" boot={data} target={{ kind: "agent", memberID: "a1" }} onClose={() => {}} onSelectTarget={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    await screen.findByText("today-late.ts");
+    expect(screen.getByText("Today")).toBeTruthy();
+    expect(screen.getByText("Yesterday")).toBeTruthy();
+    const items = Array.from(container.querySelectorAll("ol li")).map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("today-late.ts");
+    expect(items[1]).toContain("today-early.ts");
+    expect(items[2]).toContain("yesterday-cmd");
+  });
+
   it("switches to the Workspace tab and previews a file", async () => {
     const listSpy = vi.spyOn(api, "listAgentWorkspace").mockResolvedValue({
       root_path: "/tmp/agents/a1/workspace",
