@@ -26,6 +26,7 @@ import { draftFromAgent, draftFromTemplate, driverInput, DriverFields, mergeDraf
 import { ApplyDriverDialog } from "./AgentPresets";
 import { AgentExtensionsTab } from "./AgentExtensions";
 import { AgentWorkspace } from "./AgentWorkspace";
+import { useAgentUsage } from "./AgentUsage";
 import { describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
@@ -2893,6 +2894,7 @@ function AgentDetail({
   const focus = agentFocus(boot, member);
   const st = ag.runtime_state;
   const cfg = ag.driver_config;
+  const usage = useAgentUsage(spaceSlug, member.id, st === "working");
 
   useEffect(() => {
     if (member?.agent?.runtime_state !== "working") {
@@ -3306,6 +3308,13 @@ function AgentDetail({
               )}
             </KV>
             <KV label="Session">1 active session</KV>
+            {usage && (
+              <KV label="Tokens">
+                <span className="font-mono text-footnote text-fg-2 tabular truncate" title={usage.title}>
+                  {usage.line}
+                </span>
+              </KV>
+            )}
           </div>
           {canGovern && (
             <div className="mt-3">

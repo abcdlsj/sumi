@@ -237,3 +237,26 @@ func TestActivityOnlySentToServersThatAdvertiseIt(t *testing.T) {
 		t.Fatalf("activity frame: %+v", env.AgentState)
 	}
 }
+
+func TestTurnUsageOnlySentToServersThatAdvertiseIt(t *testing.T) {
+	d := NewDaemon(Config{DataDir: t.TempDir()}, nil)
+	ch := make(chan protocol.Envelope, 4)
+	d.wsSendCh = ch
+	res := driver.TurnResult{Model: "m1", InputTokens: 1200, CachedInputTokens: 1000, OutputTokens: 80, ToolCalls: 2}
+
+	d.reportTurnUsage("a1", "t1", "c1", res, "completed", time.Second)
+	if len(ch) != 0 {
+		t.Fatalf("usage sent to a server without %s", protocol.CapAgentUsage)
+	}
+	d.serverCaps = []string{protocol.CapAgentUsage}
+	d.reportTurnUsage("a1", "t1", "c1", driver.TurnResult{}, "failed", time.Second)
+	if len(ch) != 0 {
+		t.Fatal("usage sent for a turn that billed nothing")
+	}
+	d.reportTurnUsage("a1", "t1", "c1", res, turnOutcome(false, errors.New("boom")), time.Second)
+	env := <-ch
+	u := env.AgentUsage
+	if env.Type != protocol.TypeAgentUsage || u == nil || u.TurnID != "t1" || u.InputTokens != 1200 || u.CachedInputTokens != 1000 || u.OutputTokens != 80 || u.Outcome != "failed" || u.DurationMs != 1000 {
+		t.Fatalf("usage frame: %+v", u)
+	}
+}

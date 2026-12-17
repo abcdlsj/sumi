@@ -288,12 +288,24 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 		},
 	})
 	if err != nil {
-		if res != nil && strings.TrimSpace(res.Model) != "" {
-			d.mu.Lock()
-			d.activeModel = strings.TrimSpace(res.Model)
-			d.mu.Unlock()
+		var partial driver.TurnResult
+		if res != nil {
+			// Keep whatever the runtime billed before failing so usage accounting sees it.
+			partial = driver.TurnResult{
+				Model:                 strings.TrimSpace(res.Model),
+				InputTokens:           int(res.Usage.InputTokens + res.Usage.CachedInputTokens),
+				CachedInputTokens:     int(res.Usage.CachedInputTokens),
+				CacheWriteInputTokens: int(res.Usage.CacheWriteInputTokens),
+				OutputTokens:          int(res.Usage.OutputTokens),
+				ToolCalls:             toolCalls,
+			}
+			if partial.Model != "" {
+				d.mu.Lock()
+				d.activeModel = partial.Model
+				d.mu.Unlock()
+			}
 		}
-		return driver.TurnResult{}, mapError(err)
+		return partial, mapError(err)
 	}
 
 	if toolCalls == 0 && res.Metrics.ToolCalls > 0 {
@@ -310,11 +322,13 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 	model := strings.TrimSpace(res.Model)
 
 	out := driver.TurnResult{
-		FinalText:    res.Text,
-		Model:        model,
-		InputTokens:  billingInputTokens,
-		OutputTokens: int(res.Usage.OutputTokens),
-		ToolCalls:    toolCalls,
+		FinalText:             res.Text,
+		Model:                 model,
+		InputTokens:           billingInputTokens,
+		CachedInputTokens:     int(res.Usage.CachedInputTokens),
+		CacheWriteInputTokens: int(res.Usage.CacheWriteInputTokens),
+		OutputTokens:          int(res.Usage.OutputTokens),
+		ToolCalls:             toolCalls,
 	}
 
 	d.mu.Lock()

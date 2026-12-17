@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -357,6 +358,26 @@ func (s *Server) handleClearAgentActivity(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAgentUsage returns token totals since ?since (RFC3339, typically the viewer's local
+// midnight; defaults to 24h ago) plus the agent's latest turn.
+func (s *Server) handleAgentUsage(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	since := time.Now().Add(-24 * time.Hour)
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeError(w, domain.NewError(domain.CodeInvalidArgument, "since must be RFC3339"))
+			return
+		}
+		since = t
+	}
+	summary, err := s.svc.AgentUsage(r.Context(), actor, chi.URLParam(r, "agentID"), since)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
 }
 
 func (s *Server) handleListAgentWorkspace(w http.ResponseWriter, r *http.Request, actor domain.Member) {

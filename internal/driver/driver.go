@@ -57,11 +57,15 @@ func EnsureWorkDir(workDir string) error {
 }
 
 type TurnResult struct {
-	FinalText    string `json:"final_text,omitempty"`
-	Model        string `json:"model,omitempty"`
-	InputTokens  int    `json:"input_tokens,omitempty"`
-	OutputTokens int    `json:"output_tokens,omitempty"`
-	ToolCalls    int    `json:"tool_calls,omitempty"`
+	FinalText string `json:"final_text,omitempty"`
+	Model     string `json:"model,omitempty"`
+	// InputTokens counts every input token billed in the turn, including CachedInputTokens.
+	InputTokens       int `json:"input_tokens,omitempty"`
+	CachedInputTokens int `json:"cached_input_tokens,omitempty"`
+	// CacheWriteInputTokens is the part of CachedInputTokens written to the prompt cache.
+	CacheWriteInputTokens int `json:"cache_write_input_tokens,omitempty"`
+	OutputTokens          int `json:"output_tokens,omitempty"`
+	ToolCalls             int `json:"tool_calls,omitempty"`
 }
 
 // SessionDriver maintains one persistent runtime session per Agent to preserve prompt cache

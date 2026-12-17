@@ -1030,6 +1030,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			return
 		}
 
+		d.reportTurnUsage(spec.MemberID, turnID, focus.ConversationID, turnRes, turnOutcome(stopped, runErr), time.Since(turnStart))
 		if replaced {
 			// Re-provisioned mid-turn: the old driver's outcome is moot; continue with the new one.
 			continue
@@ -1151,6 +1152,18 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 	}
 }
 
+// turnOutcome labels a finished turn for usage accounting.
+func turnOutcome(stopped bool, runErr error) string {
+	switch {
+	case stopped:
+		return "stopped"
+	case runErr != nil:
+		return "failed"
+	default:
+		return "completed"
+	}
+}
+
 func (d *Daemon) watchDetach(cancel context.CancelCauseFunc) func() {
 	done := make(chan struct{})
 	go func() {
@@ -1235,6 +1248,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	if errors.Is(runErr, agenthost.ErrDetaching) || errors.Is(cause, agenthost.ErrDetaching) {
 		return
 	}
+	d.reportTurnUsage(spec.MemberID, turnID, focusConvID, waitRes, turnOutcome(stopped, runErr), time.Since(turnStart))
 
 	if stopped {
 		ag.mu.Lock()

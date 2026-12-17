@@ -158,6 +158,7 @@ func (s *Server) registerRoutes() {
 		r.Post("/agents/{agentID}/control", s.asHuman(s.handleControlAgent))
 		r.Get("/agents/{agentID}/activity", s.asHuman(s.handleListAgentActivity))
 		r.Delete("/agents/{agentID}/activity", s.asHuman(s.handleClearAgentActivity))
+		r.Get("/agents/{agentID}/usage", s.asHuman(s.handleAgentUsage))
 		r.Put("/agents/{agentID}/driver", s.asHuman(s.handleUpdateAgentDriver))
 		r.Put("/agents/{agentID}/extensions", s.asHuman(s.handleUpdateAgentExtensions))
 		r.Get("/agents/{agentID}/workspace", s.asHuman(s.handleListAgentWorkspace))

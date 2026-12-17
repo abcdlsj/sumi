@@ -178,6 +178,35 @@ export interface AgentActivity {
   steps?: AgentActivityStep[];
 }
 
+/** Token totals over a set of turns; input_tokens includes cached_input_tokens, which includes cache_write_tokens. */
+export interface AgentUsageTotals {
+  turns: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+}
+
+export interface AgentTurnUsage {
+  turn_id: string;
+  conversation_id?: string;
+  model?: string;
+  input_tokens: number;
+  cached_input_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  tool_calls: number;
+  duration_ms: number;
+  outcome: "completed" | "failed" | "stopped";
+  ended_at: string;
+}
+
+export interface AgentUsageSummary {
+  since: string;
+  totals: AgentUsageTotals;
+  last_turn?: AgentTurnUsage;
+}
+
 export interface AgentActivityHistory {
   steps: AgentActivityStep[];
   focus_conversation_id?: string;
@@ -1140,6 +1169,8 @@ export const api = {
     }),
   listAgentActivity: (spaceSlug: string, agentID: string, limit = 100) =>
     request<AgentActivityHistory>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/activity?limit=${limit}`),
+  agentUsage: (spaceSlug: string, agentID: string, since: string) =>
+    request<AgentUsageSummary>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/usage?since=${encodeURIComponent(since)}`),
   clearAgentActivity: (spaceSlug: string, agentID: string) =>
     request<{ ok: boolean }>(`/api/v1/spaces/${spaceSlug}/agents/${agentID}/activity`, {
       method: "DELETE",

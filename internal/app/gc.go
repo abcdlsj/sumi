@@ -37,9 +37,10 @@ type MetadataGCResult struct {
 	EventsRemoved      int64
 	IdempotencyRemoved int64
 	ActivityRemoved    int64
+	UsageRemoved       int64
 }
 
-// GCStaleMetadata prunes expired idempotency records, aged SSE replay events, and old agent activity steps.
+// GCStaleMetadata prunes expired idempotency records, aged SSE replay events, old agent activity steps, and old turn usage rows.
 func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempotencyRetention time.Duration) (MetadataGCResult, error) {
 	var res MetadataGCResult
 	if s.store == nil {
@@ -66,6 +67,10 @@ func (s *Service) GCStaleMetadata(ctx context.Context, eventsRetention, idempote
 		}
 		if r, err := tx.ExecContext(ctx, `DELETE FROM agent_activity_steps WHERE updated_at < ?`, activityCutoff); err == nil {
 			res.ActivityRemoved, _ = r.RowsAffected()
+		}
+		usageCutoff := store.FormatTime(now.Add(-DefaultUsageRetentionAge))
+		if r, err := tx.ExecContext(ctx, `DELETE FROM agent_turn_usage WHERE ended_at < ?`, usageCutoff); err == nil {
+			res.UsageRemoved, _ = r.RowsAffected()
 		}
 		return nil
 	})

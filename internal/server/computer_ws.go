@@ -535,6 +535,12 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 					frame.AgentState.RuntimeModel,
 				)
 			}
+		case protocol.TypeAgentUsage:
+			if frame.AgentUsage != nil && frame.AgentUsage.DaemonSessionID == cc.daemonSessionID {
+				if err := s.svc.RecordAgentTurnUsage(r.Context(), comp.ID, *frame.AgentUsage); err != nil {
+					s.logger.Debug("Dropped agent usage frame", "computer_id", comp.ID, "agent_id", frame.AgentUsage.AgentMemberID, "error", err)
+				}
+			}
 		case protocol.TypeWorkspaceListResult:
 			if frame.WorkspaceListResult != nil {
 				s.hub.resolvePending(frame.WorkspaceListResult.RequestID, frame)

@@ -24,10 +24,12 @@ const (
 	CapWorkspaceResolve = "workspace_resolve"
 	// CapRaftImport: the Computer serves raft_discover and raft_migrate_agent requests.
 	CapRaftImport = "raft_import"
+	// CapAgentUsage: the Server accepts agent_usage frames with per-turn token counts.
+	CapAgentUsage = "agent_usage"
 )
 
 // Supported lists every capability of this build, advertised in hello and hello_ack.
-var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport}
+var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport, CapAgentUsage}
 
 // Has reports whether caps contains c.
 func Has(caps []string, c string) bool {
@@ -50,6 +52,7 @@ type Envelope struct {
 	Hello                    *HelloFrame                    `json:"hello,omitempty"`
 	Heartbeat                *HeartbeatFrame                `json:"heartbeat,omitempty"`
 	AgentState               *AgentStateFrame               `json:"agent_state,omitempty"`
+	AgentUsage               *AgentUsageFrame               `json:"agent_usage,omitempty"`
 	WorkspaceListResult      *WorkspaceListResultFrame      `json:"workspace_list_result,omitempty"`
 	WorkspaceReadResult      *WorkspaceReadResultFrame      `json:"workspace_read_result,omitempty"`
 	WorkspaceResolveResult   *WorkspaceResolveResultFrame   `json:"workspace_resolve_result,omitempty"`
@@ -76,6 +79,7 @@ const (
 	TypeHeartbeat                = "heartbeat"
 	TypeWake                     = "wake"
 	TypeAgentState               = "agent_state"
+	TypeAgentUsage               = "agent_usage"
 	TypeAgentControl             = "agent_control"
 	TypeShutdown                 = "shutdown"
 	TypeWorkspaceList            = "workspace_list"
@@ -142,6 +146,25 @@ type AgentStateFrame struct {
 	ErrorDetail         string              `json:"error_detail,omitempty"`
 	// Activity accompanies working states with the running tool kind or a stall warning.
 	Activity *domain.AgentActivity `json:"activity,omitempty"`
+}
+
+// AgentUsageFrame reports the token usage of one finished turn, summed across every model
+// request in it. InputTokens includes CachedInputTokens, which includes CacheWriteInputTokens.
+type AgentUsageFrame struct {
+	DaemonSessionID       string `json:"daemon_session_id"`
+	AgentMemberID         string `json:"agent_member_id"`
+	TurnID                string `json:"turn_id"`
+	ConversationID        string `json:"conversation_id,omitempty"`
+	Model                 string `json:"model,omitempty"`
+	InputTokens           int64  `json:"input_tokens"`
+	CachedInputTokens     int64  `json:"cached_input_tokens"`
+	CacheWriteInputTokens int64  `json:"cache_write_input_tokens,omitempty"`
+	OutputTokens          int64  `json:"output_tokens"`
+	ToolCalls             int    `json:"tool_calls,omitempty"`
+	DurationMs            int64  `json:"duration_ms,omitempty"`
+	// Outcome is "completed", "failed" or "stopped".
+	Outcome string `json:"outcome"`
+	EndedAt string `json:"ended_at"`
 }
 
 type AgentControlFrame struct {

@@ -1039,6 +1039,39 @@ func (d *Daemon) reportAgentState(agentID string, state domain.RuntimeState, foc
 	d.reportAgentStateWith(agentID, state, focusConvID, errCode, errDetail, nil)
 }
 
+// reportTurnUsage sends the token usage of a finished turn. Turns that billed nothing
+// (for example a driver that failed before its first request) are skipped.
+func (d *Daemon) reportTurnUsage(agentID, turnID, convID string, res driver.TurnResult, outcome string, dur time.Duration) {
+	if res.InputTokens <= 0 && res.OutputTokens <= 0 {
+		return
+	}
+	if turnID == "" || !d.serverHas(protocol.CapAgentUsage) {
+		return
+	}
+	model := strings.TrimSpace(res.Model)
+	if model == "" {
+		model = d.agentRuntimeModel(agentID)
+	}
+	d.sendWS(protocol.Envelope{
+		Type: protocol.TypeAgentUsage,
+		AgentUsage: &protocol.AgentUsageFrame{
+			DaemonSessionID:       d.daemonSessionID,
+			AgentMemberID:         agentID,
+			TurnID:                turnID,
+			ConversationID:        convID,
+			Model:                 model,
+			InputTokens:           int64(res.InputTokens),
+			CachedInputTokens:     int64(res.CachedInputTokens),
+			CacheWriteInputTokens: int64(res.CacheWriteInputTokens),
+			OutputTokens:          int64(res.OutputTokens),
+			ToolCalls:             res.ToolCalls,
+			DurationMs:            dur.Milliseconds(),
+			Outcome:               outcome,
+			EndedAt:               time.Now().UTC().Format(time.RFC3339Nano),
+		},
+	})
+}
+
 func (d *Daemon) agentRuntimeModel(agentID string) string {
 	d.mu.RLock()
 	ag := d.agents[agentID]

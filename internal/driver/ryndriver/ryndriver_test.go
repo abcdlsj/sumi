@@ -77,7 +77,7 @@ func TestRunTurnSurfacesModelActivityAndPersistsHygieneState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("turn 1: %v", err)
 	}
-	if res.Model != "gpt-5.6-sol" || res.FinalText != "hello" || res.ToolCalls != 1 || res.InputTokens != 15_000 || res.OutputTokens != 450 {
+	if res.Model != "gpt-5.6-sol" || res.FinalText != "hello" || res.ToolCalls != 1 || res.InputTokens != 15_000 || res.CachedInputTokens != 3_000 || res.OutputTokens != 450 {
 		t.Fatalf("unexpected turn 1 result: %+v", res)
 	}
 	if len(acts) < 3 || acts[0].Tool != "run_command" || acts[0].Done || !acts[1].Done {
