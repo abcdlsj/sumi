@@ -204,7 +204,9 @@ export function SelectionQuotePopover({
           onClick={() => trigger((cap) => onQuote(cap.text))}
           className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
         >
-          <Quote className={`size-3.5 ${hasExtras ? "text-fg-3" : "text-accent-text"}`} />
+          {/* The quote glyph only fills the middle ~45% of its 24px box, so it reads smaller than
+              the other icons at size-3.5. Render it at 18px with -mx-0.5 to keep the 14px footprint. */}
+          <Quote className={`size-[18px] -mx-0.5 ${hasExtras ? "text-fg-3" : "text-accent-text"}`} />
           <span>Quote</span>
         </button>
       </div>
