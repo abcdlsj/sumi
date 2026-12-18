@@ -105,12 +105,17 @@ import KX from "kubai-icons-react/line/icons/x";
 import KZoomIn from "kubai-icons-react/line/icons/zoom-in";
 import KZoomOut from "kubai-icons-react/line/icons/zoom-out";
 
-function wrap(Icon: KubaiIconComponent, displayName: string): KubaiIconComponent {
+// Most kubai glyphs span 18-20 of their 24 viewBox units. A few wide, short glyphs cover
+// much less area and look a size smaller next to their neighbours at the same box size,
+// so they get an optical scale. The CSS `scale` property leaves layout untouched and
+// composes with any `transform` the caller sets.
+function wrap(Icon: KubaiIconComponent, displayName: string, opticalScale?: number): KubaiIconComponent {
   const Wrapped = forwardRef<SVGSVGElement, KubaiIconProps>(function KubaiCompatIcon(
-    { trigger = "parent", ...props },
+    { trigger = "parent", style, ...props },
     ref,
   ) {
-    return <Icon ref={ref} trigger={trigger} {...props} />;
+    const scaled = opticalScale ? { scale: String(opticalScale), ...style } : style;
+    return <Icon ref={ref} trigger={trigger} style={scaled} {...props} />;
   });
   Wrapped.displayName = displayName;
   return Wrapped;
@@ -133,7 +138,7 @@ export const Bookmark = wrap(KBookmark, "Bookmark");
 export const Bot = wrap(KBot, "Bot");
 export const Brain = wrap(KBrain, "Brain");
 export const Check = wrap(KCheck, "Check");
-export const CheckCheck = wrap(KCheckCheck, "CheckCheck");
+export const CheckCheck = wrap(KCheckCheck, "CheckCheck", 1.15);
 export const CheckCircle2 = wrap(KCircleCheck, "CheckCircle2");
 export const ChevronDown = wrap(KChevronDown, "ChevronDown");
 export const ChevronLeft = wrap(KChevronLeft, "ChevronLeft");
@@ -197,7 +202,7 @@ export const Pin = wrap(KPin, "Pin");
 export const PinOff = wrap(KPinOff, "PinOff");
 export const Plus = wrap(KPlus, "Plus");
 export const Puzzle = wrap(KPuzzle, "Puzzle");
-export const Quote = wrap(KQuote, "Quote");
+export const Quote = wrap(KQuote, "Quote", 1.25);
 export const RefreshCw = wrap(KRotateCw, "RefreshCw");
 export const RotateCcw = wrap(KRotateCcw, "RotateCcw");
 export const Search = wrap(KSearch, "Search");
