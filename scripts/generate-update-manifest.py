@@ -107,6 +107,38 @@ def infer_format(filename: str) -> str:
     return "binary"
 
 
+NOTES_MAX_CHARS = 500
+
+
+def summarize_notes(text: str, limit: int = NOTES_MAX_CHARS) -> str:
+    """Return the first paragraph of the release notes for the in-app prompt.
+
+    The full notes stay on the GitHub release page; the updater only needs the
+    self-contained lead paragraph. Headings are skipped so GitHub's generated
+    notes (which start with `## What's Changed`) still yield real text. If the
+    paragraph is longer than `limit`, cut at a word boundary and add an ellipsis
+    instead of stopping mid-word.
+    """
+    paragraph: list[str] = []
+    for line in text.strip().splitlines():
+        stripped = line.strip()
+        if not stripped:
+            if paragraph:
+                break
+            continue
+        if stripped.startswith("#") and not paragraph:
+            continue
+        paragraph.append(stripped)
+    summary = "\n".join(paragraph)
+    if len(summary) <= limit:
+        return summary
+    cut = summary[: limit - 1]
+    boundary = max(cut.rfind(" "), cut.rfind("\n"))
+    if boundary > 0:
+        cut = cut[:boundary]
+    return cut.rstrip(" \n,;:") + "\u2026"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate signed latest.json manifest")
     parser.add_argument("--app", required=True, help="App slug (e.g. sumi)")
@@ -139,7 +171,7 @@ def main() -> int:
 
     notes = ""
     if args.notes_file and pathlib.Path(args.notes_file).is_file():
-        notes = pathlib.Path(args.notes_file).read_text(encoding="utf-8").strip()[:500]
+        notes = summarize_notes(pathlib.Path(args.notes_file).read_text(encoding="utf-8"))
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = pathlib.Path(tmp)
