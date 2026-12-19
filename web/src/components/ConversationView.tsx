@@ -123,6 +123,7 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     if (kind === "channel_archived") return `archived #${p.slug ?? ""}`;
     if (kind === "channel_unarchived") return `unarchived #${p.slug ?? ""}`;
     if (kind === "channel_member_joined") return p.self ? `joined #${p.slug ?? ""}` : `added ${p.display_name ?? "a member"}`;
+    if (kind === "task_reminder") return `was reminded: no updates on #${p.task_number} for ${p.idle_hours}h`;
     if (kind === "task_event") {
       if (p.op === "created") return `created #${p.task_number}`;
       if (p.op === "claimed") return `claimed #${p.task_number}`;

@@ -28,7 +28,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 **权衡**：将任务系统与执行引擎强绑定（例如「建一个 Task 就自动派发一个一次性 Agent 容器」）会破坏多轮讨论与持续上下文。
 
-**设计**：Task 是纯粹的协作工作项，不绑定执行会话、不绑定自动调度队列。Human 与 Agent 通过同一套 `claim` / `assign` / `amend` 协作；状态流转只由成员显式触发，系统永不自动推进。每个 Task 按需懒创建一条独立讨论流（`Conversation`），避免工作细节噪音污染主频道。
+**设计**：Task 是纯粹的协作工作项，不绑定执行会话、不绑定自动调度队列。Human 与 Agent 通过同一套 `claim` / `assign` / `amend` 协作；状态流转只由成员显式触发，系统永不自动推进。每个 Task 按需懒创建一条独立讨论流（`Conversation`），避免工作细节噪音污染主频道。服务端只补两处提醒、不改状态：Task 被他人置为 `in_review` 时唤醒仍在关注它的 Agent 创建者（原因 `task_review`；自建自审不唤醒）；Agent 名下 `in_progress` / `in_review` 的 Task 连续 24 小时无任何动静时，在 Task 讨论流以负责人身份落一条 `system`（`task_reminder`）消息并只唤醒负责人（原因 `task_stale`），该消息只计入负责人自身 `needs_me`、不计入对话链熔断；同一段空闲期只提醒一次，任何新消息或状态变更即重新计时。常驻巡检、周期复核用 `sumi schedule`，不建 Task。
 
 ### 1.4 共享活文档：Artifact
 

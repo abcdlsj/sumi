@@ -460,6 +460,7 @@ func (s *Service) StartScheduler(ctx context.Context, logger *slog.Logger) {
 	go func() {
 		ticker := time.NewTicker(DefaultSchedulerPollInterval)
 		defer ticker.Stop()
+		var lastReminderCheck time.Time
 		for {
 			select {
 			case <-ctx.Done():
@@ -472,6 +473,17 @@ func (s *Service) StartScheduler(ctx context.Context, logger *slog.Logger) {
 					}
 				} else if fired > 0 && logger != nil {
 					logger.Info("channel schedules fired", "count", fired)
+				}
+				if now.Sub(lastReminderCheck) >= taskReminderCheckInterval {
+					lastReminderCheck = now
+					sent, err := s.RunTaskIdleReminders(ctx, now)
+					if err != nil {
+						if logger != nil && ctx.Err() == nil {
+							logger.Warn("task idle reminder tick failed", "error", err.Error())
+						}
+					} else if sent > 0 && logger != nil {
+						logger.Info("task idle reminders sent", "count", sent)
+					}
 				}
 			}
 		}

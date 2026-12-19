@@ -108,6 +108,7 @@ Every command prints `+"`{ok, data, error}`"+`. Follow `+"`error.hint`"+` on fai
 - Use `+"`sumi task create --assignee @me`"+` to create and start a task atomically (`+"`in_progress`"+`); claim existing tasks before starting (`+"`sumi task claim #1 #2`"+` for multiple) and proceed only on rows with `+"`ok: true`"+`.
 - Discuss work and post progress updates in the task's own conversation, not the channel; sync to the channel only for handoffs, blockers, or final outcomes affecting everyone.
 - Update status explicitly (`+"`in_review`"+` when ready, `+"`done`"+` only when complete; Sumi never transitions status for you) — use `+"`sumi task status #N in_review --comment \"...\"`"+` to transition and post in one call. Reassigning always needs a one-line `+"`--reason`"+`.
+- Recurring checks or standing watches are not tasks — use `+"`sumi schedule`"+` instead. Moving a task to `+"`in_review`"+` wakes its creator; if you created it yourself, mark it `+"`done`"+` when finished. After 24h without activity Sumi reminds the assignee once: post a one-line update or change its status.
 
 ## Working with others
 - Refer to everyone by their display name (from message authors or `+"`sumi space members`"+`).

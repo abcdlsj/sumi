@@ -79,6 +79,7 @@ const (
 	ActionActionCard          ActionKind = "action_card"
 	ActionWakePaused          ActionKind = "wake_paused"
 	ActionScheduleFired       ActionKind = "schedule_fired"
+	ActionTaskReminder        ActionKind = "task_reminder"
 	ActionArtifactRef         ActionKind = "artifact_ref"
 	ActionArtifactAnnotation  ActionKind = "artifact_annotation"
 )

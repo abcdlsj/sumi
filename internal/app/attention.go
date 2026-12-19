@@ -332,9 +332,11 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		        COALESCE(cs.read_seq, 0), COALESCE(cs.done_seq, 0), COALESCE(cs.notify_level, ''), COALESCE(cs.following, 0),
 		        COALESCE(peer.display_name, ''),
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.deleted_at IS NULL
-		                  AND ((m.author_member_id <> ? AND COALESCE(m.action_kind, '') <> 'schedule_fired') OR (m.author_member_id = ? AND m.action_kind = 'schedule_fired'))), 0) AS unread_cnt,
+		                  AND ((m.author_member_id <> ? AND COALESCE(m.action_kind, '') NOT IN ('schedule_fired', 'task_reminder')) OR (m.author_member_id = ? AND m.action_kind IN ('schedule_fired', 'task_reminder')))), 0) AS unread_cnt,
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.deleted_at IS NULL
 		                  AND m.author_member_id = ? AND m.action_kind = 'schedule_fired'), 0) AS schedule_cnt,
+		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.seq > COALESCE(cs.read_seq, 0) AND m.deleted_at IS NULL
+		                  AND m.author_member_id = ? AND m.action_kind = 'task_reminder'), 0) AS reminder_cnt,
 		        COALESCE((SELECT COUNT(*) FROM message_mentions mm WHERE mm.conversation_id = c.id AND mm.member_id = ? AND mm.seq > COALESCE(cs.read_seq, 0)), 0) AS mention_cnt,
 		        COALESCE((SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.mention_all = 1 AND m.seq > COALESCE(cs.read_seq, 0) AND m.author_member_id <> ? AND m.deleted_at IS NULL), 0) AS mention_all_cnt,
 		        COALESCE(lm.display_name, ''), COALESCE(latest.body_markdown, ''), COALESCE(latest.action_kind, ''), COALESCE(latest.created_at, '')
@@ -360,7 +362,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		       OR (COALESCE(pc.kind, c.kind) = 'public' AND ? = 'human')
 		       OR cm.member_id IS NOT NULL
 		   )`,
-		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
+		viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.ID, viewer.SpaceID, string(viewer.Kind),
 	)
 	if err != nil {
 		return nil, domain.WrapError(domain.CodeInternal, "list inbox", err)
@@ -368,21 +370,22 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	defer rows.Close()
 
 	type inboxCandidate struct {
-		item    domain.InboxItem
-		readSeq int64
+		item         domain.InboxItem
+		readSeq      int64
+		selfReminder bool
 	}
 	candidates := make([]inboxCandidate, 0)
 	for rows.Next() {
 		var convID, kindStr, slug, parentSlug, taskID, taskTitle, taskStatusStr, taskAssigneeID, taskAssigneeName, artID, artSlug, artTitle, notifyStr, peerName string
 		var latestAuthor, latestBody, latestAction, latestAtStr string
-		var taskNumber, latestSeq, readSeq, doneSeq, unreadCnt, scheduleCnt, mentionCnt, mentionAllCnt int64
+		var taskNumber, latestSeq, readSeq, doneSeq, unreadCnt, scheduleCnt, reminderCnt, mentionCnt, mentionAllCnt int64
 		var followingInt int
 		if err := rows.Scan(
 			&convID, &kindStr, &slug, &parentSlug, &taskNumber, &taskID, &taskTitle, &taskStatusStr,
 			&taskAssigneeID, &taskAssigneeName,
 			&artID, &artSlug, &artTitle,
 			&latestSeq, &readSeq, &doneSeq, &notifyStr, &followingInt, &peerName,
-			&unreadCnt, &scheduleCnt, &mentionCnt, &mentionAllCnt,
+			&unreadCnt, &scheduleCnt, &reminderCnt, &mentionCnt, &mentionAllCnt,
 			&latestAuthor, &latestBody, &latestAction, &latestAtStr,
 		); err != nil {
 			return nil, err
@@ -409,6 +412,10 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		case scheduleCnt > 0:
 			needsAttention = true
 			reason = "schedule"
+		case reminderCnt > 0 && kind == domain.ConversationTask && !taskTerminal:
+			// Server-side idle reminder addressed to the assignee itself; bypasses follow and chain limits.
+			needsAttention = true
+			reason = "task"
 		case kind == domain.ConversationDM && unreadCnt > 0:
 			needsAttention = true
 			reason = "dm"
@@ -454,7 +461,8 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 		}
 
 		candidates = append(candidates, inboxCandidate{
-			readSeq: readSeq,
+			readSeq:      readSeq,
+			selfReminder: reminderCnt > 0 && kind == domain.ConversationTask && !taskTerminal,
 			item: domain.InboxItem{
 				ConversationID:   convID,
 				Target:           inboxTarget(kind, convID, slug, peerName, taskNumber, artSlug),
@@ -492,7 +500,7 @@ func (s *Service) ListInbox(ctx context.Context, viewer domain.Member, filter st
 	items := make([]domain.InboxItem, 0, len(candidates))
 	for _, cand := range candidates {
 		it := cand.item
-		if viewer.Kind == domain.MemberKindAgent && it.NeedsAttention {
+		if viewer.Kind == domain.MemberKindAgent && it.NeedsAttention && !cand.selfReminder {
 			suppressed := false
 			switch it.Reason {
 			case "task", "thread", "artifact", "channel":

@@ -768,6 +768,7 @@ func (s *Service) UpdateTaskStatus(ctx context.Context, actor domain.Member, tas
 	}
 	var updated domain.Task
 	var events []domain.SpaceEvent
+	var wakes []wakeTarget
 
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		t, err := loadTaskTx(ctx, tx, actor.SpaceID, taskID)
@@ -822,6 +823,11 @@ func (s *Service) UpdateTaskStatus(ctx context.Context, actor domain.Member, tas
 			return err
 		}
 		events = append(events, evTask)
+		if status == domain.TaskInReview {
+			if w, ok := reviewWakeForCreatorTx(ctx, tx, t, actor.ID, taskConv.ID); ok {
+				wakes = append(wakes, w)
+			}
+		}
 		t.MessageCount++
 		updated = t
 		return nil
@@ -829,8 +835,30 @@ func (s *Service) UpdateTaskStatus(ctx context.Context, actor domain.Member, tas
 	if err != nil {
 		return domain.Task{}, err
 	}
-	s.dispatchPostCommit(events, nil)
+	s.dispatchPostCommit(events, wakes)
 	return updated, nil
+}
+
+// reviewWakeForCreatorTx wakes a task's Agent creator when someone else hands the task to review.
+// The creator already follows the task, so the status change is in its needs_me; this only makes
+// sure it actually gets a turn instead of the task idling in in_review.
+func reviewWakeForCreatorTx(ctx context.Context, tx *sql.Tx, t domain.Task, actorID, convID string) (wakeTarget, bool) {
+	if t.CreatorMemberID == "" || t.CreatorMemberID == actorID {
+		return wakeTarget{}, false
+	}
+	creator, err := loadMember(ctx, tx, t.CreatorMemberID)
+	if err != nil || creator.Kind != domain.MemberKindAgent || creator.RetiredAt != nil {
+		return wakeTarget{}, false
+	}
+	var following int
+	_ = tx.QueryRowContext(ctx,
+		`SELECT COALESCE(following, 0) FROM conversation_states WHERE conversation_id = ? AND member_id = ?`,
+		convID, creator.ID,
+	).Scan(&following)
+	if following != 1 {
+		return wakeTarget{}, false
+	}
+	return agentWakeForMemberTx(ctx, tx, creator.ID, convID, "task_review")
 }
 
 type AmendTaskInput struct {
