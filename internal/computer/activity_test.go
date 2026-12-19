@@ -1,6 +1,8 @@
 package computer
 
 import (
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,5 +127,31 @@ func TestTurnActivityRecordsStepsAndSanitizesOutput(t *testing.T) {
 	sanitized := domain.SanitizeActivity(last)
 	if sanitized == nil || len(sanitized.Steps) != 1 || sanitized.Steps[0].Output != "Pushing card...\nWaiting..." {
 		t.Fatalf("unexpected sanitized activity: %+v", sanitized)
+	}
+}
+
+func TestTurnActivityCancelsHungToolWithoutQueuedWork(t *testing.T) {
+	causes := make(chan error, 1)
+	policy := activityPolicy{minInterval: 0, stallAfter: time.Hour, cancelIdle: time.Hour, cancelIdleOpenTool: time.Hour, hungTool: 60 * time.Millisecond, checkEvery: 10 * time.Millisecond}
+	ta := newWatchedTurnActivity(policy, func(*domain.AgentActivity) {}, func() bool { return false }, func(cause error) { causes <- cause })
+	defer ta.Close()
+
+	// Silent with no open call: never cancelled, even past the hung bound.
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case c := <-causes:
+		t.Fatalf("silent turn without an open tool must not be cancelled: %v", c)
+	default:
+	}
+
+	ta.Observe(driver.Activity{ToolCallID: "t1", Tool: "bash", Input: "find /Users/me -name homebrew-tap"})
+	select {
+	case c := <-causes:
+		var hung *hungToolError
+		if !errors.As(c, &hung) || hung.tool != "bash" || !strings.Contains(c.Error(), "find /Users/me") {
+			t.Fatalf("cause = %v", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("open tool silent past hungTool must cancel the turn")
 	}
 }

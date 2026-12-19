@@ -869,7 +869,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 				inboxCount = len(ordered) + 1
 				isRecovery = true
 				recoveryReplied = recovery.replied
-				userPrompt = buildRetryWakePrompt(focus, recovery.errCode, recovery.replied, ordered)
+				userPrompt = buildRetryWakePrompt(focus, recovery.errCode, recovery.hungTool, recovery.replied, ordered)
 			} else {
 				if len(ordered) == 0 {
 					// Check dirty and clear busy under the same lock so wakes arriving during fetchAgentInbox are never lost.
@@ -934,7 +934,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			dirty := ag.dirty
 			ag.mu.Unlock()
 			return dirty || inboxCount > 1
-		}, func() { cancel(errTurnStalled) })
+		}, func(cause error) { cancel(cause) })
 		if spec.DriverKind == domain.DriverACP && spec.DriverConfig.Provider != "" {
 			if err := prepareACPRuntimeDir(ag.homeDir, spec.DriverConfig); err != nil {
 				d.logger.Warn("Refresh ACP runtime dir failed", "agent_id", spec.MemberID, "error", err.Error())
@@ -1003,8 +1003,12 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			turnRes, runErr = drv.RunTurn(turnCtx, turnInput)
 		}
 		cause := context.Cause(turnCtx)
-		if errors.Is(cause, errTurnStalled) {
+		var hung *hungToolError
+		switch {
+		case errors.Is(cause, errTurnStalled):
 			runErr = driver.Fail(domain.AgentErrTurnStalled, errTurnStalled)
+		case errors.As(cause, &hung):
+			runErr = driver.Fail(domain.AgentErrToolHung, hung)
 		}
 		stopDetachWatch()
 		cancel(nil)
@@ -1060,6 +1064,9 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 					focus:   focus,
 					errCode: code,
 					replied: tel.didReply(focus.ConversationID) || recoveryReplied,
+				}
+				if hung != nil {
+					ag.pendingRetry.hungTool = hung.Error()
 				}
 				ag.mu.Unlock()
 			}
@@ -1202,7 +1209,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 		ag.mu.Lock()
 		defer ag.mu.Unlock()
 		return ag.dirty
-	}, func() { cancel(errTurnStalled) })
+	}, func(cause error) { cancel(cause) })
 
 	ag.mu.Lock()
 	if ag.stopRequested {
@@ -1227,8 +1234,12 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 
 	waitRes, runErr := hc.WaitTurn(turnCtx, turnID, tracker.Observe)
 	cause := context.Cause(turnCtx)
-	if errors.Is(cause, errTurnStalled) {
+	var hung *hungToolError
+	switch {
+	case errors.Is(cause, errTurnStalled):
 		runErr = driver.Fail(domain.AgentErrTurnStalled, errTurnStalled)
+	case errors.As(cause, &hung):
+		runErr = driver.Fail(domain.AgentErrToolHung, hung)
 	}
 	stopDetachWatch()
 	cancel(nil)

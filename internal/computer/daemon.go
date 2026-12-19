@@ -201,7 +201,9 @@ func (t *turnTelemetry) hasUnresolvedHeld(convID string) bool {
 type retryContext struct {
 	focus   domain.InboxItem
 	errCode string
-	replied bool
+	// hungTool names the call cancelled for going silent (tool_hung), so the retry avoids rerunning it.
+	hungTool string
+	replied  bool
 }
 
 // stopSteerTimerLocked cancels any pending mid-turn steer timer and clears per-turn steer dedup.

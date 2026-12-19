@@ -1,6 +1,7 @@
 package computer
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -18,7 +19,10 @@ type activityPolicy struct {
 	// once new work is waiting for the Agent; there is no wall-clock cap on an active turn.
 	cancelIdle         time.Duration
 	cancelIdleOpenTool time.Duration
-	checkEvery         time.Duration
+	// hungTool cancels the turn even with nothing queued once an open tool call has gone this
+	// long without any runtime event (e.g. a command blocked on a macOS privacy prompt).
+	hungTool   time.Duration
+	checkEvery time.Duration
 }
 
 var defaultActivityPolicy = activityPolicy{
@@ -26,6 +30,7 @@ var defaultActivityPolicy = activityPolicy{
 	stallAfter:         5 * time.Minute,
 	cancelIdle:         10 * time.Minute,
 	cancelIdleOpenTool: 45 * time.Minute,
+	hungTool:           60 * time.Minute,
 	checkEvery:         30 * time.Second,
 }
 
@@ -39,9 +44,10 @@ type openCall struct {
 type turnActivity struct {
 	policy activityPolicy
 	report func(*domain.AgentActivity)
-	// pending reports whether new work is queued; cancel ends the turn. Both may be nil.
+	// pending reports whether new work is queued; cancel ends the turn with a cause
+	// (errTurnStalled or a *hungToolError). Both may be nil.
 	hasPending func() bool
-	cancel     func()
+	cancel     func(cause error)
 
 	mu        sync.Mutex
 	open      map[string]openCall
@@ -60,8 +66,9 @@ func newTurnActivity(policy activityPolicy, report func(*domain.AgentActivity)) 
 }
 
 // newWatchedTurnActivity also cancels the turn via cancel when it has been silent past the
-// policy's idle bound while hasPending reports queued work.
-func newWatchedTurnActivity(policy activityPolicy, report func(*domain.AgentActivity), hasPending func() bool, cancel func()) *turnActivity {
+// policy's idle bound while hasPending reports queued work, or when an open tool call has been
+// silent past policy.hungTool regardless of queued work.
+func newWatchedTurnActivity(policy activityPolicy, report func(*domain.AgentActivity), hasPending func() bool, cancel func(cause error)) *turnActivity {
 	t := &turnActivity{policy: policy, report: report, hasPending: hasPending, cancel: cancel, open: make(map[string]openCall), lastEvent: time.Now(), stop: make(chan struct{})}
 	go t.watch()
 	return t
@@ -229,6 +236,48 @@ func (t *turnActivity) stallLocked() *domain.AgentActivity {
 	return &domain.AgentActivity{Tool: oldest.tool, StalledSeconds: max(1, int64(time.Since(t.lastEvent)/time.Second)), Steps: t.cloneStepsLocked()}
 }
 
+const maxHungInputRunes = 160
+
+// hungToolError is the cancel cause when an open tool call stayed silent past policy.hungTool.
+type hungToolError struct {
+	tool  string
+	input string
+	idle  time.Duration
+}
+
+func (e *hungToolError) Error() string {
+	msg := fmt.Sprintf("tool %s produced no output for %s and was cancelled", e.tool, e.idle.Round(time.Minute))
+	if e.input != "" {
+		msg += ": " + e.input
+	}
+	return msg
+}
+
+// hungLocked describes the oldest open tool call, with its input when known.
+func (t *turnActivity) hungLocked(idle time.Duration) *hungToolError {
+	var oldestID string
+	var oldest openCall
+	for id, c := range t.open {
+		if oldestID == "" || c.started.Before(oldest.started) {
+			oldestID, oldest = id, c
+		}
+	}
+	e := &hungToolError{tool: oldest.tool, idle: idle}
+	if e.tool == "" {
+		e.tool = "call"
+	}
+	for i := len(t.steps) - 1; i >= 0; i-- {
+		if t.steps[i].ID == oldestID {
+			e.input = t.steps[i].Input
+			if r := []rune(e.input); len(r) > maxHungInputRunes {
+				e.input = string(r[:maxHungInputRunes-1]) + "…"
+			}
+			break
+		}
+	}
+	return e
+}
+
 func (t *turnActivity) sendLocked(a *domain.AgentActivity) {
 	t.sent, t.sentAt = a, time.Now()
 	t.report(a)
@@ -248,10 +297,18 @@ func (t *turnActivity) watch() {
 				t.scheduleLocked(t.stallLocked(), true)
 			}
 			idle, bound := time.Since(t.lastEvent), t.idleBoundLocked()
+			var hung *hungToolError
+			if t.policy.hungTool > 0 && len(t.open) > 0 && idle >= t.policy.hungTool {
+				hung = t.hungLocked(idle)
+			}
 			t.mu.Unlock()
+			if t.cancel != nil && hung != nil {
+				t.cancel(hung)
+				return
+			}
 			// hasPending takes the Agent lock, so it is called without holding t.mu.
 			if t.cancel != nil && bound > 0 && idle >= bound && t.hasPending != nil && t.hasPending() {
-				t.cancel()
+				t.cancel(errTurnStalled)
 				return
 			}
 		}

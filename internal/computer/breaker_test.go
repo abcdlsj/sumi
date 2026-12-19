@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -387,5 +388,49 @@ func TestTransientNetworkFailureUsesShorterProbeDelay(t *testing.T) {
 	delay2, paused2 := d.recordFailure(ctx, ag, true)
 	if !paused2 || delay2 != 4*time.Minute {
 		t.Fatalf("expected second transient probe delay to double to 4m, got paused=%v delay=%v", paused2, delay2)
+	}
+}
+
+// hungToolDriver opens one tool call on its first turn and then blocks without further events.
+type hungToolDriver struct{ turns atomic.Int32 }
+
+func (h *hungToolDriver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnResult, error) {
+	if h.turns.Add(1) > 1 {
+		return driver.TurnResult{}, nil
+	}
+	in.OnActivity(driver.Activity{ToolCallID: "t1", Tool: "bash", Input: "find ~ -name x"})
+	<-ctx.Done()
+	return driver.TurnResult{}, ctx.Err()
+}
+func (h *hungToolDriver) ResetSession() error { return nil }
+func (h *hungToolDriver) Close() error        { return nil }
+
+func TestHungToolIsCancelledWithoutQueuedWork(t *testing.T) {
+	drv := &hungToolDriver{}
+	srv := pendingInbox(t, drv.turns.Load, 1)
+	d := NewDaemon(Config{ServerURL: srv.URL, DataDir: t.TempDir(),
+		DriverFactory: func(protocol.AssignedAgentSpec, string) (driver.SessionDriver, error) { return drv, nil }}, nil)
+	d.activity = activityPolicy{minInterval: time.Millisecond, stallAfter: time.Hour, cancelIdle: time.Hour, cancelIdleOpenTool: time.Hour, hungTool: 60 * time.Millisecond, checkEvery: 10 * time.Millisecond}
+	d.breaker = breakerPolicy{threshold: 3, firstProbe: time.Hour, maxProbe: time.Hour, firstRetry: time.Hour, maxRetry: time.Hour}
+	ch := make(chan protocol.Envelope, 64)
+	d.wsSendCh = ch
+	d.serverCaps = []string{protocol.CapAgentActivity}
+	defer d.Stop()
+	d.provisionAgent(builtinSpec("m1"))
+
+	d.scheduleWake(context.Background(), "agent-1", "c1", "mention")
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case env := <-ch:
+			if st := env.AgentState; st != nil && st.ErrorCode == domain.AgentErrToolHung {
+				if !strings.Contains(st.ErrorDetail, "bash") || !strings.Contains(st.ErrorDetail, "find ~") {
+					t.Fatalf("detail = %q", st.ErrorDetail)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("expected a tool_hung error report")
+		}
 	}
 }

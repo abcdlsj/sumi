@@ -263,7 +263,8 @@ func buildWakePrompt(items []domain.InboxItem) string {
 
 // buildRetryWakePrompt resumes a conversation whose prior turn failed after `sumi read` already
 // advanced read_seq on the Server (either before replying or after an interim progress update).
-func buildRetryWakePrompt(focus domain.InboxItem, errCode string, repliedBeforeError bool, queued []domain.InboxItem) string {
+// hungTool, when set, describes a tool call Sumi cancelled for going silent (tool_hung).
+func buildRetryWakePrompt(focus domain.InboxItem, errCode, hungTool string, repliedBeforeError bool, queued []domain.InboxItem) string {
 	target := wakeTarget(focus)
 	var b strings.Builder
 	if repliedBeforeError {
@@ -272,6 +273,9 @@ func buildRetryWakePrompt(focus domain.InboxItem, errCode string, repliedBeforeE
 	} else {
 		fmt.Fprintf(&b, "Your previous turn for %s (target=%s, reason=%s) was interrupted by an error (%s) before you replied in Sumi.\n", focus.Title, target, focus.Reason, errCode)
 		fmt.Fprintf(&b, "Because `sumi read` already advanced your read position during that turn, run `sumi read %s --limit 10` to check recent context, finish the work or report your progress/blocker, and reply via `sumi send %s` (or `sumi react` if no reply is needed).", target, target)
+	}
+	if hungTool != "" {
+		fmt.Fprintf(&b, "\n\nSumi cancelled the turn because %s. Do not rerun it as-is: it was probably blocked on something that never answers (a macOS privacy prompt from scanning `~` or `~/Library`, an interactive prompt, a network wait). Narrow the path, add a timeout, or report it as a blocker.", hungTool)
 	}
 	if len(queued) > 0 {
 		b.WriteString("\n\nOther conversations queued next (do NOT read or reply to them yet — Sumi will wake you for each right after this turn):\n")

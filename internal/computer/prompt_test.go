@@ -61,15 +61,22 @@ func TestWakePromptPreviewsLatestMessage(t *testing.T) {
 
 func TestReliabilityPromptBuilders(t *testing.T) {
 	focus := domain.InboxItem{Title: "@Owner", Target: "dm:@Owner", ConversationID: "c1", Reason: "dm", UnreadCount: 1}
-	retry := buildRetryWakePrompt(focus, domain.AgentErrModelUnreachable, false, []domain.InboxItem{
+	retry := buildRetryWakePrompt(focus, domain.AgentErrModelUnreachable, "", false, []domain.InboxItem{
 		{Title: "#ops", Target: "#ops", ConversationID: "c2", Reason: "mention", UnreadCount: 1},
 	})
 	if !strings.Contains(retry, "model_unreachable") || !strings.Contains(retry, "sumi read dm:@Owner --limit 10") || !strings.Contains(retry, "target=#ops") {
 		t.Fatalf("unexpected retry prompt: %s", retry)
 	}
-	retryAfterReply := buildRetryWakePrompt(focus, domain.AgentErrModelUnreachable, true, nil)
+	retryAfterReply := buildRetryWakePrompt(focus, domain.AgentErrModelUnreachable, "", true, nil)
 	if !strings.Contains(retryAfterReply, "already sent a message") || !strings.Contains(retryAfterReply, "stop without sending") {
 		t.Fatalf("unexpected retry-after-reply prompt: %s", retryAfterReply)
+	}
+	hung := buildRetryWakePrompt(focus, domain.AgentErrToolHung, "tool bash produced no output for 1h0m0s and was cancelled: find ~", false, nil)
+	if !strings.Contains(hung, "tool_hung") || !strings.Contains(hung, "find ~") || !strings.Contains(hung, "Do not rerun it as-is") {
+		t.Fatalf("unexpected hung-tool retry prompt: %s", hung)
+	}
+	if strings.Contains(retry, "Do not rerun") {
+		t.Fatalf("plain retry prompt must not mention a hung tool: %s", retry)
 	}
 	unread := buildUnreadNudgePrompt(focus)
 	if !strings.Contains(unread, "sumi read dm:@Owner --unread") {
