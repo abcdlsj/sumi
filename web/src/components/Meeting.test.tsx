@@ -67,10 +67,11 @@ describe("MeetingCard", () => {
     );
     expect(screen.getByText("Weekly sync")).toBeTruthy();
     expect(screen.getByText("Ended")).toBeTruthy();
-    expect(screen.getByText("30:30 · 42 lines · Notes by Ink")).toBeTruthy();
+    expect(screen.getByText("30:30")).toBeTruthy();
+    expect(screen.getByText("Notes by Ink · 42 lines")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Notes" }));
     expect(onOpenArtifact).toHaveBeenCalledWith("art-1");
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    fireEvent.click(screen.getByRole("button", { name: "Transcript" }));
     expect(onOpenThread).toHaveBeenCalledWith("th-1");
   });
 

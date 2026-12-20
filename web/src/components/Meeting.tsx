@@ -12,7 +12,7 @@ import {
   type Message,
 } from "../api";
 import { desktopListen, getDesktopBridge, type DesktopBridge, type DesktopListenStatus } from "../shell";
-import { Button, Field, Modal, Segmented, Select, useAction, useToast, type SelectOption } from "./ui";
+import { Badge, Button, Field, Modal, Segmented, Select, useAction, useToast, type SelectOption } from "./ui";
 
 export function parseMeetingCard(raw?: string): MeetingCardPayload | null {
   if (!raw) return null;
@@ -313,7 +313,7 @@ export function StartMeetingModal({
 
   return (
     <Modal open={open} onClose={onClose} label="Start meeting" title="Start meeting" description={`Transcribe a meeting into #${channelSlug}. Speech is recognized on this Mac.`}>
-      <div className="flex flex-col gap-4">
+      <div className="px-4 sm:px-6 pb-5 sm:pb-6 pt-4 flex flex-col gap-4">
         {unavailable ? (
           <div className="px-3.5 py-2.5 rounded-container bg-subtle text-callout text-fg-2">{unavailable}</div>
         ) : (
@@ -412,36 +412,63 @@ export function MeetingCard({
   const live = p?.status === "recording";
   const elapsed = useElapsed(message.created_at, live);
   if (!p) return null;
-  const meta = [
-    live ? formatMeetingClock(elapsed) : p.duration_ms ? formatMeetingClock(p.duration_ms) : null,
-    p.segment_count ? `${p.segment_count} lines` : null,
-    p.agent_display_name ? `Notes by ${p.agent_display_name}` : null,
-  ]
+  const clock = live ? formatMeetingClock(elapsed) : p.duration_ms ? formatMeetingClock(p.duration_ms) : null;
+  const sub = [p.agent_display_name ? `Notes by ${p.agent_display_name}` : null, p.segment_count ? `${p.segment_count} lines` : null]
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="mt-1.5 max-w-[440px] rounded-container border border-line-strong bg-subtle/40 overflow-hidden">
-      <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-line/70">
-        <div className="flex items-center gap-2 min-w-0">
-          {live ? <RecordingDot /> : <AudioLines className="size-3.5 text-fg-3 shrink-0" />}
-          <span className="text-callout font-semibold text-fg truncate">{p.title}</span>
-        </div>
-        <span className="font-mono text-caption text-fg-3 shrink-0">{live ? (recordingHere ? "Recording" : "Live") : "Ended"}</span>
-      </div>
-      <div className="px-3 py-1.5 bg-subtle/30 flex items-center justify-between gap-2 text-caption text-fg-3">
-        <span className="truncate tabular">{meta || "Starting…"}</span>
-        <span className="flex items-center gap-3 shrink-0">
-          {p.artifact_id && (
-            <button type="button" onClick={() => onOpenArtifact(p.artifact_id!)} className="text-footnote font-medium text-accent hover:underline underline-offset-2">
-              Notes
-            </button>
-          )}
-          <button type="button" onClick={() => onOpenThread(p.thread_conversation_id)} className="text-footnote font-medium text-accent hover:underline underline-offset-2">
-            {live ? "Transcript" : "Open"}
-          </button>
+    <div
+      data-testid="meeting-card"
+      data-status={p.status}
+      className={`mt-1.5 max-w-[460px] rounded-container border bg-card overflow-hidden ${live ? "border-danger/45" : "border-line-strong"}`}
+    >
+      <div className="px-3.5 py-3 flex items-center gap-3">
+        <span
+          className={`size-10 rounded-container flex items-center justify-center shrink-0 ${
+            live ? "bg-danger-soft text-danger" : "bg-subtle border border-line text-fg-2"
+          }`}
+          aria-hidden
+        >
+          {live ? <LiveBars /> : <AudioLines className="size-5" />}
         </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-subhead font-semibold text-fg truncate">{p.title}</div>
+          <div className="text-footnote text-fg-3 truncate">{sub || (live ? "Listening…" : "Meeting")}</div>
+        </div>
+        <div className="shrink-0 flex flex-col items-end gap-1">
+          {live ? (
+            <Badge tone="danger">
+              <span className="size-1.5 rounded-full bg-danger animate-breathe" aria-hidden />
+              {recordingHere ? "Recording" : "Live"}
+            </Badge>
+          ) : (
+            <Badge tone="neutral">Ended</Badge>
+          )}
+          {clock && <span className="font-mono text-footnote text-fg-2 tabular">{clock}</span>}
+        </div>
+      </div>
+      <div className="px-3.5 py-2.5 border-t border-line bg-subtle/20 flex items-center gap-2">
+        {p.artifact_id && (
+          <Button size="sm" variant="soft" icon={<FileText />} onClick={() => onOpenArtifact(p.artifact_id!)}>
+            Notes
+          </Button>
+        )}
+        <Button size="sm" variant={p.artifact_id ? "ghost" : "secondary"} icon={<AudioLines />} onClick={() => onOpenThread(p.thread_conversation_id)}>
+          Transcript
+        </Button>
       </div>
     </div>
+  );
+}
+
+/** Four bars bouncing out of phase: reads as "audio is live" at a glance. */
+function LiveBars() {
+  return (
+    <span className="flex items-center gap-[3px] h-5">
+      {[0, 220, 110, 330].map((delay, i) => (
+        <span key={i} className="w-[3px] h-full rounded-full bg-current origin-center animate-meeting-bar" style={{ animationDelay: `${delay}ms` }} />
+      ))}
+    </span>
   );
 }
 

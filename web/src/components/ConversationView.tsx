@@ -48,7 +48,7 @@ import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelSchedulesModal } from "./ChannelSchedulesModal";
 import { MeetingCard, StartMeetingModal, isMeetingCardMessage, useRecorder } from "./Meeting";
-import { getDesktopBridge } from "../shell";
+import { getDesktopBridge, isDesktopShell } from "../shell";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
@@ -77,6 +77,8 @@ import { MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
+/** Set once the browser refuses its speech service, so the mic stays hidden for this page load. */
+let webSpeechServiceRefused = false;
 const NOTIFY: { value: NotifyLevel; label: string; icon: React.ReactNode }[] = [
   { value: "mentions", label: "Mentions only", icon: <AtSign /> },
   { value: "all", label: "All messages", icon: <Bell /> },
@@ -801,7 +803,10 @@ function MessageComposer({
   const iosBridge = typeof window !== "undefined"
     ? (window as unknown as { __SUMI_IOS__?: { speechSupported?: boolean; startSpeech?: () => void; stopSpeech?: () => void } }).__SUMI_IOS__
     : undefined;
-  const webSpeechCtor = typeof window !== "undefined"
+  // The macOS app's WKWebView exposes webkitSpeechRecognition but the system refuses it
+  // (service-not-allowed), so web dictation is off there; a refusal elsewhere hides it too.
+  const [webSpeechRefused, setWebSpeechRefused] = useState(() => webSpeechServiceRefused);
+  const webSpeechCtor = typeof window !== "undefined" && !isDesktopShell() && !webSpeechRefused
     ? ((window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
         (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)
     : undefined;
@@ -875,6 +880,12 @@ function MessageComposer({
         };
         rec.onerror = (e) => {
           setDictating(false);
+          if (e.error === "service-not-allowed") {
+            webSpeechServiceRefused = true;
+            setWebSpeechRefused(true);
+            toast("Voice input is not available here.", "error");
+            return;
+          }
           if (e.error && e.error !== "aborted") toast(`Speech input: ${e.error}`, "error");
         };
         rec.onend = () => {
