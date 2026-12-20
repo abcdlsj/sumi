@@ -206,6 +206,11 @@ func (s *Server) registerRoutes() {
 		r.Delete("/conversations/{convID}/schedules/{scheduleID}", s.asHuman(s.handleDeleteChannelSchedule))
 		r.Post("/conversations/{convID}/schedules/{scheduleID}/run", s.asHuman(s.handleRunChannelScheduleNow))
 
+		r.Post("/meetings", s.asHuman(s.handleStartMeeting))
+		r.Get("/meetings/{meetingID}", s.asHuman(s.handleReadMeeting))
+		r.Post("/meetings/{meetingID}/segments", s.asHuman(s.handleAppendMeetingSegments))
+		r.Post("/meetings/{meetingID}/end", s.asHuman(s.handleEndMeeting))
+
 		r.Get("/inbox", s.asHuman(s.handleListInbox))
 		r.Get("/search", s.asHuman(s.handleSearchMessages))
 		r.Post("/imports/raft/preview", s.asHuman(s.handlePreviewRaftImport))
@@ -263,6 +268,7 @@ func (s *Server) registerRoutes() {
 		r.Get("/members", s.asAgent(s.handleListMembers))
 		r.Post("/agents", s.handleAgentCreateAgent)
 		r.Post("/channels", s.asAgent(s.handleCreateChannel))
+		r.Get("/meetings/{meetingID}", s.asAgent(s.handleReadMeeting))
 		r.Get("/schedules", s.asAgent(s.handleListAgentSchedules))
 		r.Post("/schedules", s.asAgent(s.handleCreateAgentSchedule))
 		r.Delete("/schedules/{scheduleID}", s.asAgent(s.handleDeleteAgentSchedule))

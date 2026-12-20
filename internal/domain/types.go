@@ -82,6 +82,8 @@ const (
 	ActionTaskReminder        ActionKind = "task_reminder"
 	ActionArtifactRef         ActionKind = "artifact_ref"
 	ActionArtifactAnnotation  ActionKind = "artifact_annotation"
+	ActionMeeting             ActionKind = "meeting"
+	ActionMeetingEnded        ActionKind = "meeting_ended"
 )
 
 type ActionCardType string
@@ -578,6 +580,71 @@ type ArtifactRevision struct {
 	AuthorName     string     `json:"author_display_name,omitempty"`
 	AuthorKind     MemberKind `json:"author_kind,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+}
+
+type MeetingStatus string
+
+const (
+	MeetingRecording MeetingStatus = "recording"
+	MeetingDone      MeetingStatus = "done"
+)
+
+// MeetingSource names the capture channel a transcript segment came from.
+type MeetingSource string
+
+const (
+	MeetingSourceMic    MeetingSource = "mic"
+	MeetingSourceSystem MeetingSource = "system"
+)
+
+// Meeting capture modes: microphone only (in-room) or microphone plus system audio (online call).
+const (
+	MeetingCaptureMic       = "mic"
+	MeetingCaptureMicSystem = "mic+system"
+)
+
+type Meeting struct {
+	ID                string        `json:"id"`
+	SpaceID           string        `json:"space_id"`
+	ChannelID         string        `json:"channel_id"`
+	ConversationID    string        `json:"conversation_id"`
+	CardMessageID     string        `json:"card_message_id"`
+	Title             string        `json:"title"`
+	StartedByMemberID string        `json:"started_by_member_id"`
+	StartedByName     string        `json:"started_by_display_name,omitempty"`
+	AgentMemberID     string        `json:"agent_member_id,omitempty"`
+	AgentName         string        `json:"agent_display_name,omitempty"`
+	Capture           string        `json:"capture"`
+	Timezone          string        `json:"timezone"`
+	Status            MeetingStatus `json:"status"`
+	SegmentCount      int64         `json:"segment_count"`
+	ArtifactID        string        `json:"artifact_id,omitempty"`
+	ArtifactSlug      string        `json:"artifact_slug,omitempty"`
+	StartedAt         time.Time     `json:"started_at"`
+	EndedAt           *time.Time    `json:"ended_at,omitempty"`
+}
+
+type MeetingSegment struct {
+	Seq     int64         `json:"seq"`
+	Source  MeetingSource `json:"source"`
+	Speaker string        `json:"speaker,omitempty"`
+	StartMS int64         `json:"start_ms"`
+	EndMS   int64         `json:"end_ms"`
+	Text    string        `json:"text"`
+}
+
+// MeetingCardPayload is stored in payload_json for action_kind="meeting" messages and
+// rewritten when the meeting ends so the card reflects the final state.
+type MeetingCardPayload struct {
+	MeetingID    string        `json:"meeting_id"`
+	ThreadConvID string        `json:"thread_conversation_id"`
+	Title        string        `json:"title"`
+	Status       MeetingStatus `json:"status"`
+	AgentName    string        `json:"agent_display_name,omitempty"`
+	SegmentCount int64         `json:"segment_count,omitempty"`
+	DurationMS   int64         `json:"duration_ms,omitempty"`
+	ArtifactID   string        `json:"artifact_id,omitempty"`
+	ArtifactSlug string        `json:"artifact_slug,omitempty"`
 }
 
 // ArtifactRefPayload is stored in payload_json for action_kind="artifact_ref" messages.

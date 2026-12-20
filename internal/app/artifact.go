@@ -173,12 +173,28 @@ func loadArtifactWithDeletedTx(ctx context.Context, q queryer, spaceID, idOrSlug
 }
 
 func (s *Service) CreateArtifact(ctx context.Context, actor domain.Member, in CreateArtifactInput) (domain.Artifact, error) {
+	var art domain.Artifact
+	var events []domain.SpaceEvent
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		art, events, err = s.createArtifactTx(ctx, tx, actor, in)
+		return err
+	})
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	s.dispatchPostCommit(events, nil)
+	return art, nil
+}
+
+// createArtifactTx validates and inserts an artifact with its first revision inside the caller's transaction.
+func (s *Service) createArtifactTx(ctx context.Context, tx *sql.Tx, actor domain.Member, in CreateArtifactInput) (domain.Artifact, []domain.SpaceEvent, error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		return domain.Artifact{}, domain.NewError(domain.CodeInvalidArgument, "artifact title is required")
+		return domain.Artifact{}, nil, domain.NewError(domain.CodeInvalidArgument, "artifact title is required")
 	}
 	if len([]rune(title)) > 200 {
-		return domain.Artifact{}, domain.NewError(domain.CodeInvalidArgument, "artifact title must be at most 200 characters")
+		return domain.Artifact{}, nil, domain.NewError(domain.CodeInvalidArgument, "artifact title must be at most 200 characters")
 	}
 	body := in.BodyMarkdown
 	summary := strings.TrimSpace(in.Summary)
@@ -189,7 +205,7 @@ func (s *Service) CreateArtifact(ctx context.Context, actor domain.Member, in Cr
 	explicitSlug := slug != ""
 	if explicitSlug {
 		if err := domain.ValidateArtifactSlug(slug); err != nil {
-			return domain.Artifact{}, err
+			return domain.Artifact{}, nil, err
 		}
 	} else {
 		slug = deriveArtifactSlug(title)
@@ -197,107 +213,99 @@ func (s *Service) CreateArtifact(ctx context.Context, actor domain.Member, in Cr
 
 	var art domain.Artifact
 	var events []domain.SpaceEvent
-
-	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		var channelArg any
-		var channelSlug string
-		if in.ChannelID != "" {
-			chMeta, err := canAccessConversation(ctx, tx, actor, in.ChannelID)
-			if err != nil {
-				return err
-			}
-			if chMeta.Kind != domain.ConversationPublic && chMeta.Kind != domain.ConversationPrivate {
-				return domain.NewError(domain.CodeInvalidArgument, "artifact channel_id must be a public or private channel")
-			}
-			if err := checkNotArchived(ctx, tx, chMeta); err != nil {
-				return err
-			}
-			channelArg = chMeta.ID
-			channelSlug = chMeta.Slug
-		}
-
-		if !explicitSlug {
-			base := slug
-			for suffix := 2; suffix < 100; suffix++ {
-				var exists int
-				if err := tx.QueryRowContext(ctx,
-					`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?) AND deleted_at IS NULL`,
-					actor.SpaceID, slug,
-				).Scan(&exists); err != nil {
-					return domain.WrapError(domain.CodeInternal, "check artifact slug", err)
-				}
-				if exists == 0 {
-					break
-				}
-				slug = fmt.Sprintf("%s-%d", base, suffix)
-			}
-		}
-
-		now := s.now()
-		artID := uuid.NewString()
-		revID := uuid.NewString()
-		pinnedInt := 0
-		if in.Pinned {
-			pinnedInt = 1
-		}
-
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO artifacts (id, space_id, slug, title, summary, channel_id, conversation_id, pinned, current_version, body_markdown, creator_member_id, updated_by_member_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?, ?)`,
-			artID, actor.SpaceID, slug, title, summary, channelArg, pinnedInt, body, actor.ID, actor.ID, store.FormatTime(now), store.FormatTime(now),
-		); err != nil {
-			if store.IsUniqueViolation(err) {
-				return domain.NewError(domain.CodeConflict, "artifact slug already exists")
-			}
-			return domain.WrapError(domain.CodeInternal, "insert artifact", err)
-		}
-
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO artifact_revisions (id, artifact_id, version, title, summary, body_markdown, change_note, author_member_id, created_at)
-			 VALUES (?, ?, 1, ?, ?, ?, '', ?, ?)`,
-			revID, artID, title, summary, body, actor.ID, store.FormatTime(now),
-		); err != nil {
-			return domain.WrapError(domain.CodeInternal, "insert artifact revision", err)
-		}
-
-		ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "artifact.created", map[string]any{
-			"artifact_id": artID,
-			"slug":        slug,
-			"channel_id":  in.ChannelID,
-			"pinned":      in.Pinned,
-		})
+	var channelArg any
+	var channelSlug string
+	if in.ChannelID != "" {
+		chMeta, err := canAccessConversation(ctx, tx, actor, in.ChannelID)
 		if err != nil {
-			return err
+			return domain.Artifact{}, nil, err
 		}
-		events = append(events, ev)
+		if chMeta.Kind != domain.ConversationPublic && chMeta.Kind != domain.ConversationPrivate {
+			return domain.Artifact{}, nil, domain.NewError(domain.CodeInvalidArgument, "artifact channel_id must be a public or private channel")
+		}
+		if err := checkNotArchived(ctx, tx, chMeta); err != nil {
+			return domain.Artifact{}, nil, err
+		}
+		channelArg = chMeta.ID
+		channelSlug = chMeta.Slug
+	}
 
-		art = domain.Artifact{
-			ID:                artID,
-			SpaceID:           actor.SpaceID,
-			Slug:              slug,
-			Title:             title,
-			Summary:           summary,
-			ChannelID:         in.ChannelID,
-			ChannelSlug:       channelSlug,
-			Pinned:            in.Pinned,
-			CurrentVersion:    1,
-			BodyMarkdown:      body,
-			CreatorMemberID:   actor.ID,
-			CreatorName:       actor.DisplayName,
-			CreatorKind:       actor.Kind,
-			UpdatedByMemberID: actor.ID,
-			UpdatedByName:     actor.DisplayName,
-			UpdatedByKind:     actor.Kind,
-			CreatedAt:         now,
-			UpdatedAt:         now,
+	if !explicitSlug {
+		base := slug
+		for suffix := 2; suffix < 100; suffix++ {
+			var exists int
+			if err := tx.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM artifacts WHERE space_id = ? AND lower(slug) = lower(?) AND deleted_at IS NULL`,
+				actor.SpaceID, slug,
+			).Scan(&exists); err != nil {
+				return domain.Artifact{}, nil, domain.WrapError(domain.CodeInternal, "check artifact slug", err)
+			}
+			if exists == 0 {
+				break
+			}
+			slug = fmt.Sprintf("%s-%d", base, suffix)
 		}
-		return nil
+	}
+
+	now := s.now()
+	artID := uuid.NewString()
+	revID := uuid.NewString()
+	pinnedInt := 0
+	if in.Pinned {
+		pinnedInt = 1
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO artifacts (id, space_id, slug, title, summary, channel_id, conversation_id, pinned, current_version, body_markdown, creator_member_id, updated_by_member_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?, ?)`,
+		artID, actor.SpaceID, slug, title, summary, channelArg, pinnedInt, body, actor.ID, actor.ID, store.FormatTime(now), store.FormatTime(now),
+	); err != nil {
+		if store.IsUniqueViolation(err) {
+			return domain.Artifact{}, nil, domain.NewError(domain.CodeConflict, "artifact slug already exists")
+		}
+		return domain.Artifact{}, nil, domain.WrapError(domain.CodeInternal, "insert artifact", err)
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO artifact_revisions (id, artifact_id, version, title, summary, body_markdown, change_note, author_member_id, created_at)
+		 VALUES (?, ?, 1, ?, ?, ?, '', ?, ?)`,
+		revID, artID, title, summary, body, actor.ID, store.FormatTime(now),
+	); err != nil {
+		return domain.Artifact{}, nil, domain.WrapError(domain.CodeInternal, "insert artifact revision", err)
+	}
+
+	ev, err := store.AppendEvent(ctx, tx, actor.SpaceID, "artifact.created", map[string]any{
+		"artifact_id": artID,
+		"slug":        slug,
+		"channel_id":  in.ChannelID,
+		"pinned":      in.Pinned,
 	})
 	if err != nil {
-		return domain.Artifact{}, err
+		return domain.Artifact{}, nil, err
 	}
-	s.dispatchPostCommit(events, nil)
-	return art, nil
+	events = append(events, ev)
+
+	art = domain.Artifact{
+		ID:                artID,
+		SpaceID:           actor.SpaceID,
+		Slug:              slug,
+		Title:             title,
+		Summary:           summary,
+		ChannelID:         in.ChannelID,
+		ChannelSlug:       channelSlug,
+		Pinned:            in.Pinned,
+		CurrentVersion:    1,
+		BodyMarkdown:      body,
+		CreatorMemberID:   actor.ID,
+		CreatorName:       actor.DisplayName,
+		CreatorKind:       actor.Kind,
+		UpdatedByMemberID: actor.ID,
+		UpdatedByName:     actor.DisplayName,
+		UpdatedByKind:     actor.Kind,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	return art, events, nil
 }
 
 func (s *Service) UpdateArtifact(ctx context.Context, actor domain.Member, in UpdateArtifactInput) (domain.Artifact, error) {

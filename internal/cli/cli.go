@@ -1198,6 +1198,7 @@ func Run(args []string, stdout io.Writer) int {
 	root.AddCommand(newArtifactCommand(stdout, fail))
 	root.AddCommand(newSearchCommand(stdout, fail))
 	root.AddCommand(newScheduleCommand(stdout, fail))
+	root.AddCommand(newMeetingCommand(stdout, fail))
 
 	// Local bootstrap: sign in, ensure Space, pair this machine, write desktop config.
 	var pairOpts pair.Options
