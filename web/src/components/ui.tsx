@@ -138,7 +138,7 @@ export function Field({
   className = "",
   spellCheck,
   ...rest
-}: InputHTMLAttributes<HTMLInputElement> & {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "children"> & {
   label?: string;
   labelAction?: ReactNode;
   hint?: ReactNode;
@@ -177,7 +177,7 @@ export function TextArea({
   className = "",
   spellCheck,
   ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { label?: string; hint?: ReactNode; error?: string; optional?: boolean }) {
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "children"> & { label?: string; hint?: ReactNode; error?: string; optional?: boolean }) {
   const auto = useId();
   const id = rest.id ?? auto;
   const resolvedSpellCheck = useSpellCheckAttr(spellCheck);

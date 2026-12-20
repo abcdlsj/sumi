@@ -870,41 +870,33 @@ export function NewArtifactModal({
 
   return (
     <Modal open={open} onClose={onClose} label="New artifact" title="New artifact" width={560}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <Field label="Title">
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Sumi UI Guidelines"
-            autoFocus
-            required
-            className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
-          />
-        </Field>
+      <form onSubmit={(e) => void submit(e)} className="px-6 pb-6 pt-4 space-y-4">
+        <Field
+          label="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Sumi UI Guidelines"
+          autoFocus
+          required
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Scope">
-            <Select value={channelID} onChange={setChannelID} options={channelOptions} />
-          </Field>
-          <Field label="Summary (optional)">
-            <input
-              type="text"
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="One-line summary for cards & directory"
-              className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
-            />
-          </Field>
-        </div>
-        <Field label="Markdown">
-          <TextArea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={8}
-            placeholder="Write in Markdown..."
-            className="font-mono text-footnote"
+          <Select label="Scope" value={channelID} onChange={setChannelID} options={channelOptions} />
+          <Field
+            label="Summary"
+            optional
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            placeholder="One-line summary for cards & directory"
           />
-        </Field>
+        </div>
+        <TextArea
+          label="Markdown"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={8}
+          placeholder="Write in Markdown..."
+          className="font-mono text-footnote"
+        />
         <label className="flex items-center gap-2 text-callout text-fg-2 cursor-pointer select-none">
           <input
             type="checkbox"
@@ -1503,41 +1495,32 @@ export function ArtifactDetail({
             <div className={mode === "expanded" ? "max-w-[740px] mx-auto px-6 py-6" : "px-4 py-4"}>
               {editing ? (
                 <form onSubmit={(e) => void saveEdit(e)} className="space-y-3">
-                  <Field label="Title">
-                    <input
-                      type="text"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      required
-                      className="w-full h-9 px-3 rounded-control bg-panel border border-line-strong text-callout text-fg focus:outline-none focus:border-fg-3"
-                    />
-                  </Field>
-                  <Field label="Summary">
-                    <input
-                      type="text"
-                      value={editSummary}
-                      onChange={(e) => setEditSummary(e.target.value)}
-                      placeholder="Short one-line summary"
-                      className="w-full h-8 px-3 rounded-control bg-panel border border-line-strong text-footnote text-fg focus:outline-none focus:border-fg-3"
-                    />
-                  </Field>
-                  <Field label="Markdown">
-                    <TextArea
-                      value={editBody}
-                      onChange={(e) => setEditBody(e.target.value)}
-                      rows={mode === "expanded" ? 18 : 12}
-                      className="font-mono text-footnote"
-                    />
-                  </Field>
-                  <Field label="Change note (optional)">
-                    <input
-                      type="text"
-                      value={editNote}
-                      onChange={(e) => setEditNote(e.target.value)}
-                      placeholder="What changed in this revision?"
-                      className="w-full h-8 px-3 rounded-control bg-panel border border-line-strong text-footnote text-fg focus:outline-none focus:border-fg-3"
-                    />
-                  </Field>
+                  <Field
+                    label="Title"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    required
+                  />
+                  <Field
+                    label="Summary"
+                    value={editSummary}
+                    onChange={(e) => setEditSummary(e.target.value)}
+                    placeholder="Short one-line summary"
+                  />
+                  <TextArea
+                    label="Markdown"
+                    value={editBody}
+                    onChange={(e) => setEditBody(e.target.value)}
+                    rows={mode === "expanded" ? 18 : 12}
+                    className="font-mono text-footnote"
+                  />
+                  <Field
+                    label="Change note"
+                    optional
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="What changed in this revision?"
+                  />
                   <div className="flex items-center justify-between gap-2 pt-1">
                     {canDelete ? (
                       <Button type="button" size="sm" variant="danger" icon={<Trash2 />} loading={delAct.busy} onClick={() => void handleDelete()}>
@@ -1907,15 +1890,16 @@ export function ArtifactDetail({
         width={520}
       >
         {partialEdit && art && (
-          <form onSubmit={(e) => void handleSavePartialEdit(e)} className="space-y-3.5">
-            <Field label="Find in Markdown">
+          <form onSubmit={(e) => void handleSavePartialEdit(e)} className="px-6 pb-6 pt-4 space-y-3.5">
+            <div>
               <TextArea
+                label="Find in Markdown"
                 value={partialEdit.oldText}
                 onChange={(e) => setPartialEdit({ ...partialEdit, oldText: e.target.value })}
                 rows={3}
                 className="font-mono text-footnote"
               />
-              <div className="mt-1 flex items-center justify-between gap-2 text-caption">
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-caption">
                 {partialMatchCount === 1 ? (
                   <span className="text-ok">1 exact match in v{art.current_version}</span>
                 ) : partialMatchCount > 1 ? (
@@ -1946,25 +1930,22 @@ export function ArtifactDetail({
                   </button>
                 )}
               </div>
-            </Field>
-            <Field label="Replace with">
-              <TextArea
-                value={partialEdit.newText}
-                onChange={(e) => setPartialEdit({ ...partialEdit, newText: e.target.value })}
-                rows={4}
-                className="font-mono text-footnote"
-                autoFocus
-              />
-            </Field>
-            <Field label="Change note (optional)">
-              <input
-                type="text"
-                value={partialEdit.note}
-                onChange={(e) => setPartialEdit({ ...partialEdit, note: e.target.value })}
-                placeholder="What changed?"
-                className="w-full h-8 px-2.5 rounded-control border border-line-strong bg-panel text-footnote text-fg placeholder:text-fg-4 focus:outline-none focus:border-accent"
-              />
-            </Field>
+            </div>
+            <TextArea
+              label="Replace with"
+              value={partialEdit.newText}
+              onChange={(e) => setPartialEdit({ ...partialEdit, newText: e.target.value })}
+              rows={4}
+              className="font-mono text-footnote"
+              autoFocus
+            />
+            <Field
+              label="Change note"
+              optional
+              value={partialEdit.note}
+              onChange={(e) => setPartialEdit({ ...partialEdit, note: e.target.value })}
+              placeholder="What changed?"
+            />
             <div className="flex items-center justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setPartialEdit(null)}>
                 Cancel
@@ -1995,7 +1976,7 @@ export function ArtifactDetail({
         width={420}
       >
         {art && (
-          <div className="space-y-4">
+          <div className="px-6 pb-6 pt-4 space-y-4">
             <p className="text-callout text-fg-2 leading-relaxed">
               This will permanently remove <span className="font-medium text-fg">{art.title}</span>, all{" "}
               {art.current_version} revision{art.current_version === 1 ? "" : "s"}, and its comments. This action cannot be
@@ -2020,25 +2001,24 @@ export function ArtifactDetail({
       </Modal>
 
       <Modal open={shareOpen} onClose={() => setShareOpen(false)} label="Share artifact card" title="Share artifact card" width={420}>
-        <form onSubmit={(e) => void handleShare(e)} className="space-y-4">
-          <Field label="Conversation">
-            <Select
-              value={shareTargetID}
-              onChange={setShareTargetID}
-              options={shareableConvs.map((c) => ({
-                value: c.id,
-                label: c.kind === "dm" ? `@${c.peer_display_name ?? "DM"}` : `#${c.slug}`,
-              }))}
-            />
-          </Field>
-          <Field label="Note (optional)">
-            <TextArea
-              value={shareIntro}
-              onChange={(e) => setShareIntro(e.target.value)}
-              rows={3}
-              placeholder="Add context or @mention teammates..."
-            />
-          </Field>
+        <form onSubmit={(e) => void handleShare(e)} className="px-6 pb-6 pt-4 space-y-4">
+          <Select
+            label="Conversation"
+            value={shareTargetID}
+            onChange={setShareTargetID}
+            options={shareableConvs.map((c) => ({
+              value: c.id,
+              label: c.kind === "dm" ? `@${c.peer_display_name ?? "DM"}` : `#${c.slug}`,
+            }))}
+          />
+          <TextArea
+            label="Note"
+            optional
+            value={shareIntro}
+            onChange={(e) => setShareIntro(e.target.value)}
+            rows={3}
+            placeholder="Add context or @mention teammates..."
+          />
           <div className="flex items-center justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setShareOpen(false)}>
               Cancel

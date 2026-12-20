@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Artifact, type ArtifactRevision, type BootstrapData, type Message } from "../api";
-import { ArtifactDetail, ArtifactRefCard, ArtifactsView } from "./Artifacts";
+import { ArtifactDetail, ArtifactRefCard, ArtifactsView, NewArtifactModal } from "./Artifacts";
 import { ToastProvider } from "./ui";
 
 const baseBoot: BootstrapData = {
@@ -96,6 +96,21 @@ afterEach(() => {
 });
 
 describe("Artifacts", () => {
+  it("renders the New artifact dialog and creates with the typed fields", async () => {
+    const created = baseBoot.artifacts![0];
+    const create = vi.spyOn(api, "createArtifact").mockResolvedValue({ artifact: created } as Awaited<ReturnType<typeof api.createArtifact>>);
+    const onCreated = vi.fn();
+    wrap(<NewArtifactModal open onClose={vi.fn()} spaceSlug="studio" channels={[{ id: "c1", slug: "sumi-design" }]} defaultChannelID="c1" onCreated={onCreated} />);
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan" } });
+    fireEvent.change(screen.getByLabelText(/Summary/), { target: { value: "One line" } });
+    fireEvent.change(screen.getByLabelText("Markdown"), { target: { value: "# Plan" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create artifact" }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created));
+    expect(create).toHaveBeenCalledWith("studio", { title: "Plan", summary: "One line", body_markdown: "# Plan", channel_id: "c1", pinned: false });
+  });
+
   it("renders Pinned and Recent sections in ArtifactsView and opens detail on click", async () => {
     const list: Artifact[] = [
       ...baseBoot.artifacts!,
