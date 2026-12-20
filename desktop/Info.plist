@@ -22,5 +22,9 @@
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sumi records meetings you start so your agents can take notes. Speech is recognized on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Sumi records the other side of online calls during meetings you start. Speech is recognized on this Mac.</string>
 </dict>
 </plist>

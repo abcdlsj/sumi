@@ -304,6 +304,7 @@ func main() {
 		ctrl.setReconnectHandler(onReconnect)
 		ctrl.setSaveFileHandler(onSaveFile)
 		ctrl.setCopyImageHandler(copyImageToClipboard)
+		ctrl.setListener(newListener(cfg.DataDir, logger))
 	}
 
 	var initPairer *pairer

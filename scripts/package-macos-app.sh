@@ -69,6 +69,16 @@ staging="$out.staging"
 rm -rf "$staging"
 mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
 cp "$binary" "$staging/Contents/MacOS/Sumi"
+
+# Meeting recorder helper (Swift; needs Apple Silicon + macOS 14.2). Only the arm64 slice
+# ships it; the desktop shell reports meeting recording as unavailable when it is absent.
+# SUMI_SKIP_LISTEN=1 skips it for quick local shell builds.
+if [ "$goarch" = "arm64" ] && [ -z "${SUMI_SKIP_LISTEN:-}" ]; then
+  echo "building meeting recorder helper (sumi-listen)" >&2
+  listen_bin="$(cd "$root/desktop/listen" && swift build -c release --arch arm64 --show-bin-path)/sumi-listen"
+  (cd "$root/desktop/listen" && swift build -c release --arch arm64 >&2)
+  cp "$listen_bin" "$staging/Contents/MacOS/sumi-listen"
+fi
 cp "$root/desktop/Info.plist" "$staging/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$staging/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$staging/Contents/Info.plist"

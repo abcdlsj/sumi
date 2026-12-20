@@ -173,6 +173,16 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: make web-embed
+      - name: Select Xcode 26
+        # sumi-listen needs Swift 6.2 (SwiftPM traits keep FluidAudio to ASR + VAD).
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode 26 is not installed on this runner" >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          swift --version
       - name: Test desktop module
         run: cd desktop && go vet ./... && go test ./...
       - name: Package Sumi.app

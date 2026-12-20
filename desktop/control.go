@@ -60,6 +60,7 @@ type controlServer struct {
 	onSaveFile        func(ctx context.Context, filename string, data []byte) (bool, error)
 	onCopyImage       func(data []byte) error
 	updater           *updaterManager
+	listener          *listener
 	logger            *slog.Logger
 }
 
@@ -105,6 +106,13 @@ func startControlServer(
 	mux.HandleFunc("/desktop/reveal-window", cs.handleRevealWindow)
 	mux.HandleFunc("/desktop/save-file", cs.handleSaveFile)
 	mux.HandleFunc("/desktop/copy-image", cs.handleCopyImage)
+	mux.HandleFunc("/desktop/listen", cs.handleListenStatus)
+	mux.HandleFunc("/desktop/listen/prepare", cs.handleListenPrepare)
+	mux.HandleFunc("/desktop/listen/start", cs.handleListenStart)
+	mux.HandleFunc("/desktop/listen/stop", cs.handleListenStop)
+	mux.HandleFunc("/desktop/listen/events", cs.handleListenEvents)
+	mux.HandleFunc("/desktop/listen/file", cs.handleListenFile)
+	mux.HandleFunc("/desktop/listen/discard", cs.handleListenDiscard)
 	mux.HandleFunc("/desktop/update", cs.handleUpdateStatus)
 	mux.HandleFunc("/desktop/update/check", cs.handleUpdateCheck)
 	mux.HandleFunc("/desktop/update/apply", cs.handleUpdateApply)
@@ -123,7 +131,13 @@ func startControlServer(
 }
 
 func (c *controlServer) shutdown() {
-	if c == nil || c.httpSrv == nil {
+	if c == nil {
+		return
+	}
+	if c.listener != nil {
+		c.listener.shutdown()
+	}
+	if c.httpSrv == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -169,6 +183,13 @@ func (c *controlServer) setSaveFileHandler(fn func(ctx context.Context, filename
 		return
 	}
 	c.onSaveFile = fn
+}
+
+func (c *controlServer) setListener(l *listener) {
+	if c == nil {
+		return
+	}
+	c.listener = l
 }
 
 func (c *controlServer) setCopyImageHandler(fn func(data []byte) error) {
