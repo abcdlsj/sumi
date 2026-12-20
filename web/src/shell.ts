@@ -643,6 +643,8 @@ export interface DesktopListenStatus {
   models_ready: boolean;
   preparing: boolean;
   recording: boolean;
+  /** The running session is composer dictation, not a meeting. */
+  dictation?: boolean;
   meeting_id?: string;
   levels?: Partial<Record<"mic" | "system", number>>;
 }
@@ -670,6 +672,10 @@ export const desktopListen = {
   start: (bridge: DesktopBridge, meetingID: string, system: boolean) =>
     listenCall<DesktopListenStatus>(bridge, "/start", { method: "POST", body: JSON.stringify({ meeting_id: meetingID, system }) }),
   stop: (bridge: DesktopBridge) => listenCall<{ ok: boolean }>(bridge, "/stop", { method: "POST" }),
+  /** Microphone-only dictation for the composer; keeps no audio. Fails with 409 while a meeting records. */
+  dictate: (bridge: DesktopBridge) => listenCall<DesktopListenStatus>(bridge, "/dictate", { method: "POST" }),
+  /** Stops dictation only; never ends a meeting recording. */
+  stopDictation: (bridge: DesktopBridge) => listenCall<{ ok: boolean }>(bridge, "/stop?dictation=1", { method: "POST" }),
   events: (bridge: DesktopBridge, after: number) =>
     listenCall<{ events: DesktopListenEvent[]; status: DesktopListenStatus }>(bridge, `/events?after=${after}`),
   file: async (bridge: DesktopBridge, meetingID: string, source: "mic" | "system"): Promise<Blob> => {

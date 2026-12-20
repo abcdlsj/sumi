@@ -7,6 +7,8 @@ import Foundation
 //                               → ready / level / segment events; stops on "stop" from stdin,
 //                                 stdin EOF, SIGINT or SIGTERM, then {"type":"done",...}
 //                                 --input-file replaces the microphone (tests only) and stops at file end.
+// sumi-listen dictate [--input-file WAV]
+//                               → microphone only, no audio file; same events, then {"type":"done"}
 
 let precision: SenseVoiceEncoderPrecision = .int8
 
@@ -27,8 +29,12 @@ func progressHandler(_ stage: String) -> ProgressHandler {
     }
 }
 
-func loadModels() async throws -> (SenseVoiceManager, VadManager) {
-    let asr = try await SenseVoiceManager.load(precision: precision, progressHandler: progressHandler("asr"))
+/// SenseVoice text-norm embed: 14 = with ITN (punctuation, digits), 15 = plain text (the library default).
+let textNormWithITN: Int32 = 14
+
+func loadModels(punctuate: Bool = false) async throws -> (SenseVoiceManager, VadManager) {
+    let models = try await SenseVoiceModels.downloadAndLoad(precision: precision, progressHandler: progressHandler("asr"))
+    let asr = punctuate ? SenseVoiceManager(models: models, textNorm: textNormWithITN) : SenseVoiceManager(models: models)
     let vad = try await VadManager(config: .default, progressHandler: progressHandler("vad"))
     return (asr, vad)
 }
@@ -39,19 +45,24 @@ func argValue(_ name: String) -> String? {
     return args[i + 1]
 }
 
-func record() async -> Int32 {
-    guard let outDir = argValue("--out") else {
-        Output.error("usage", "record needs --out <dir>")
-        return 2
+/// Meeting recording when `dictation` is false; otherwise microphone-only recognition that keeps no audio.
+func record(dictation: Bool = false) async -> Int32 {
+    var outURL: URL?
+    if !dictation {
+        guard let outDir = argValue("--out") else {
+            Output.error("usage", "record needs --out <dir>")
+            return 2
+        }
+        let url = URL(fileURLWithPath: outDir, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            Output.error("output_dir", "Cannot create the recording folder.")
+            return 1
+        }
+        outURL = url
     }
-    let wantSystem = CommandLine.arguments.contains("--system")
-    let outURL = URL(fileURLWithPath: outDir, isDirectory: true)
-    do {
-        try FileManager.default.createDirectory(at: outURL, withIntermediateDirectories: true)
-    } catch {
-        Output.error("output_dir", "Cannot create the recording folder.")
-        return 1
-    }
+    let wantSystem = !dictation && CommandLine.arguments.contains("--system")
 
     let inputFile = argValue("--input-file")
     if inputFile == nil, !(await MicSource.requestAccess()) {
@@ -62,7 +73,7 @@ func record() async -> Int32 {
     let asr: SenseVoiceManager
     let vad: VadManager
     do {
-        (asr, vad) = try await loadModels()
+        (asr, vad) = try await loadModels(punctuate: dictation)
     } catch {
         Output.error("model_failed", "Could not load the speech model. Check the network or proxy and try again.")
         Output.log("model load failed: \(error)")
@@ -74,7 +85,7 @@ func record() async -> Int32 {
     var pipelines: [SourcePipeline] = []
     var sources: [AudioSource] = []
     do {
-        let mic = try SourcePipeline(name: "mic", vad: vad, recognizer: recognizer, fileURL: outURL.appendingPathComponent("mic.m4a"), startedAt: startedAt)
+        let mic = try SourcePipeline(name: "mic", vad: vad, recognizer: recognizer, fileURL: outURL?.appendingPathComponent("mic.m4a"), startedAt: startedAt)
         let micSource: AudioSource
         if let inputFile {
             let fs = FileSource(url: URL(fileURLWithPath: inputFile))
@@ -94,7 +105,7 @@ func record() async -> Int32 {
         do {
             // A second VAD instance keeps per-source model state independent.
             let sysVad = try await VadManager(config: .default)
-            let sys = try SourcePipeline(name: "system", vad: sysVad, recognizer: recognizer, fileURL: outURL.appendingPathComponent("system.m4a"), startedAt: startedAt)
+            let sys = try SourcePipeline(name: "system", vad: sysVad, recognizer: recognizer, fileURL: outURL?.appendingPathComponent("system.m4a"), startedAt: startedAt)
             let sysSource = SystemAudioSource()
             try sysSource.start { sys.feed($0) }
             pipelines.append(sys)
@@ -114,7 +125,9 @@ func record() async -> Int32 {
 
     var files: [[String: Any]] = []
     for p in pipelines where p.durationMS > 0 {
-        files.append(["source": p.name, "path": p.fileURL.path, "duration_ms": p.durationMS])
+        if let url = p.fileURL {
+            files.append(["source": p.name, "path": url.path, "duration_ms": p.durationMS])
+        }
     }
     Output.emit(["type": "done", "files": files, "duration_ms": Int64(Date().timeIntervalSince(startedAt) * 1000)])
     return 0
@@ -177,8 +190,10 @@ case "prepare":
     }
 case "record":
     exitCode = await record()
+case "dictate":
+    exitCode = await record(dictation: true)
 default:
-    Output.error("usage", "usage: sumi-listen status | prepare | record --out <dir> [--system]")
+    Output.error("usage", "usage: sumi-listen status | prepare | record --out <dir> [--system] | dictate")
     exitCode = 2
 }
 exit(exitCode)

@@ -28,6 +28,12 @@ record)
   : > "$out/mic.m4a"
   echo "{\"type\":\"done\",\"files\":[{\"source\":\"mic\",\"path\":\"$out/mic.m4a\"},{\"source\":\"system\",\"path\":\"/etc/passwd\"}]}"
   ;;
+dictate)
+  echo '{"type":"ready","sources":["mic"]}'
+  echo '{"type":"segment","seq":1,"source":"mic","start_ms":0,"end_ms":900,"text":"你好。"}'
+  read line
+  echo '{"type":"done","files":[]}'
+  ;;
 esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -63,7 +69,12 @@ func TestListenerRecordsAndOnlyServesFilesInsideMeetingDir(t *testing.T) {
 		t.Fatalf("expected recording with a level, got %+v", st)
 	}
 
-	l.stop()
+	l.stop(true)
+	time.Sleep(100 * time.Millisecond)
+	if !l.status(ctx).Recording {
+		t.Fatal("a dictation-only stop must not end a meeting recording")
+	}
+	l.stop(false)
 	waitFor(t, func() bool { return !l.status(ctx).Recording })
 	last := l.eventsAfter(0)
 	if last[len(last)-1].Type != "done" {
@@ -84,6 +95,37 @@ func TestListenerRecordsAndOnlyServesFilesInsideMeetingDir(t *testing.T) {
 	if _, err := os.Stat(l.recordingsDir(id)); !os.IsNotExist(err) {
 		t.Fatalf("discard should remove the meeting dir, stat err=%v", err)
 	}
+}
+
+func TestListenerDictationSharesTheRecorderSlot(t *testing.T) {
+	l := newListener(t.TempDir(), slog.New(slog.DiscardHandler))
+	l.bin = fakeListen(t)
+	ctx := context.Background()
+	const id = "0f9b3c2e-1d4a-4c8e-9a7b-2f6d5e4c3b2a"
+
+	if err := l.startDictation(ctx); err != nil {
+		t.Fatalf("start dictation: %v", err)
+	}
+	if st := l.status(ctx); !st.Recording || !st.Dictation || st.MeetingID != "" {
+		t.Fatalf("expected a dictation session, got %+v", st)
+	}
+	if err := l.start(ctx, id, false); err != errListenBusy {
+		t.Fatalf("a meeting must not start over dictation, got %v", err)
+	}
+	waitFor(t, func() bool { return len(l.eventsAfter(0)) >= 2 })
+	if evs := l.eventsAfter(0); evs[1].Type != "segment" || !strings.Contains(string(evs[1].Payload), "你好") {
+		t.Fatalf("unexpected events: %+v", evs)
+	}
+	l.stop(true)
+	waitFor(t, func() bool { return !l.status(ctx).Recording })
+	if st := l.status(ctx); st.Dictation {
+		t.Fatalf("dictation flag should clear once stopped, got %+v", st)
+	}
+	if err := l.startDictation(ctx); err != nil {
+		t.Fatalf("dictation should restart after stop: %v", err)
+	}
+	l.stop(false)
+	waitFor(t, func() bool { return !l.status(ctx).Recording })
 }
 
 func waitFor(t *testing.T, cond func() bool) {

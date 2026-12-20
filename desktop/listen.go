@@ -24,13 +24,15 @@ type listenEvent struct {
 }
 
 type listenStatus struct {
-	Available   bool               `json:"available"`
-	Reason      string             `json:"reason,omitempty"`
-	ModelsReady bool               `json:"models_ready"`
-	Preparing   bool               `json:"preparing"`
-	Recording   bool               `json:"recording"`
-	MeetingID   string             `json:"meeting_id,omitempty"`
-	Levels      map[string]float64 `json:"levels,omitempty"`
+	Available   bool   `json:"available"`
+	Reason      string `json:"reason,omitempty"`
+	ModelsReady bool   `json:"models_ready"`
+	Preparing   bool   `json:"preparing"`
+	Recording   bool   `json:"recording"`
+	// Dictation is true while the running session is composer dictation rather than a meeting.
+	Dictation bool               `json:"dictation,omitempty"`
+	MeetingID string             `json:"meeting_id,omitempty"`
+	Levels    map[string]float64 `json:"levels,omitempty"`
 }
 
 // maxListenEvents bounds buffered events per session (segments, errors, progress, done).
@@ -53,6 +55,7 @@ type listener struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	meetingID string
+	dictation bool
 	events    []listenEvent
 	nextN     int64
 	levels    map[string]float64
@@ -132,6 +135,7 @@ func (l *listener) status(ctx context.Context) listenStatus {
 		ModelsReady: l.ready,
 		Preparing:   l.preparing,
 		Recording:   l.cmd != nil,
+		Dictation:   l.cmd != nil && l.dictation,
 		MeetingID:   l.meetingID,
 	}
 	if len(l.levels) > 0 {
@@ -206,6 +210,25 @@ func (l *listener) start(ctx context.Context, meetingID string, system bool) err
 	if system {
 		args = append(args, "--system")
 	}
+	return l.spawnLocked(args, meetingID, false)
+}
+
+// startDictation runs a microphone-only session for the composer. It keeps no audio and shares
+// the single recorder slot with meetings, so it is refused while a meeting records.
+func (l *listener) startDictation(ctx context.Context) error {
+	l.probe(ctx)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.probeErr != "" {
+		return errListenUnavailable
+	}
+	if l.cmd != nil || l.preparing {
+		return errListenBusy
+	}
+	return l.spawnLocked([]string{"dictate"}, "", true)
+}
+
+func (l *listener) spawnLocked(args []string, meetingID string, dictation bool) error {
 	cmd := exec.Command(l.bin, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -222,6 +245,7 @@ func (l *listener) start(ctx context.Context, meetingID string, system bool) err
 	l.cmd = cmd
 	l.stdin = stdin
 	l.meetingID = meetingID
+	l.dictation = dictation
 	l.files = nil
 	l.resetEventsLocked()
 	go func() {
@@ -245,13 +269,15 @@ func (l *listener) start(ctx context.Context, meetingID string, system bool) err
 }
 
 // stop asks the helper to flush the last utterance and finish the audio files. The page keeps
-// polling events until it sees "done".
-func (l *listener) stop() {
+// polling events until it sees "done". When dictationOnly is set, a running meeting is left alone
+// so a stray composer request cannot end someone's recording.
+func (l *listener) stop(dictationOnly bool) {
 	l.mu.Lock()
 	stdin := l.stdin
 	cmd := l.cmd
+	skip := dictationOnly && !l.dictation
 	l.mu.Unlock()
-	if stdin == nil || cmd == nil {
+	if stdin == nil || cmd == nil || skip {
 		return
 	}
 	_, _ = io.WriteString(stdin, "stop\n")

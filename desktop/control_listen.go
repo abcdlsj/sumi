@@ -81,11 +81,30 @@ func (c *controlServer) handleListenStart(w http.ResponseWriter, r *http.Request
 	writeControlJSON(w, http.StatusOK, c.listener.status(r.Context()))
 }
 
+// handleListenDictate starts composer dictation; stop it with /stop?dictation=1.
+func (c *controlServer) handleListenDictate(w http.ResponseWriter, r *http.Request) {
+	if !c.listenReady(w, r, http.MethodPost) {
+		return
+	}
+	if err := c.listener.startDictation(r.Context()); err != nil {
+		if errors.Is(err, errListenBusy) {
+			writeControlJSON(w, http.StatusConflict, map[string]string{"error": "busy", "message": "Voice input is unavailable while a meeting is recording or the speech model is downloading."})
+			return
+		}
+		if !errors.Is(err, errListenUnavailable) {
+			c.logger.Warn("Cannot start dictation", "error", err.Error())
+		}
+		writeListenError(w, err)
+		return
+	}
+	writeControlJSON(w, http.StatusOK, c.listener.status(r.Context()))
+}
+
 func (c *controlServer) handleListenStop(w http.ResponseWriter, r *http.Request) {
 	if !c.listenReady(w, r, http.MethodPost) {
 		return
 	}
-	c.listener.stop()
+	c.listener.stop(r.URL.Query().Get("dictation") == "1")
 	writeControlJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

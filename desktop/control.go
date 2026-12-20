@@ -110,6 +110,7 @@ func startControlServer(
 	mux.HandleFunc("/desktop/listen/prepare", cs.handleListenPrepare)
 	mux.HandleFunc("/desktop/listen/start", cs.handleListenStart)
 	mux.HandleFunc("/desktop/listen/stop", cs.handleListenStop)
+	mux.HandleFunc("/desktop/listen/dictate", cs.handleListenDictate)
 	mux.HandleFunc("/desktop/listen/events", cs.handleListenEvents)
 	mux.HandleFunc("/desktop/listen/file", cs.handleListenFile)
 	mux.HandleFunc("/desktop/listen/discard", cs.handleListenDiscard)

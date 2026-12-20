@@ -49,6 +49,7 @@ import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelSchedulesModal } from "./ChannelSchedulesModal";
 import { MeetingCard, StartMeetingModal, isMeetingCardMessage, useRecorder } from "./Meeting";
 import { getDesktopBridge, isDesktopShell } from "../shell";
+import { joinDictation, startDesktopDictation, type DictationPhase, type DictationSession } from "../desktopDictation";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
@@ -77,6 +78,12 @@ import { MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
+const DICTATION_LABEL: Record<DictationPhase, string> = {
+  starting: "Starting…",
+  preparing: "Downloading speech model…",
+  listening: "Listening… click to finish",
+  finishing: "Finishing…",
+};
 /** Set once the browser refuses its speech service, so the mic stays hidden for this page load. */
 let webSpeechServiceRefused = false;
 const NOTIFY: { value: NotifyLevel; label: string; icon: React.ReactNode }[] = [
@@ -796,8 +803,13 @@ function MessageComposer({
     };
   }, [flushOutbox]);
 
-  // Voice dictation: native iOS SFSpeechRecognizer bridge or Web SpeechRecognition fallback.
+  // Voice dictation: native iOS SFSpeechRecognizer bridge, the macOS app's local recognizer
+  // (sumi-listen over the control bridge), or Web SpeechRecognition elsewhere.
   const [dictating, setDictating] = useState(false);
+  const [deskPhase, setDeskPhase] = useState<DictationPhase | null>(null);
+  const deskSessionRef = useRef<DictationSession | null>(null);
+  const deskBridge = isDesktopShell() ? getDesktopBridge() : null;
+  useEffect(() => () => deskSessionRef.current?.cancel(), []);
   const speechPrefixRef = useRef("");
   const webSpeechRef = useRef<{ stop: () => void } | null>(null);
   const iosBridge = typeof window !== "undefined"
@@ -810,7 +822,7 @@ function MessageComposer({
     ? ((window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
         (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)
     : undefined;
-  const speechAvailable = Boolean(iosBridge?.speechSupported || webSpeechCtor);
+  const speechAvailable = Boolean(iosBridge?.speechSupported || deskBridge || webSpeechCtor);
 
   useEffect(() => {
     const onSpeech = (ev: Event) => {
@@ -836,6 +848,11 @@ function MessageComposer({
 
   function toggleDictation() {
     if (dictating) {
+      if (deskSessionRef.current) {
+        // Keep the indicator until the last sentence is recognized and the helper exits.
+        deskSessionRef.current.stop();
+        return;
+      }
       if (iosBridge?.stopSpeech) {
         iosBridge.stopSpeech();
       } else {
@@ -846,6 +863,21 @@ function MessageComposer({
       return;
     }
     speechPrefixRef.current = composerRef.current;
+    if (deskBridge) {
+      setDictating(true);
+      deskSessionRef.current = startDesktopDictation(deskBridge, {
+        onPhase: setDeskPhase,
+        onText: (text) => setComposerValue(joinDictation(speechPrefixRef.current, text)),
+        onEnd: (error) => {
+          deskSessionRef.current = null;
+          setDeskPhase(null);
+          setDictating(false);
+          if (error) toast(error, "error");
+          textRef.current?.focus();
+        },
+      });
+      return;
+    }
     if (iosBridge?.startSpeech) {
       iosBridge.startSpeech();
       setDictating(true);
@@ -1049,7 +1081,7 @@ function MessageComposer({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={toggleDictation}
-                title={dictating ? "Stop voice input" : "Voice input"}
+                title={dictating ? (deskPhase ? DICTATION_LABEL[deskPhase] : "Stop voice input") : "Voice input"}
                 aria-label={dictating ? "Stop voice input" : "Voice input"}
                 className={`size-[30px] rounded-control flex items-center justify-center transition-colors ${
                   dictating
@@ -1063,6 +1095,11 @@ function MessageComposer({
                   <path d="M12 18v3" />
                 </svg>
               </button>
+            )}
+            {deskPhase && (
+              <span role="status" className="ml-1 font-mono text-caption text-fg-3 whitespace-nowrap">
+                {DICTATION_LABEL[deskPhase]}
+              </span>
             )}
           </div>
           <div className="flex items-center gap-1.5 md:gap-3">

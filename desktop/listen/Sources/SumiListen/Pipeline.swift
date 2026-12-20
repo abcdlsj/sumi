@@ -23,12 +23,12 @@ actor Recognizer {
 }
 
 /// Per-source loop: VAD splits the stream at pauses, each utterance goes to the recognizer,
-/// and the same 16 kHz samples are written to the source's m4a file.
+/// and the same 16 kHz samples are written to the source's m4a file (none for dictation).
 final class SourcePipeline {
     let name: String
     private let vad: VadManager
     private let recognizer: Recognizer
-    private let file: AVAudioFile
+    private let file: AVAudioFile?
     /// Milliseconds between the recording start and this source's first sample.
     private var offsetMS: Int64 = -1
     private let startedAt: Date
@@ -44,13 +44,13 @@ final class SourcePipeline {
     /// How far back a forced cut may move to land on the quietest VAD chunk.
     private static let forcedCutLookback = Int(targetSampleRate * 4)
 
-    init(name: String, vad: VadManager, recognizer: Recognizer, fileURL: URL, startedAt: Date) throws {
+    init(name: String, vad: VadManager, recognizer: Recognizer, fileURL: URL?, startedAt: Date) throws {
         self.name = name
         self.vad = vad
         self.recognizer = recognizer
         self.startedAt = startedAt
-        file = try AVAudioFile(
-            forWriting: fileURL,
+        file = try fileURL.map { try AVAudioFile(
+            forWriting: $0,
             settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: targetSampleRate,
@@ -59,7 +59,7 @@ final class SourcePipeline {
             ],
             commonFormat: .pcmFormatFloat32,
             interleaved: false
-        )
+        ) }
         (stream, continuation) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .unbounded)
     }
 
@@ -72,7 +72,7 @@ final class SourcePipeline {
         continuation.finish()
     }
 
-    var fileURL: URL { file.url }
+    var fileURL: URL? { file?.url }
     private(set) var durationMS: Int64 = 0
 
     func run() async {
@@ -163,6 +163,7 @@ final class SourcePipeline {
     }
 
     private func write(_ samples: [Float]) {
+        guard let file else { return }
         guard let buf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
         buf.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { src in
