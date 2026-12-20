@@ -445,6 +445,8 @@ func (s *Service) EndMeeting(ctx context.Context, actor domain.Member, meetingID
 		m.EndedAt = &now
 
 		art, artEvents, err := s.createArtifactTx(ctx, tx, actor, CreateArtifactInput{
+			// Titles are often CJK, which the derived slug drops; date + id prefix stays unique and readable.
+			Slug:         meetingArtifactSlug(m),
 			Title:        "Meeting notes: " + m.Title,
 			BodyMarkdown: renderMeetingTranscript(m, segs),
 			ChannelID:    m.ChannelID,
@@ -566,6 +568,14 @@ func meetingEndedBody(m domain.Meeting, artifactSlug string, hasAgent bool, agen
 		"3. Act on the conclusions within your role: make small, clearly agreed code or doc changes directly; create Tasks for anything that needs confirmation or belongs to someone else.\n" +
 		"4. Reply in this thread with what you changed, what you left, and anything you could not make out.")
 	return b.String()
+}
+
+func meetingArtifactSlug(m domain.Meeting) string {
+	loc, err := time.LoadLocation(m.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	return "meeting-" + m.StartedAt.In(loc).Format("20060102-1504") + "-" + strings.ReplaceAll(m.ID, "-", "")[:6]
 }
 
 func renderMeetingTranscript(m domain.Meeting, segs []domain.MeetingSegment) string {

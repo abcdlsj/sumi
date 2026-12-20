@@ -76,7 +76,7 @@ func TestMeetingLifecycleKeepsTranscriptOutOfMessagesAndWakesAgentOnce(t *testin
 	if err != nil {
 		t.Fatalf("end meeting: %v", err)
 	}
-	if ended.Status != domain.MeetingDone || ended.ArtifactSlug == "" {
+	if ended.Status != domain.MeetingDone || !strings.HasPrefix(ended.ArtifactSlug, "meeting-") {
 		t.Fatalf("unexpected ended meeting: %+v", ended)
 	}
 	if _, err := svc.EndMeeting(ctx, owner, m.ID, EndMeetingInput{}); err == nil {
@@ -169,5 +169,25 @@ func TestMeetingRejectsAgentOutsideChannelAndNonHumanStarter(t *testing.T) {
 	}
 	if _, err := svc.StartMeeting(ctx, owner, StartMeetingInput{ChannelID: solo.ID, Capture: "video"}); err == nil {
 		t.Fatal("expected unknown capture mode to be rejected")
+	}
+}
+
+func TestMeetingArtifactSlugsStayUniqueForCJKTitles(t *testing.T) {
+	svc, _, owner, _, _, ch := taskReminderFixture(t)
+	ctx := context.Background()
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		m, err := svc.StartMeeting(ctx, owner, StartMeetingInput{ChannelID: ch.ID, Title: "周会"})
+		if err != nil {
+			t.Fatalf("start %d: %v", i, err)
+		}
+		ended, err := svc.EndMeeting(ctx, owner, m.ID, EndMeetingInput{})
+		if err != nil {
+			t.Fatalf("end %d: %v", i, err)
+		}
+		if err := domain.ValidateArtifactSlug(ended.ArtifactSlug); err != nil || seen[ended.ArtifactSlug] {
+			t.Fatalf("slug %q invalid or repeated: %v", ended.ArtifactSlug, err)
+		}
+		seen[ended.ArtifactSlug] = true
 	}
 }
