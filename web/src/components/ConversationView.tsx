@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  AudioLines,
   ArrowLeft,
   AtSign,
   Bell,
@@ -46,6 +47,8 @@ import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelSchedulesModal } from "./ChannelSchedulesModal";
+import { MeetingCard, StartMeetingModal, isMeetingCardMessage, useRecorder } from "./Meeting";
+import { getDesktopBridge } from "../shell";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
@@ -123,6 +126,8 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     if (kind === "channel_archived") return `archived #${p.slug ?? ""}`;
     if (kind === "channel_unarchived") return `unarchived #${p.slug ?? ""}`;
     if (kind === "channel_member_joined") return p.self ? `joined #${p.slug ?? ""}` : `added ${p.display_name ?? "a member"}`;
+    if (kind === "meeting_ended") return `ended the meeting · ${p.segment_count ?? 0} lines saved to notes`;
+    if (kind === "meeting") return `started a meeting`;
     if (kind === "task_reminder") return `was reminded: no updates on #${p.task_number} for ${p.idle_hours}h`;
     if (kind === "task_event") {
       if (p.op === "created") return `created #${p.task_number}`;
@@ -405,7 +410,7 @@ function buildStreamEntries(messages: Message[], boundary: number, selfID: strin
   let i = 0;
   while (i < messages.length) {
     const m = messages[i];
-    if (m.kind === "text" || isActionCardMessage(m)) {
+    if (m.kind === "text" || isActionCardMessage(m) || isMeetingCardMessage(m)) {
       entries.push({ kind: "message", msg: m, idx: i });
       i++;
       continue;
@@ -414,7 +419,7 @@ function buildStreamEntries(messages: Message[], boundary: number, selfID: strin
     let j = i + 1;
     while (j < messages.length) {
       const next = messages[j];
-      if (next.kind === "text" || isActionCardMessage(next)) break;
+      if (next.kind === "text" || isActionCardMessage(next) || isMeetingCardMessage(next)) break;
       if (!sameDay(run[run.length - 1].created_at, next.created_at)) break;
       const crossesNew = boundary > 0 && next.seq > boundary && next.author_member_id !== selfID && run[run.length - 1].seq <= boundary;
       if (crossesNew) break;
@@ -1217,6 +1222,48 @@ const MessageRow = memo(function MessageRow({
             />
           </div>
         </article>
+      ) : isMeetingCardMessage(m) ? (
+        <article className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-start gap-2.5 md:gap-3">
+          <div className="w-[35px] shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
+              className="block mt-0.5"
+              aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
+            >
+              <MemberAvatar
+                id={m.author_member_id}
+                name={m.author_display_name ?? "?"}
+                kind={m.author_kind ?? "human"}
+                size="md"
+                state={author?.agent?.runtime_state}
+              />
+            </button>
+          </div>
+          <div className="min-w-0 flex-1 max-w-[920px]">
+            <div className="flex items-baseline gap-2 h-[22px] min-w-0">
+              <button
+                type="button"
+                onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
+                className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
+              >
+                {m.author_display_name}
+              </button>
+              {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
+              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
+                {formatClock(m.created_at)}
+              </span>
+            </div>
+            <MeetingCard
+              message={m}
+              onOpenThread={(threadConvID) =>
+                onOpenDetail({ kind: "thread", threadConvID, rootMessageID: m.id, parentSlug: convSlug })
+              }
+              onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
+            />
+            <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} showIndexBadges={false} openAttachmentRef={openAttachmentRef} />
+          </div>
+        </article>
       ) : m.kind !== "text" ? (
         <div className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
           <span className="flex-1 min-w-3 h-px bg-line" />
@@ -1582,6 +1629,9 @@ export function ConversationView({
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
+  const canRecordMeetings = Boolean(getDesktopBridge()) && boot.current_member.kind === "human";
+  const recState = useRecorder();
   const [mobileSheetMsg, setMobileSheetMsg] = useState<Message | null>(null);
   const isMobile = useIsMobile();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -2087,6 +2137,22 @@ export function ConversationView({
               }}
             >
               <Search />
+            </IconButton>
+          )}
+          {!compactMobileChannelHeader && isChannel && !isArchived && canRecordMeetings && (
+            <IconButton
+              label={recState.phase === "idle" || recState.phase === "error" ? "Start meeting" : "A meeting is recording"}
+              active={recState.meeting?.channel_id === conv.id && recState.phase !== "idle" && recState.phase !== "error"}
+              onClick={() => {
+                const m = recState.meeting;
+                if (m && recState.phase !== "idle" && recState.phase !== "error") {
+                  onOpenDetail({ kind: "thread", threadConvID: m.conversation_id, rootMessageID: m.card_message_id, parentSlug: conv.slug ?? "" });
+                } else {
+                  setMeetingOpen(true);
+                }
+              }}
+            >
+              <AudioLines />
             </IconButton>
           )}
           {!compactMobileChannelHeader && isChannel && !isArchived && (
@@ -2779,6 +2845,17 @@ export function ConversationView({
           onStartTask={handleStartTask}
           onCopyText={handleCopyText}
           onCopyLink={handleCopyLink}
+        />
+      )}
+      {isChannel && !isArchived && canRecordMeetings && (
+        <StartMeetingModal
+          open={meetingOpen}
+          onClose={() => setMeetingOpen(false)}
+          spaceSlug={spaceSlug}
+          boot={boot}
+          convID={conv.id}
+          channelSlug={conv.slug ?? ""}
+          onStarted={(m) => onOpenDetail({ kind: "thread", threadConvID: m.conversation_id, rootMessageID: m.card_message_id, parentSlug: conv.slug ?? "" })}
         />
       )}
       {isChannel && !isArchived && canGovern && (

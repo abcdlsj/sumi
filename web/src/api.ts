@@ -579,6 +579,52 @@ export interface Message {
   created_at: string;
 }
 
+export type MeetingStatus = "recording" | "done";
+export type MeetingSource = "mic" | "system";
+export type MeetingCapture = "mic" | "mic+system";
+
+export interface Meeting {
+  id: string;
+  space_id: string;
+  channel_id: string;
+  conversation_id: string;
+  card_message_id: string;
+  title: string;
+  started_by_member_id: string;
+  started_by_display_name?: string;
+  agent_member_id?: string;
+  agent_display_name?: string;
+  capture: MeetingCapture;
+  timezone: string;
+  status: MeetingStatus;
+  segment_count: number;
+  artifact_id?: string;
+  artifact_slug?: string;
+  started_at: string;
+  ended_at?: string;
+}
+
+export interface MeetingSegment {
+  seq: number;
+  source: MeetingSource;
+  speaker?: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+}
+
+export interface MeetingCardPayload {
+  meeting_id: string;
+  thread_conversation_id: string;
+  title: string;
+  status: MeetingStatus;
+  agent_display_name?: string;
+  segment_count?: number;
+  duration_ms?: number;
+  artifact_id?: string;
+  artifact_slug?: string;
+}
+
 export interface InboxItem {
   conversation_id: string;
   kind: ConversationKind;
@@ -915,6 +961,24 @@ export const api = {
       `/api/v1/spaces/${spaceSlug}/messages/${encodeURIComponent(messageID)}/reactions/${encodeURIComponent(emoji)}`,
       { method: "DELETE" },
     ),
+  startMeeting: (
+    spaceSlug: string,
+    body: { channel_id: string; title?: string; agent_member_id?: string; capture: MeetingCapture; timezone: string },
+  ) => request<{ meeting: Meeting }>(`/api/v1/spaces/${spaceSlug}/meetings`, { method: "POST", body: JSON.stringify(body) }),
+  readMeeting: (spaceSlug: string, idOrThread: string, afterSeq = 0) =>
+    request<{ meeting: Meeting; segments: MeetingSegment[]; has_more?: boolean }>(
+      `/api/v1/spaces/${spaceSlug}/meetings/${idOrThread}?after_seq=${afterSeq}&limit=1000`,
+    ),
+  appendMeetingSegments: (spaceSlug: string, meetingID: string, segments: MeetingSegment[]) =>
+    request<{ meeting: Meeting }>(`/api/v1/spaces/${spaceSlug}/meetings/${meetingID}/segments`, {
+      method: "POST",
+      body: JSON.stringify({ segments }),
+    }),
+  endMeeting: (spaceSlug: string, meetingID: string, audioAttachmentIDs: string[]) =>
+    request<{ meeting: Meeting }>(`/api/v1/spaces/${spaceSlug}/meetings/${meetingID}/end`, {
+      method: "POST",
+      body: JSON.stringify({ audio_attachment_ids: audioAttachmentIDs }),
+    }),
   uploadAttachment: async (spaceSlug: string, file: File): Promise<Attachment> => {
     const form = new FormData();
     form.append("file", file, file.name);

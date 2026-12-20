@@ -636,3 +636,50 @@ export function installDesktopBrowserGuards(target: Window = window): () => void
     target.removeEventListener("drop", onDrop);
   };
 }
+
+export interface DesktopListenStatus {
+  available: boolean;
+  reason?: string;
+  models_ready: boolean;
+  preparing: boolean;
+  recording: boolean;
+  meeting_id?: string;
+  levels?: Partial<Record<"mic" | "system", number>>;
+}
+
+/** One JSON line from the recorder; payload is the raw event object. */
+export interface DesktopListenEvent {
+  n: number;
+  type: "ready" | "segment" | "progress" | "error" | "done" | string;
+  payload: Record<string, unknown>;
+}
+
+async function listenCall<T>(bridge: DesktopBridge, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${bridge.controlUrl}/desktop/listen${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${bridge.token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string } & T;
+  if (!res.ok) throw new Error(body.message || "Meeting recorder is unavailable");
+  return body;
+}
+
+export const desktopListen = {
+  status: (bridge: DesktopBridge) => listenCall<DesktopListenStatus>(bridge, ""),
+  prepare: (bridge: DesktopBridge) => listenCall<DesktopListenStatus>(bridge, "/prepare", { method: "POST" }),
+  start: (bridge: DesktopBridge, meetingID: string, system: boolean) =>
+    listenCall<DesktopListenStatus>(bridge, "/start", { method: "POST", body: JSON.stringify({ meeting_id: meetingID, system }) }),
+  stop: (bridge: DesktopBridge) => listenCall<{ ok: boolean }>(bridge, "/stop", { method: "POST" }),
+  events: (bridge: DesktopBridge, after: number) =>
+    listenCall<{ events: DesktopListenEvent[]; status: DesktopListenStatus }>(bridge, `/events?after=${after}`),
+  file: async (bridge: DesktopBridge, meetingID: string, source: "mic" | "system"): Promise<Blob> => {
+    const res = await fetch(
+      `${bridge.controlUrl}/desktop/listen/file?meeting_id=${encodeURIComponent(meetingID)}&source=${source}`,
+      { headers: { Authorization: `Bearer ${bridge.token}` } },
+    );
+    if (!res.ok) throw new Error("Recording not found");
+    return res.blob();
+  },
+  discard: (bridge: DesktopBridge, meetingID: string) =>
+    listenCall<{ ok: boolean }>(bridge, `/discard?meeting_id=${encodeURIComponent(meetingID)}`, { method: "POST" }),
+};

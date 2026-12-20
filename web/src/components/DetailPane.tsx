@@ -10,6 +10,7 @@ import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage, NewArtifactModal } from "./Artifacts";
+import { MeetingPanel } from "./Meeting";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
 import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
 import {
@@ -2086,6 +2087,12 @@ function ThreadDetail({
           </span>
         )}
       </PaneHeader>
+      <MeetingPanel
+        spaceSlug={spaceSlug}
+        threadConvID={threadConvID}
+        currentMemberID={boot.current_member.id}
+        onOpenArtifact={(artifactID) => onSelectTarget({ kind: "artifact", artifactID })}
+      />
       <div className="relative flex-1 min-h-0">
         <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin pl-5 pr-7 py-4 space-y-4">
           {msgsQ.isLoading ? (
