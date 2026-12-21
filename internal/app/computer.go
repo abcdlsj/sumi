@@ -398,7 +398,7 @@ func (s *Service) SetComputerStatus(ctx context.Context, computerID, status stri
 		}
 		if status == "offline" {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE agents SET runtime_state = 'offline', focus_conversation_id = NULL, runtime_state_updated_at = ? WHERE computer_id = ?`,
+				`UPDATE agents SET runtime_state = 'offline', focus_conversation_id = NULL, resume_at = '', runtime_state_updated_at = ? WHERE computer_id = ?`,
 				store.FormatTime(now), computerID,
 			); err != nil {
 				return domain.WrapError(domain.CodeInternal, "mark agents offline", err)

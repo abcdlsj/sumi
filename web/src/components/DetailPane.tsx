@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
-import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, resumeLabel, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
@@ -3016,6 +3016,7 @@ function AgentDetail({
   }
 
   const stateTone = st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral";
+  const stateText = st === "paused" ? resumeLabel(ag.resume_at) : stateLabel(st);
   const activeAvatarDraft = avatarDraft?.memberID === member.id ? avatarDraft.seed : null;
   const displayedAvatarSeed = activeAvatarDraft ?? ag.avatar_seed;
   const avatarDirty = activeAvatarDraft !== null && activeAvatarDraft !== (ag.avatar_seed ?? "");
@@ -3255,7 +3256,7 @@ function AgentDetail({
             <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
               <Badge tone={stateTone}>
                 <StatusDot state={st} size={7} ring="transparent" />
-                {stateLabel(st)}
+                {stateText}
               </Badge>
               <Badge>{ag.driver_kind === "acp" ? `ACP · ${cfg?.provider ?? "?"}` : "Model API"}</Badge>
             </div>
@@ -3333,6 +3334,12 @@ function AgentDetail({
               {ag.last_error_detail && <div className="mt-1 text-fg-2 break-words leading-relaxed">{ag.last_error_detail}</div>}
               <div className="mt-1.5 text-fg-3">Fix the driver below or restart the agent.</div>
             </div>
+          </div>
+        )}
+
+        {st === "paused" && (
+          <div className="px-5 py-2.5 border-b border-line text-footnote text-fg-3" title={ag.last_error_detail}>
+            Quota used up, resumes on its own.
           </div>
         )}
 

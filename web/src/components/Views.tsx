@@ -665,8 +665,8 @@ export function TasksView({
   );
 }
 
-const STATE_WORD: Record<RuntimeState, string> = { idle: "Idle", working: "Working", error: "Error", offline: "Offline" };
-const STATE_TEXT: Record<RuntimeState, string> = { idle: "text-online", working: "text-busy", error: "text-danger", offline: "text-fg-3" };
+const STATE_WORD: Record<RuntimeState, string> = { idle: "Idle", working: "Working", error: "Error", offline: "Offline", paused: "Paused" };
+const STATE_TEXT: Record<RuntimeState, string> = { idle: "text-online", working: "text-busy", error: "text-danger", offline: "text-fg-3", paused: "text-fg-3" };
 
 type AgentStateFilter = "all" | RuntimeState;
 
@@ -725,6 +725,7 @@ function AgentList({
     idle: allAgents.filter((m) => m.agent?.runtime_state === "idle").length,
     offline: allAgents.filter((m) => (m.agent?.runtime_state ?? "offline") === "offline").length,
     error: errorAgents.length,
+    paused: allAgents.filter((m) => m.agent?.runtime_state === "paused").length,
   };
 
   async function handleRetryFailed() {
@@ -781,6 +782,7 @@ function AgentList({
     { value: "working", label: "Working", count: counts.working, dot: "working" },
     { value: "idle", label: "Idle", count: counts.idle, dot: "idle" },
     { value: "offline", label: "Offline", count: counts.offline, dot: "offline" },
+    ...(counts.paused > 0 || stateFilter === "paused" ? [{ value: "paused" as const, label: "Paused", count: counts.paused, dot: "paused" as const }] : []),
     ...(counts.error > 0 || stateFilter === "error" ? [{ value: "error" as const, label: "Error", count: counts.error, dot: "error" as const }] : []),
   ];
 
@@ -927,9 +929,9 @@ function AgentList({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2 min-w-0">
                             <span className="text-callout font-semibold text-fg min-w-0 truncate" title={m.display_name}>{m.display_name}</span>
-                            {st === "working" || st === "error" ? (
+                            {st === "working" || st === "error" || st === "paused" ? (
                               <span
-                                className={`hidden @[640px]:inline min-w-0 flex-1 text-footnote truncate ${st === "error" ? "text-danger" : "text-busy"}`}
+                                className={`hidden @[640px]:inline min-w-0 flex-1 text-footnote truncate ${STATE_TEXT[st]}`}
                                 title={[agentStatusText(boot, m), st === "working" ? activityLabel(ag?.activity) : ag?.last_error_detail].filter(Boolean).join(" · ")}
                               >
                                 {agentStatusText(boot, m)}
@@ -939,9 +941,9 @@ function AgentList({
                               </span>
                             ) : null}
                           </span>
-                          {(st === "working" || st === "error") && (
+                          {(st === "working" || st === "error" || st === "paused") && (
                             <span
-                              className={`@[640px]:hidden block text-footnote truncate mt-0.5 ${st === "error" ? "text-danger" : "text-busy"}`}
+                              className={`@[640px]:hidden block text-footnote truncate mt-0.5 ${STATE_TEXT[st]}`}
                             >
                               {agentStatusText(boot, m)}
                             </span>

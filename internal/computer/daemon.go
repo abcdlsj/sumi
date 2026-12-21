@@ -1087,6 +1087,29 @@ func (d *Daemon) agentRuntimeModel(agentID string) string {
 	return m
 }
 
+// reportQuotaPaused reports an Agent waiting for its provider quota to reset as paused with
+// the time it retries on its own. Servers without the paused state get the old error report.
+func (d *Daemon) reportQuotaPaused(agentID, focusConvID, code, detail string, delay time.Duration) {
+	if !d.serverHas(protocol.CapAgentPaused) {
+		detail = domain.BoundErrorDetail(fmt.Sprintf("quota exhausted, retry in %s: %s", delay.Round(time.Second), detail))
+		d.reportAgentState(agentID, domain.RuntimeError, focusConvID, code, detail)
+		return
+	}
+	d.sendWS(protocol.Envelope{
+		Type: protocol.TypeAgentState,
+		AgentState: &protocol.AgentStateFrame{
+			DaemonSessionID:     d.daemonSessionID,
+			AgentMemberID:       agentID,
+			RuntimeState:        domain.RuntimePaused,
+			RuntimeModel:        d.agentRuntimeModel(agentID),
+			FocusConversationID: focusConvID,
+			ErrorCode:           code,
+			ErrorDetail:         detail,
+			ResumeAt:            time.Now().Add(delay).UTC().Format(time.RFC3339),
+		},
+	})
+}
+
 func (d *Daemon) reportAgentStateWith(agentID string, state domain.RuntimeState, focusConvID, errCode, errDetail string, activity *domain.AgentActivity) {
 	if activity != nil && !d.serverHas(protocol.CapAgentActivity) {
 		return

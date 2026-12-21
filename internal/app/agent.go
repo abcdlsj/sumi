@@ -273,7 +273,7 @@ func (s *Service) UpdateAgentDriver(ctx context.Context, actor domain.Member, ag
 			return domain.WrapError(domain.CodeInternal, "encode driver config", err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE agents SET driver_kind = ?, driver_config_json = ?, last_error_code = '', last_error_detail = '', runtime_model = '' WHERE member_id = ?`,
+			`UPDATE agents SET driver_kind = ?, driver_config_json = ?, last_error_code = '', last_error_detail = '', resume_at = '', runtime_model = '' WHERE member_id = ?`,
 			string(kind), string(raw), agentMemberID,
 		); err != nil {
 			return domain.WrapError(domain.CodeInternal, "update agent driver", err)
@@ -522,7 +522,7 @@ func (s *Service) RetireAgent(ctx context.Context, actor domain.Member, agentMem
 			return domain.WrapError(domain.CodeInternal, "retire member", err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE agents SET runtime_state = 'offline', focus_conversation_id = NULL, last_error_code = '', last_error_detail = '', runtime_state_updated_at = ? WHERE member_id = ?`,
+			`UPDATE agents SET runtime_state = 'offline', focus_conversation_id = NULL, last_error_code = '', last_error_detail = '', resume_at = '', runtime_state_updated_at = ? WHERE member_id = ?`,
 			store.FormatTime(now), agentMemberID,
 		); err != nil {
 			return domain.WrapError(domain.CodeInternal, "update retired agent", err)
@@ -560,18 +560,22 @@ func (s *Service) RetireAgent(ctx context.Context, actor domain.Member, agentMem
 
 // GetMember returns one non-retired member with its Browser-safe agent projection.
 
-func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agentMemberID string, state domain.RuntimeState, focusConvID, errorCode, errorDetail string, activity *domain.AgentActivity, runtimeModel string) error {
+func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agentMemberID string, state domain.RuntimeState, focusConvID, errorCode, errorDetail string, activity *domain.AgentActivity, runtimeModel string, resumeAt time.Time) error {
 	activity = domain.SanitizeActivity(activity)
 	if state != domain.RuntimeWorking {
 		activity = nil
 	}
-	if state == domain.RuntimeError {
+	if state == domain.RuntimeError || state == domain.RuntimePaused {
 		if errorCode == "" {
 			errorCode = domain.AgentErrTurnFailed
 		}
 		errorDetail = domain.BoundErrorDetail(errorDetail)
 	} else {
 		errorCode, errorDetail = "", ""
+	}
+	resumeAtStr := ""
+	if state == domain.RuntimePaused && !resumeAt.IsZero() {
+		resumeAtStr = store.FormatTime(resumeAt.UTC())
 	}
 	runtimeModel = strings.TrimSpace(runtimeModel)
 	if len(runtimeModel) > 128 {
@@ -593,15 +597,15 @@ func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agent
 		}
 		if runtimeModel != "" {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE agents SET runtime_state = ?, focus_conversation_id = ?, last_error_code = ?, last_error_detail = ?, runtime_state_updated_at = ?, runtime_model = ? WHERE member_id = ?`,
-				string(state), focus, errorCode, errorDetail, store.FormatTime(now), runtimeModel, agentMemberID,
+				`UPDATE agents SET runtime_state = ?, focus_conversation_id = ?, last_error_code = ?, last_error_detail = ?, resume_at = ?, runtime_state_updated_at = ?, runtime_model = ? WHERE member_id = ?`,
+				string(state), focus, errorCode, errorDetail, resumeAtStr, store.FormatTime(now), runtimeModel, agentMemberID,
 			); err != nil {
 				return domain.WrapError(domain.CodeInternal, "update agent runtime state", err)
 			}
 		} else {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE agents SET runtime_state = ?, focus_conversation_id = ?, last_error_code = ?, last_error_detail = ?, runtime_state_updated_at = ? WHERE member_id = ?`,
-				string(state), focus, errorCode, errorDetail, store.FormatTime(now), agentMemberID,
+				`UPDATE agents SET runtime_state = ?, focus_conversation_id = ?, last_error_code = ?, last_error_detail = ?, resume_at = ?, runtime_state_updated_at = ? WHERE member_id = ?`,
+				string(state), focus, errorCode, errorDetail, resumeAtStr, store.FormatTime(now), agentMemberID,
 			); err != nil {
 				return domain.WrapError(domain.CodeInternal, "update agent runtime state", err)
 			}
@@ -616,6 +620,9 @@ func (s *Service) UpdateAgentRuntimeState(ctx context.Context, computerID, agent
 			"error_code":            errorCode,
 			"error_detail":          errorDetail,
 			"activity":              activity,
+		}
+		if resumeAtStr != "" {
+			payload["resume_at"] = resumeAtStr
 		}
 		if runtimeModel != "" {
 			payload["runtime_model"] = runtimeModel

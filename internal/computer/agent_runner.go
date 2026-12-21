@@ -1106,7 +1106,8 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			d.logger.Warn("Agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
 			if delay, ok := d.pauseUntilQuotaReset(ctx, ag, runErr); ok {
 				d.logger.Warn("Agent paused until provider quota resets", "agent_id", spec.MemberID, "error_code", code, "probe_in", delay.String())
-				detail = domain.BoundErrorDetail(fmt.Sprintf("quota exhausted, retry in %s: %s", delay.Round(time.Second), detail))
+				d.reportQuotaPaused(spec.MemberID, focus.ConversationID, code, detail, delay)
+				return
 			} else if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 				d.logger.Warn("Agent paused after consecutive failures", "agent_id", spec.MemberID, "error_code", code, "probe_in", delay.String())
 				detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
@@ -1285,8 +1286,9 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 		ag.lastFailDetail = detail
 		ag.mu.Unlock()
 		d.logger.Warn("Re-attached agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
-		if delay, ok := d.pauseUntilQuotaReset(ctx, ag, runErr); ok {
-			detail = domain.BoundErrorDetail(fmt.Sprintf("quota exhausted, retry in %s: %s", delay.Round(time.Second), detail))
+		quotaDelay, quotaPaused := d.pauseUntilQuotaReset(ctx, ag, runErr)
+		if quotaPaused {
+			// Reported below, after the busy flag is released.
 		} else if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 			detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
 		} else {
@@ -1298,6 +1300,10 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 		ag.focusConvID = ""
 		ag.mu.Unlock()
 		d.notifyDrainCheck()
+		if quotaPaused {
+			d.reportQuotaPaused(spec.MemberID, focusConvID, code, detail, quotaDelay)
+			return
+		}
 		d.reportAgentState(spec.MemberID, domain.RuntimeError, focusConvID, code, detail)
 		return
 	}

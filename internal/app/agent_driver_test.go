@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 )
@@ -169,6 +170,39 @@ func TestUpdateAgentDriverRequiresPermission(t *testing.T) {
 	}
 }
 
+func TestAgentRuntimePausedKeepsResumeAt(t *testing.T) {
+	svc, _, space, owner, comp := setupTestService(t)
+	ctx := context.Background()
+	lin, err := svc.CreateAgent(ctx, owner, CreateAgentInput{
+		DisplayName: "Lin", ComputerID: comp.ID, DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig,
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	resumeAt := time.Date(2026, 12, 21, 7, 52, 36, 0, time.UTC)
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimePaused, "", domain.AgentErrModelUnreachable, "Individual quota reached. Resets in 2h.", nil, "", resumeAt); err != nil {
+		t.Fatalf("report paused: %v", err)
+	}
+	m, err := svc.GetMember(ctx, space.ID, lin.ID)
+	if err != nil {
+		t.Fatalf("get member: %v", err)
+	}
+	if m.Agent.RuntimeState != domain.RuntimePaused || m.Agent.ResumeAt == nil || !m.Agent.ResumeAt.Equal(resumeAt) {
+		t.Fatalf("unexpected paused agent %+v", m.Agent)
+	}
+	if m.Agent.LastErrorDetail == "" {
+		t.Fatalf("paused state should keep the provider message for the detail pane")
+	}
+	// Leaving the paused state clears the resume time.
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", nil, "", resumeAt); err != nil {
+		t.Fatalf("report idle: %v", err)
+	}
+	m, _ = svc.GetMember(ctx, space.ID, lin.ID)
+	if m.Agent.ResumeAt != nil || m.Agent.LastErrorDetail != "" {
+		t.Fatalf("expected cleared pause, got %+v", m.Agent)
+	}
+}
+
 func TestAgentRuntimeErrorDetailBoundedAndCleared(t *testing.T) {
 	svc, _, space, owner, comp := setupTestService(t)
 	ctx := context.Background()
@@ -178,7 +212,7 @@ func TestAgentRuntimeErrorDetailBoundedAndCleared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create agent: %v", err)
 	}
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeError, "", domain.AgentErrModelAuthFailed, strings.Repeat("x", 1000), nil, ""); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeError, "", domain.AgentErrModelAuthFailed, strings.Repeat("x", 1000), nil, "", time.Time{}); err != nil {
 		t.Fatalf("report error: %v", err)
 	}
 	m, err := svc.GetMember(ctx, space.ID, lin.ID)
@@ -189,7 +223,7 @@ func TestAgentRuntimeErrorDetailBoundedAndCleared(t *testing.T) {
 		t.Fatalf("unexpected error fields %q len=%d", m.Agent.LastErrorCode, len(m.Agent.LastErrorDetail))
 	}
 	// Non-error states clear code and detail even if a stale code is sent.
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "stale", "stale", nil, ""); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "stale", "stale", nil, "", time.Time{}); err != nil {
 		t.Fatalf("report idle: %v", err)
 	}
 	m, _ = svc.GetMember(ctx, space.ID, lin.ID)
@@ -228,7 +262,7 @@ func TestAgentActivityIsEphemeralAndOnlyWhileWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "", "", "", &domain.AgentActivity{Tool: "execute", StalledSeconds: 700}, "gpt-5.6-sol"); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "", "", "", &domain.AgentActivity{Tool: "execute", StalledSeconds: 700}, "gpt-5.6-sol", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := svc.GetMember(ctx, space.ID, lin.ID)
@@ -239,7 +273,7 @@ func TestAgentActivityIsEphemeralAndOnlyWhileWorking(t *testing.T) {
 		t.Fatalf("expected runtime_model gpt-5.6-sol, got %q", m.Agent.RuntimeModel)
 	}
 	// Subsequent empty runtime_model must preserve the last observed runtime_model.
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", &domain.AgentActivity{Tool: "execute"}, ""); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", &domain.AgentActivity{Tool: "execute"}, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	m, _ = svc.GetMember(ctx, space.ID, lin.ID)
@@ -294,7 +328,7 @@ func TestAgentActivityPersistsFinalizesAndClears(t *testing.T) {
 		Steps: []domain.AgentActivityStep{
 			{ID: "s1", Tool: "read_file", Input: "main.go", Status: "running", StartedAt: "2026-12-14T10:00:00Z"},
 		},
-	}, ""); err != nil {
+	}, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeWorking, "conv-1", "", "", &domain.AgentActivity{
@@ -303,11 +337,11 @@ func TestAgentActivityPersistsFinalizesAndClears(t *testing.T) {
 			{ID: "s1", Tool: "read_file", Input: "main.go", Output: "ok", Status: "done", StartedAt: "2026-12-14T10:00:00Z", DurationMs: 42},
 			{ID: "s2", Tool: "run_command", Input: "go test ./...", Status: "running", StartedAt: "2026-12-14T10:00:05Z"},
 		},
-	}, ""); err != nil {
+	}, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	// Transition to idle must finalize leftover running steps to done.
-	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", nil, ""); err != nil {
+	if err := svc.UpdateAgentRuntimeState(ctx, comp.ID, lin.ID, domain.RuntimeIdle, "", "", "", nil, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 

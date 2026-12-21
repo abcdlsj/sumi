@@ -644,6 +644,7 @@ export function Workbench({
               const focusID = typeof p.focus_conversation_id === "string" && p.focus_conversation_id ? p.focus_conversation_id : undefined;
               const errCode = typeof p.error_code === "string" && p.error_code ? p.error_code : undefined;
               const errDetail = typeof p.error_detail === "string" && p.error_detail ? p.error_detail : undefined;
+              const resumeAt = typeof p.resume_at === "string" && p.resume_at ? p.resume_at : undefined;
               const runtimeModel = typeof p.runtime_model === "string" && p.runtime_model ? p.runtime_model : undefined;
               const activity = p.activity && typeof p.activity === "object" ? (p.activity as NonNullable<Member["agent"]>["activity"]) : undefined;
               const focusConv = focusID ? prev.conversations.find((c) => c.id === focusID) : undefined;
@@ -666,6 +667,7 @@ export function Workbench({
                           focus_conversation_id: focusID,
                           last_error_code: errCode,
                           last_error_detail: errDetail,
+                          resume_at: resumeAt,
                           activity,
                         },
                       }
@@ -1399,7 +1401,7 @@ export function Workbench({
     const active = Boolean(conv && activeConvID === conv.id);
     const hasDraft = Boolean(conv && draftConvIDs.has(conv.id) && activeConvID !== conv.id);
     const st = m.agent?.runtime_state;
-    const statusSub = m.kind === "agent" && (st === "working" || st === "error") ? agentStatusText(boot, m) : "";
+    const statusSub = m.kind === "agent" && (st === "working" || st === "error" || st === "paused") ? agentStatusText(boot, m) : "";
     const liveAct = m.kind === "agent" && st === "working" ? activityLabel(m.agent?.activity) : null;
     const statusTitle =
       st === "error" && m.agent?.last_error_detail
@@ -1427,7 +1429,7 @@ export function Workbench({
         <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
           <span className="side-row-title">{m.display_name}</span>
           {statusSub ? (
-            <span title={statusTitle} className={`side-row-sub ${st === "error" ? "!text-nav-danger" : "!text-nav-busy"}`}>
+            <span title={statusTitle} className={`side-row-sub ${st === "error" ? "!text-nav-danger" : st === "paused" ? "" : "!text-nav-busy"}`}>
               {statusSub}
             </span>
           ) : roleSub ? (
@@ -2617,7 +2619,7 @@ export function Workbench({
             const st = m.agent?.runtime_state;
             const subtitle =
               m.kind === "agent"
-                ? st === "working" || st === "error"
+                ? st === "working" || st === "error" || st === "paused"
                   ? agentStatusText(boot, m)
                   : (m.agent?.role_text ?? "").replace(/\s+/g, " ").trim() || undefined
                 : undefined;

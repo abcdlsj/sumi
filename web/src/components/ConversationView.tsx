@@ -296,7 +296,8 @@ function AgentStatusLine({
     );
   } else {
     const subject: Member | undefined = peer ?? busyHere[0];
-    if (subject?.agent) {
+    // A quota pause resumes on its own; it shows in the sidebar and agent details, not above the composer.
+    if (subject?.agent && subject.agent.runtime_state !== "paused") {
       const st = subject.agent.runtime_state;
       const isStopping = stoppingIDs.has(subject.id);
       const isRestarting = restartingIDs.has(subject.id);

@@ -533,6 +533,7 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 					frame.AgentState.ErrorDetail,
 					frame.AgentState.Activity,
 					frame.AgentState.RuntimeModel,
+					parseResumeAt(frame.AgentState.ResumeAt),
 				)
 			}
 		case protocol.TypeAgentUsage:
@@ -686,4 +687,16 @@ func (s *Server) handleAgentCreateAgent(w http.ResponseWriter, r *http.Request) 
 		"conversation_id":        msg.ConversationID,
 		"message":                msg,
 	})
+}
+
+// parseResumeAt reads the optional RFC3339 resume time of a paused agent_state frame.
+func parseResumeAt(v string) time.Time {
+	if v == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }

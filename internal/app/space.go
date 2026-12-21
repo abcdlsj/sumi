@@ -168,7 +168,7 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 	rows, err := s.store.ReadDB().QueryContext(ctx,
 		`SELECT m.id, m.space_id, m.kind, m.display_name, m.access_level, m.created_at, m.retired_at,
 		        a.computer_id, a.role_text, a.avatar_seed, a.driver_kind, a.driver_config_json, a.runtime_state,
-		        a.focus_conversation_id, a.last_error_code, a.last_error_detail, a.runtime_state_updated_at, a.runtime_model
+		        a.focus_conversation_id, a.last_error_code, a.last_error_detail, a.resume_at, a.runtime_state_updated_at, a.runtime_model
 		 FROM members m
 		 LEFT JOIN agents a ON a.member_id = m.id
 		 WHERE m.space_id = ? AND m.retired_at IS NULL
@@ -185,10 +185,10 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 	for rows.Next() {
 		var m domain.Member
 		var kind, access, createdAt string
-		var retiredAt, compID, roleText, avatarSeed, driverKind, driverCfg, rtState, focusConv, errCode, errDetail, rtUpdated, rtModel sql.NullString
+		var retiredAt, compID, roleText, avatarSeed, driverKind, driverCfg, rtState, focusConv, errCode, errDetail, resumeAt, rtUpdated, rtModel sql.NullString
 		if err := rows.Scan(
 			&m.ID, &m.SpaceID, &kind, &m.DisplayName, &access, &createdAt, &retiredAt,
-			&compID, &roleText, &avatarSeed, &driverKind, &driverCfg, &rtState, &focusConv, &errCode, &errDetail, &rtUpdated, &rtModel,
+			&compID, &roleText, &avatarSeed, &driverKind, &driverCfg, &rtState, &focusConv, &errCode, &errDetail, &resumeAt, &rtUpdated, &rtModel,
 		); err != nil {
 			return nil, domain.WrapError(domain.CodeInternal, "scan member", err)
 		}
@@ -207,6 +207,10 @@ func (s *Service) ListMembers(ctx context.Context, spaceID string) ([]domain.Mem
 				FocusConversationID: focusConv.String,
 				LastErrorCode:       errCode.String,
 				LastErrorDetail:     errDetail.String,
+			}
+			if info.RuntimeState == domain.RuntimePaused && resumeAt.String != "" {
+				t := store.ParseTime(resumeAt.String)
+				info.ResumeAt = &t
 			}
 			if rtUpdated.Valid {
 				t := store.ParseTime(rtUpdated.String)

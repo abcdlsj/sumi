@@ -339,7 +339,7 @@ export function MobileHomeView({
     const hasDraft = Boolean(conv && draftConvIDs.has(conv.id));
     const st = m.agent?.runtime_state;
     const isAgent = m.kind === "agent";
-    const statusSub = isAgent && (st === "working" || st === "error") ? agentStatusText(boot, m) : "";
+    const statusSub = isAgent && (st === "working" || st === "error" || st === "paused") ? agentStatusText(boot, m) : "";
     const liveAct = isAgent && st === "working" ? activityLabel(m.agent?.activity) : null;
     const secondary =
       isAgent && st === "error" && m.agent?.last_error_detail
@@ -376,7 +376,7 @@ export function MobileHomeView({
             {statusSub && (
               <span
                 className={`shrink-0 text-label font-medium truncate max-w-[55%] ${
-                  st === "error" ? "text-danger" : "text-busy"
+                  st === "error" ? "text-danger" : st === "paused" ? "text-fg-3" : "text-busy"
                 }`}
               >
                 {statusSub}

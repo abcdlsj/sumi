@@ -45,6 +45,8 @@ const (
 	RuntimeWorking RuntimeState = "working"
 	RuntimeOffline RuntimeState = "offline"
 	RuntimeError   RuntimeState = "error"
+	// RuntimePaused means the provider quota is used up and the Agent resumes on its own at ResumeAt.
+	RuntimePaused RuntimeState = "paused"
 )
 
 type ConversationKind string
@@ -196,17 +198,19 @@ type RetiredMember struct {
 }
 
 type AgentInfo struct {
-	ComputerID            string           `json:"computer_id,omitempty"`
-	RoleText              string           `json:"role_text"`
-	AvatarSeed            string           `json:"avatar_seed,omitempty"`
-	DriverKind            DriverKind       `json:"driver_kind"`
-	DriverConfig          DriverConfigView `json:"driver_config"`
-	RuntimeState          RuntimeState     `json:"runtime_state"`
-	RuntimeModel          string           `json:"runtime_model,omitempty"`
-	FocusConversationID   string           `json:"focus_conversation_id,omitempty"`
-	LastErrorCode         string           `json:"last_error_code,omitempty"`
-	LastErrorDetail       string           `json:"last_error_detail,omitempty"`
-	RuntimeStateUpdatedAt *time.Time       `json:"runtime_state_updated_at,omitempty"`
+	ComputerID          string           `json:"computer_id,omitempty"`
+	RoleText            string           `json:"role_text"`
+	AvatarSeed          string           `json:"avatar_seed,omitempty"`
+	DriverKind          DriverKind       `json:"driver_kind"`
+	DriverConfig        DriverConfigView `json:"driver_config"`
+	RuntimeState        RuntimeState     `json:"runtime_state"`
+	RuntimeModel        string           `json:"runtime_model,omitempty"`
+	FocusConversationID string           `json:"focus_conversation_id,omitempty"`
+	LastErrorCode       string           `json:"last_error_code,omitempty"`
+	LastErrorDetail     string           `json:"last_error_detail,omitempty"`
+	// ResumeAt is when a paused Agent retries on its own; set only while paused.
+	ResumeAt              *time.Time `json:"resume_at,omitempty"`
+	RuntimeStateUpdatedAt *time.Time `json:"runtime_state_updated_at,omitempty"`
 	// Activity is ephemeral in-turn progress, only present while working; never persisted.
 	Activity *AgentActivity `json:"activity,omitempty"`
 }

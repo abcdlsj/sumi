@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { BootstrapData, Member, MemberKind, RetiredMember, RuntimeState } from "../api";
+import { resumeLabel, type BootstrapData, type Member, type MemberKind, type RetiredMember, type RuntimeState } from "../api";
 
 type PresetTone = "." | "B" | "S" | "H" | "E";
 
@@ -541,6 +541,7 @@ const STATE_LABEL: Record<RuntimeState, string> = {
   working: "Working",
   error: "Error",
   offline: "Offline",
+  paused: "Paused",
 };
 
 export function stateLabel(state?: RuntimeState): string {
@@ -552,6 +553,7 @@ const STATE_FILL: Record<RuntimeState, string> = {
   working: "var(--dot-busy)",
   error: "var(--dot-error)",
   offline: "var(--dot-offline)",
+  paused: "var(--dot-offline)",
 };
 
 /** Square pixel status indicator with an ink edge; `ring` cuts it out against the surface behind it. It never animates. */
@@ -654,6 +656,7 @@ export function agentStatusText(boot: BootstrapData, agent: Member): string {
     return f ? `Working in ${f.label}` : "Working";
   }
   if (st === "error") return agent.agent?.last_error_code ? `Error · ${agent.agent.last_error_code}` : "Error";
+  if (st === "paused") return resumeLabel(agent.agent?.resume_at);
   if (st === "offline") return "Offline";
   return "Idle";
 }

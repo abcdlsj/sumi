@@ -26,10 +26,12 @@ const (
 	CapRaftImport = "raft_import"
 	// CapAgentUsage: the Server accepts agent_usage frames with per-turn token counts.
 	CapAgentUsage = "agent_usage"
+	// CapAgentPaused: the Server accepts the paused runtime state with agent_state.resume_at.
+	CapAgentPaused = "agent_paused"
 )
 
 // Supported lists every capability of this build, advertised in hello and hello_ack.
-var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport, CapAgentUsage}
+var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport, CapAgentUsage, CapAgentPaused}
 
 // Has reports whether caps contains c.
 func Has(caps []string, c string) bool {
@@ -144,6 +146,8 @@ type AgentStateFrame struct {
 	FocusConversationID string              `json:"focus_conversation_id,omitempty"`
 	ErrorCode           string              `json:"error_code,omitempty"`
 	ErrorDetail         string              `json:"error_detail,omitempty"`
+	// ResumeAt (RFC3339) accompanies the paused state with when the Agent retries on its own.
+	ResumeAt string `json:"resume_at,omitempty"`
 	// Activity accompanies working states with the running tool kind or a stall warning.
 	Activity *domain.AgentActivity `json:"activity,omitempty"`
 }

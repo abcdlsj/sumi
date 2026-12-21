@@ -5,7 +5,8 @@ export type MemberKind = "human" | "agent";
 export type AccessLevel = "owner" | "admin" | "member";
 export type Permission = "agent.create" | "channel.create" | "channel.manage_members";
 export type DriverKind = "acp" | "builtin";
-export type RuntimeState = "idle" | "working" | "offline" | "error";
+/** `paused`: the provider quota is used up and the Agent retries on its own at `resume_at`. */
+export type RuntimeState = "idle" | "working" | "offline" | "error" | "paused";
 export type ConversationKind = "public" | "private" | "dm" | "thread" | "task" | "artifact";
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "done" | "closed";
 export type NotifyLevel = "all" | "mentions" | "mute";
@@ -134,6 +135,8 @@ export interface AgentInfo {
   focus_conversation_id?: string;
   last_error_code?: string;
   last_error_detail?: string;
+  /** When a paused Agent retries on its own; set only while paused. */
+  resume_at?: string;
   runtime_state_updated_at?: string;
   /** Ephemeral in-turn progress, present only while working. */
   activity?: AgentActivity;
@@ -1380,6 +1383,16 @@ export const api = {
 /** Computers the viewer may place Agents on: only the ones their own account owns. */
 export function ownComputers(boot: BootstrapData): Computer[] {
   return boot.computers.filter((c) => c.owner_member_id === boot.current_member.id);
+}
+
+/** Short resume time of a paused Agent: "Resumes 15:52", with the date when it is not today. */
+export function resumeLabel(iso?: string, now: Date = new Date()): string {
+  if (!iso) return "Paused";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Paused";
+  const sameDay = d.toDateString() === now.toDateString();
+  const day = sameDay ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} `;
+  return `Resumes ${day}${formatClock(iso)}`;
 }
 
 export function formatClock(iso?: string): string {
