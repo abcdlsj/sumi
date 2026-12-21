@@ -434,3 +434,42 @@ func TestHungToolIsCancelledWithoutQueuedWork(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaResetIn(t *testing.T) {
+	cases := map[string]time.Duration{
+		"ryn[auth_or_upstream/agy/session/prompt]: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h35m56s.": 2*time.Hour + 35*time.Minute + 56*time.Second,
+		"quota reached, resets in 45m":  45 * time.Minute,
+		"weekly limit: resets in 3d4h":  3*24*time.Hour + 4*time.Hour,
+		"limit hit. Resets in 30s":      30 * time.Second,
+		"weekly limit resets in 30d":    maxQuotaResetWait,
+		"Connection error.: ECONNRESET": 0,
+		"resets in soon":                0,
+	}
+	for msg, want := range cases {
+		if got := quotaResetIn(msg); got != want {
+			t.Errorf("quotaResetIn(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}
+
+func TestQuotaExhaustedPausesUntilReset(t *testing.T) {
+	d := NewDaemon(Config{DataDir: t.TempDir()}, nil)
+	d.breaker = breakerPolicy{threshold: 3, firstProbe: 10 * time.Minute, maxProbe: 2 * time.Hour, firstRetry: 10 * time.Second, maxRetry: time.Minute}
+	defer d.Stop()
+	ag := d.provisionAgent(builtinSpec("m1"))
+	ctx := context.Background()
+
+	if _, ok := d.pauseUntilQuotaReset(ctx, ag, errors.New("read ECONNRESET")); ok {
+		t.Fatal("errors without a reset hint should fall through to the normal breaker")
+	}
+	delay, ok := d.pauseUntilQuotaReset(ctx, ag, errors.New("Individual quota reached. Resets in 2h35m56s."))
+	if !ok || delay != 2*time.Hour+35*time.Minute+56*time.Second+quotaResetGrace {
+		t.Fatalf("expected pause until reset + grace, got ok=%v delay=%v", ok, delay)
+	}
+	ag.mu.Lock()
+	paused, armed, streak := ag.paused, ag.probeTimer != nil, ag.failStreak
+	ag.mu.Unlock()
+	if !paused || !armed || streak != 1 {
+		t.Fatalf("expected paused agent with armed probe, got paused=%v armed=%v failStreak=%d", paused, armed, streak)
+	}
+}

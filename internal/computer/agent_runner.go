@@ -14,7 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1102,7 +1104,10 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			ag.lastFailDetail = detail
 			ag.mu.Unlock()
 			d.logger.Warn("Agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
-			if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
+			if delay, ok := d.pauseUntilQuotaReset(ctx, ag, runErr); ok {
+				d.logger.Warn("Agent paused until provider quota resets", "agent_id", spec.MemberID, "error_code", code, "probe_in", delay.String())
+				detail = domain.BoundErrorDetail(fmt.Sprintf("quota exhausted, retry in %s: %s", delay.Round(time.Second), detail))
+			} else if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 				d.logger.Warn("Agent paused after consecutive failures", "agent_id", spec.MemberID, "error_code", code, "probe_in", delay.String())
 				detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
 			} else {
@@ -1280,7 +1285,9 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 		ag.lastFailDetail = detail
 		ag.mu.Unlock()
 		d.logger.Warn("Re-attached agent turn failed", "agent_id", spec.MemberID, "error_code", code, "error", detail)
-		if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
+		if delay, ok := d.pauseUntilQuotaReset(ctx, ag, runErr); ok {
+			detail = domain.BoundErrorDetail(fmt.Sprintf("quota exhausted, retry in %s: %s", delay.Round(time.Second), detail))
+		} else if delay, paused := d.recordFailure(ctx, ag, isTransientNetworkFailure(code, detail)); paused {
 			detail = domain.BoundErrorDetail(fmt.Sprintf("paused after %d failed turns, retry in %s: %s", d.breaker.threshold, delay.Round(time.Second), detail))
 		} else {
 			delay := d.armRetry(ctx, ag)
@@ -1340,11 +1347,17 @@ func (d *Daemon) recordFailure(ctx context.Context, ag *hostedAgent, transientNe
 	case ag.probeDelay < d.breaker.maxProbe:
 		ag.probeDelay = min(ag.probeDelay*2, d.breaker.maxProbe)
 	}
+	d.armProbeLocked(ctx, ag, ag.probeDelay)
+	return ag.probeDelay, true
+}
+
+// armProbeLocked pauses the Agent and schedules one probe wake after delay; caller holds ag.mu.
+func (d *Daemon) armProbeLocked(ctx context.Context, ag *hostedAgent, delay time.Duration) {
 	ag.paused = true
 	if ag.probeTimer != nil {
 		ag.probeTimer.Stop()
 	}
-	agentID, delay := ag.spec.MemberID, ag.probeDelay
+	agentID := ag.spec.MemberID
 	var timer *time.Timer
 	timer = time.AfterFunc(delay, func() {
 		ag.mu.Lock()
@@ -1357,6 +1370,59 @@ func (d *Daemon) recordFailure(ctx context.Context, ag *hostedAgent, transientNe
 		d.scheduleWake(ctx, agentID, "", "probe")
 	})
 	ag.probeTimer = timer
+}
+
+// quotaResetGrace is added to a provider-reported quota reset time before probing again.
+const quotaResetGrace = time.Minute
+
+// maxQuotaResetWait bounds how far ahead a provider-reported reset time is trusted.
+const maxQuotaResetWait = 8 * 24 * time.Hour
+
+var quotaResetPattern = regexp.MustCompile(`(?i)\bresets? in ((?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)\b`)
+
+// quotaResetIn extracts a plan-quota reset delay such as "Resets in 2h35m56s" (agy) or
+// "resets in 3d4h" from a failure message, returning 0 when there is none.
+func quotaResetIn(msg string) time.Duration {
+	m := quotaResetPattern.FindStringSubmatch(msg)
+	if m == nil || m[1] == "" {
+		return 0
+	}
+	spec, days := m[1], 0
+	if i := strings.IndexByte(spec, 'd'); i >= 0 {
+		days, _ = strconv.Atoi(spec[:i])
+		spec = spec[i+1:]
+	}
+	var rest time.Duration
+	if spec != "" {
+		var err error
+		if rest, err = time.ParseDuration(spec); err != nil {
+			return 0
+		}
+	}
+	total := time.Duration(days)*24*time.Hour + rest
+	if total <= 0 {
+		return 0
+	}
+	return min(total, maxQuotaResetWait)
+}
+
+// pauseUntilQuotaReset pauses the Agent right away when the provider says its plan quota is
+// exhausted and when it resets, and probes once just after that instead of retrying a turn
+// that is certain to fail or walking the exponential probe ladder past the reset.
+func (d *Daemon) pauseUntilQuotaReset(ctx context.Context, ag *hostedAgent, runErr error) (time.Duration, bool) {
+	resetIn := quotaResetIn(runErr.Error())
+	if resetIn == 0 {
+		return 0, false
+	}
+	delay := resetIn + quotaResetGrace
+	ag.mu.Lock()
+	defer ag.mu.Unlock()
+	ag.failStreak++
+	if ag.retryTimer != nil {
+		ag.retryTimer.Stop()
+		ag.retryTimer = nil
+	}
+	d.armProbeLocked(ctx, ag, delay)
 	return delay, true
 }
 
