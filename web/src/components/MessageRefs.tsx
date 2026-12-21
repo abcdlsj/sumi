@@ -1,4 +1,4 @@
-import { CircleDot, FileText } from "lucide-react";
+import { ChevronRight, CircleDot, FileText } from "lucide-react";
 import type { MessageRef } from "../api";
 import { MemberAvatar } from "./Avatar";
 
@@ -19,7 +19,10 @@ export function MessageRefs({
 }) {
   if (!refs || refs.length === 0) return null;
   return (
-    <div data-message-refs="true" className="mb-1.5 w-full max-w-[580px] flex flex-col gap-1">
+    <div
+      data-message-refs="true"
+      className="mb-2 w-full max-w-[580px] rounded-container border border-line/70 bg-subtle/80 divide-y divide-line/60 overflow-hidden"
+    >
       {refs.map((ref) => (
         <RefRow
           key={`${ref.kind}:${ref.id}`}
@@ -40,9 +43,7 @@ export function MessageRefs({
 }
 
 function RefRow({ refItem: ref, onOpen }: { refItem: MessageRef; onOpen?: () => void }) {
-  const base =
-    "w-full min-w-0 text-left rounded-control border-l-2 border-line-strong bg-subtle/80 pl-2.5 pr-2 py-1 flex items-center gap-2 min-h-[28px] transition-colors";
-  const interactive = onOpen ? "hover:bg-hover active:bg-press hover:border-accent cursor-pointer" : "";
+  const base = "group/ref w-full min-w-0 text-left px-3 py-1.5 flex items-center gap-2 min-h-[32px] transition-colors";
   const content = <RefContent refItem={ref} />;
   if (!onOpen) {
     return (
@@ -52,8 +53,9 @@ function RefRow({ refItem: ref, onOpen }: { refItem: MessageRef; onOpen?: () => 
     );
   }
   return (
-    <button type="button" data-ref-kind={ref.kind} onClick={onOpen} className={`${base} ${interactive}`}>
+    <button type="button" data-ref-kind={ref.kind} onClick={onOpen} className={`${base} hover:bg-hover active:bg-press cursor-pointer`}>
       {content}
+      <ChevronRight className="size-3.5 text-fg-4 shrink-0 -mr-1 opacity-0 group-hover/ref:opacity-100 transition-opacity" />
     </button>
   );
 }
@@ -67,8 +69,8 @@ function RefContent({ refItem: ref }: { refItem: MessageRef }) {
     return (
       <>
         <MemberAvatar id={ref.author_member_id ?? ref.id} name={ref.author_display_name ?? "?"} kind={ref.author_kind ?? "human"} size="xs" />
-        <span className="shrink-0 max-w-[132px] truncate text-footnote font-medium text-fg-2">{ref.author_display_name}</span>
-        <span className="min-w-0 flex-1 truncate text-footnote text-fg-3">{ref.excerpt}</span>
+        <span className="shrink-0 max-w-[132px] truncate text-footnote font-semibold text-fg">{ref.author_display_name}</span>
+        <span className="min-w-0 flex-1 truncate text-footnote text-fg-2">{ref.excerpt}</span>
       </>
     );
   }
@@ -77,7 +79,7 @@ function RefContent({ refItem: ref }: { refItem: MessageRef }) {
       <>
         <CircleDot className="size-3.5 text-fg-3 shrink-0" />
         <span className="shrink-0 font-mono text-caption text-fg-3">#{ref.number}</span>
-        <span className="min-w-0 flex-1 truncate text-footnote text-fg-2">{ref.title}</span>
+        <span className="min-w-0 flex-1 truncate text-footnote font-medium text-fg">{ref.title}</span>
         {ref.status && <span className="shrink-0 font-mono text-caption text-fg-4">{ref.status.replace("_", " ")}</span>}
       </>
     );
@@ -85,7 +87,7 @@ function RefContent({ refItem: ref }: { refItem: MessageRef }) {
   return (
     <>
       <FileText className="size-3.5 text-fg-3 shrink-0" />
-      <span className="min-w-0 flex-1 truncate text-footnote text-fg-2">{ref.title}</span>
+      <span className="min-w-0 flex-1 truncate text-footnote font-medium text-fg">{ref.title}</span>
       {ref.version ? <span className="shrink-0 font-mono text-caption text-fg-4">v{ref.version}</span> : null}
     </>
   );
