@@ -479,9 +479,46 @@ type Message struct {
 	AttachedTasks    []Task               `json:"attached_tasks,omitempty"`
 	Attachments      []Attachment         `json:"attachments,omitempty"`
 	Reactions        []ReactionGroup      `json:"reactions,omitempty"`
+	Refs             []MessageRef         `json:"refs,omitempty"`
 	CreatedAt        time.Time            `json:"created_at"`
 	EditedAt         *time.Time           `json:"edited_at,omitempty"`
 	DeletedAt        *time.Time           `json:"deleted_at,omitempty"`
+}
+
+// MessageRefKind names what a structured message reference points at.
+type MessageRefKind string
+
+const (
+	MessageRefMessage  MessageRefKind = "message"
+	MessageRefTask     MessageRefKind = "task"
+	MessageRefArtifact MessageRefKind = "artifact"
+)
+
+// MaxRefsPerMessage bounds the references one message may carry.
+const MaxRefsPerMessage = 8
+
+// MessageRef is a reference shown above a message body. ID is the stable target id; the
+// remaining fields are a display snapshot refreshed when messages are read.
+type MessageRef struct {
+	Kind MessageRefKind `json:"kind"`
+	ID   string         `json:"id"`
+	// Message refs: the referenced message's conversation, seq, author, and first line.
+	ConversationID string     `json:"conversation_id,omitempty"`
+	Seq            int64      `json:"seq,omitempty"`
+	AuthorMemberID string     `json:"author_member_id,omitempty"`
+	AuthorName     string     `json:"author_display_name,omitempty"`
+	AuthorKind     MemberKind `json:"author_kind,omitempty"`
+	Excerpt        string     `json:"excerpt,omitempty"`
+	// Task refs.
+	Number int64      `json:"number,omitempty"`
+	Status TaskStatus `json:"status,omitempty"`
+	// Task and artifact refs.
+	Title string `json:"title,omitempty"`
+	// Artifact refs.
+	Slug    string `json:"slug,omitempty"`
+	Version int64  `json:"version,omitempty"`
+	// Missing is set when the target was deleted or is no longer visible to the reader.
+	Missing bool `json:"missing,omitempty"`
 }
 
 // ThreadReplyPreview is the one-line excerpt of a thread reply that rides along

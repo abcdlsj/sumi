@@ -455,6 +455,7 @@ func Run(args []string, stdout io.Writer) int {
 	var sendBodyFile string
 	var sendReplyTo string
 	var sendAttach []string
+	var sendRefs []string
 	var sendDraft, sendDiscard bool
 	sendCmd := &cobra.Command{
 		Use:   "send <target>",
@@ -467,8 +468,8 @@ func Run(args []string, stdout io.Writer) int {
 			bodyChanged := cmd.Flags().Changed("body")
 			bodyFileChanged := cmd.Flags().Changed("body-file")
 			if sendDraft || sendDiscard {
-				if bodyChanged || bodyFileChanged || len(sendAttach) > 0 || sendReplyTo != "" {
-					return fail(localError(codeInvalidArgument, errors.New("--draft/--discard-draft cannot be combined with --body, --body-file, --attach or --reply-to")), nil)
+				if bodyChanged || bodyFileChanged || len(sendAttach) > 0 || len(sendRefs) > 0 || sendReplyTo != "" {
+					return fail(localError(codeInvalidArgument, errors.New("--draft/--discard-draft cannot be combined with --body, --body-file, --attach, --ref or --reply-to")), nil)
 				}
 			} else {
 				if bodyChanged && bodyFileChanged {
@@ -517,7 +518,7 @@ func Run(args []string, stdout io.Writer) int {
 					return fail(e, map[string]any{"draft_expired": true, "body_markdown": d.BodyMarkdown})
 				}
 			} else {
-				key, err := sendKey(convID, sendReplyTo, sendBody, sendAttach)
+				key, err := sendKey(convID, sendReplyTo, sendBody, sendAttach, sendRefs)
 				if err != nil {
 					return fail(localError(codeInvalidArgument, err), nil)
 				}
@@ -525,12 +526,13 @@ func Run(args []string, stdout io.Writer) int {
 				if err != nil {
 					return fail(asEnvelopeError(err), nil)
 				}
-				d = draft{ConversationID: convID, ReplyToMessageID: sendReplyTo, BodyMarkdown: sendBody, AttachmentIDs: ids, IdempotencyKey: key}
+				d = draft{ConversationID: convID, ReplyToMessageID: sendReplyTo, BodyMarkdown: sendBody, AttachmentIDs: ids, Refs: sendRefs, IdempotencyKey: key}
 			}
 			status, raw, err := c.DoWithKey(http.MethodPost, "/conversations/"+d.ConversationID+"/messages", map[string]any{
 				"body_markdown":       d.BodyMarkdown,
 				"reply_to_message_id": d.ReplyToMessageID,
 				"attachment_ids":      d.AttachmentIDs,
+				"refs":                d.Refs,
 			}, d.IdempotencyKey)
 			if err != nil {
 				return fail(localError(codeUnavailable, err), nil)
@@ -567,6 +569,7 @@ func Run(args []string, stdout io.Writer) int {
 	sendCmd.Flags().StringVar(&sendBodyFile, "body-file", "", "read message markdown from file path (or - for stdin)")
 	sendCmd.Flags().StringVar(&sendReplyTo, "reply-to", "", "root message id for thread reply")
 	sendCmd.Flags().StringArrayVar(&sendAttach, "attach", nil, "local file to upload and attach (repeatable)")
+	sendCmd.Flags().StringArrayVar(&sendRefs, "ref", nil, "reference shown above the body: msg:<seq> (this conversation), task:#<n>, artifact:<slug> (repeatable, max 8)")
 	sendCmd.Flags().BoolVar(&sendDraft, "draft", false, "resend the draft saved when the last send was held")
 	sendCmd.Flags().BoolVar(&sendDiscard, "discard-draft", false, "delete the saved draft for this conversation without sending")
 	root.AddCommand(sendCmd)

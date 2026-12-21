@@ -245,6 +245,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request, actor
 		BodyMarkdown     string   `json:"body_markdown"`
 		ReplyToMessageID string   `json:"reply_to_message_id"`
 		AttachmentIDs    []string `json:"attachment_ids"`
+		Refs             []string `json:"refs"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
@@ -255,6 +256,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request, actor
 		ReplyToMessageID: body.ReplyToMessageID,
 		BodyMarkdown:     body.BodyMarkdown,
 		AttachmentIDs:    body.AttachmentIDs,
+		Refs:             body.Refs,
 		EnforceFreshness: actor.Kind == domain.MemberKindAgent,
 		IdempotencyKey:   r.Header.Get("Idempotency-Key"),
 	})

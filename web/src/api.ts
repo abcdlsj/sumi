@@ -576,7 +576,26 @@ export interface Message {
   attached_tasks?: Task[];
   attachments?: Attachment[];
   reactions?: ReactionGroup[];
+  refs?: MessageRef[];
   created_at: string;
+}
+
+/** A structured reference shown above a message body; display fields are current as of the read. */
+export interface MessageRef {
+  kind: "message" | "task" | "artifact";
+  id: string;
+  conversation_id?: string;
+  seq?: number;
+  author_member_id?: string;
+  author_display_name?: string;
+  author_kind?: MemberKind;
+  excerpt?: string;
+  number?: number;
+  status?: TaskStatus;
+  title?: string;
+  slug?: string;
+  version?: number;
+  missing?: boolean;
 }
 
 export type MeetingStatus = "recording" | "done";

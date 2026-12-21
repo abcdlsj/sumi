@@ -37,7 +37,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type NotifyLevel, type SearchHit } from "../api";
+import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type MessageRef, type NotifyLevel, type SearchHit } from "../api";
 import { readDraft, writeDraft } from "../drafts";
 import { enqueueOutboxMessage, isRetryableSendError, listOutboxMessages, removeOutboxMessage, subscribeOutbox, type QueuedMessage } from "../outbox";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
@@ -72,6 +72,7 @@ import { MessageBody } from "./MessageBody";
 import { appendQuoteToDraft, SelectionQuotePopover } from "./SelectionQuote";
 import { MessageReactions, QuickReactionButton, ReactionPickerButton, useQuickReactionEmoji, useReactionToggle } from "./Reactions";
 import type { ReactionEmoji } from "../emojis";
+import { MessageRefs } from "./MessageRefs";
 import { ThreadReplySummary } from "./ThreadReplies";
 import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, removeMessageFromCache, replaceMessageInCache, useOlderMessages, useStickToBottom, type MessagePage } from "./scroll";
 import { MessageListSkeleton } from "./Skeletons";
@@ -164,7 +165,7 @@ function AgentStatusLine({
   boot: BootstrapData;
   conv: Conversation;
   onOpenDetail: (t: DetailTarget) => void;
-  onOpenConversation?: (convID: string) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
 }) {
   const qc = useQueryClient();
   const act = useAction();
@@ -1181,6 +1182,7 @@ const MessageRow = memo(function MessageRow({
   onCopyText,
   onCopyLink,
   onOpenMobileSheet,
+  onJumpToRef,
 }: {
   spaceSlug: string;
   convSlug: string;
@@ -1217,6 +1219,7 @@ const MessageRow = memo(function MessageRow({
   onCopyText: (body: string) => void;
   onCopyLink: (messageID: string) => void;
   onOpenMobileSheet?: (m: Message) => void;
+  onJumpToRef?: (ref: MessageRef) => void;
 }) {
   const toolbarPinned = reactionPickerOpen || moreMenuOpen;
   const retiredAuthor = !author ? boot.retired_members?.find((rm) => rm.id === m.author_member_id) : undefined;
@@ -1380,6 +1383,12 @@ const MessageRow = memo(function MessageRow({
                 </span>
               </div>
             )}
+            <MessageRefs
+              refs={m.refs}
+              onOpenMessage={onJumpToRef}
+              onOpenTask={(taskID) => onOpenDetail({ kind: "task", taskID })}
+              onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
+            />
             {m.body_markdown.trim() !== "" && (
               <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
                 <CollapsibleMessage messageID={m.id}>
@@ -1653,7 +1662,7 @@ export function ConversationView({
   composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
   onOpenDetail: (t: DetailTarget) => void;
-  onOpenConversation?: (convID: string) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onOpenDM?: (memberID: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
   onArchived?: (conv: Conversation) => void;
@@ -1776,6 +1785,20 @@ export function ConversationView({
       })();
     },
     [history.ensureSeqLoaded],
+  );
+
+  const handleJumpToRef = useCallback(
+    (ref: MessageRef) => {
+      if (ref.conversation_id && ref.conversation_id !== conv.id) {
+        onOpenConversation?.(ref.conversation_id, ref.id);
+        return;
+      }
+      void (async () => {
+        if (ref.seq && ref.seq > 0) await history.ensureSeqLoaded(ref.seq);
+        setLocalJump((prev) => ({ id: ref.id, nonce: (prev?.nonce ?? 0) + 1 }));
+      })();
+    },
+    [conv.id, onOpenConversation, history.ensureSeqLoaded],
   );
 
   const activeJumpID = localJump?.id ?? focusMessageID;
@@ -2689,6 +2712,7 @@ export function ConversationView({
                     onCopyText={handleCopyText}
                     onCopyLink={handleCopyLink}
                     onOpenMobileSheet={isMobile && !isArchived ? setMobileSheetMsg : undefined}
+                    onJumpToRef={handleJumpToRef}
                   />
                 );
               })}

@@ -30,7 +30,7 @@ type idempotencyRecord struct {
 // gets new ids, and its key already fingerprints the file contents.
 func messageRequestHash(in SendMessageInput) string {
 	h := sha256.New()
-	for _, part := range []string{in.ConversationID, in.ReplyToMessageID, strings.TrimSpace(in.BodyMarkdown), strconv.Itoa(len(in.AttachmentIDs))} {
+	for _, part := range []string{in.ConversationID, in.ReplyToMessageID, strings.TrimSpace(in.BodyMarkdown), strconv.Itoa(len(in.AttachmentIDs)), strings.Join(in.Refs, "\x1f")} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

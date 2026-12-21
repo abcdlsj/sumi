@@ -1096,8 +1096,8 @@ export function Workbench({
   );
 
   const handleOpenConversation = useCallback(
-    (id: string) => {
-      setMainView({ kind: "conversation", convID: id });
+    (id: string, focusMessageID?: string) => {
+      setMainView({ kind: "conversation", convID: id, focusMessageID });
     },
     [setMainView],
   );

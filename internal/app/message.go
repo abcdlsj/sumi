@@ -57,7 +57,9 @@ type SendMessageInput struct {
 	ReplyToMessageID string // If set on a channel/dm message, routes into (or lazily creates) that message's thread conversation.
 	BodyMarkdown     string
 	AttachmentIDs    []string // Previously uploaded attachments owned by the actor; bound in the same write transaction.
-	EnforceFreshness bool     // True for Agent writes: refuses if unread messages from others exist after read_seq.
+	// Refs are structured references shown above the body: msg:<seq>, task:#<n>, artifact:<slug>.
+	Refs             []string
+	EnforceFreshness bool // True for Agent writes: refuses if unread messages from others exist after read_seq.
 	// IdempotencyKey makes a retried send return the original message instead of posting twice.
 	IdempotencyKey string
 }
@@ -168,10 +170,24 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 			return err
 		}
 
+		refs, err := resolveRefsTx(ctx, tx, actor, targetMeta, in.Refs)
+		if err != nil {
+			return err
+		}
+
 		now := s.now()
 		msg, err := insertMessageAtTx(ctx, tx, targetMeta.ID, actor, domain.MessageKindText, body, "", "{}", mentionAll, mentionIDs, now)
 		if err != nil {
 			return err
+		}
+		if len(refs) > 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE messages SET refs_json = ? WHERE id = ?`, encodeRefs(refs), msg.ID); err != nil {
+				return domain.WrapError(domain.CodeInternal, "store message refs", err)
+			}
+			for i := range refs {
+				hydrateRef(ctx, tx, actor, &refs[i])
+			}
+			msg.Refs = refs
 		}
 		if in.IdempotencyKey != "" {
 			if err := recordIdempotencyTx(ctx, tx, actor.ID, in.IdempotencyKey, requestHash, msg.ID); err != nil {
@@ -396,7 +412,10 @@ func (s *Service) SendMessage(ctx context.Context, actor domain.Member, in SendM
 		s.dispatchPostCommit(events, wakes)
 	}
 	if result.Replayed {
-		s.loadMessageAttachments(ctx, []domain.Message{result.Message})
+		replayed := []domain.Message{result.Message}
+		s.loadMessageAttachments(ctx, replayed)
+		s.loadMessageRefs(ctx, actor, replayed)
+		result.Message = replayed[0]
 	}
 	if taskID != "" {
 		result.Task = s.loadTaskSummary(ctx, taskID)
@@ -819,6 +838,7 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	}
 	s.loadMessageAttachments(ctx, msgs)
 	s.loadMessageReactions(ctx, viewer.ID, msgs)
+	s.loadMessageRefs(ctx, viewer, msgs)
 
 	// Enrich channel/DM root messages with thread reply summaries and attached tasks.
 	if c.Kind != domain.ConversationThread && c.Kind != domain.ConversationTask && c.Kind != domain.ConversationArtifact && len(msgs) > 0 {

@@ -22,6 +22,7 @@ type draft struct {
 	ReplyToMessageID string    `json:"reply_to_message_id,omitempty"`
 	BodyMarkdown     string    `json:"body_markdown"`
 	AttachmentIDs    []string  `json:"attachment_ids,omitempty"`
+	Refs             []string  `json:"refs,omitempty"`
 	IdempotencyKey   string    `json:"idempotency_key"`
 	SavedAt          time.Time `json:"saved_at"`
 }
@@ -289,9 +290,9 @@ func settleDraftAfterSend(convID, sentKey string) bool {
 
 // sendKey derives a stable Idempotency-Key from the logical message, so re-running the same
 // send after a lost response replays instead of posting twice.
-func sendKey(convID, replyTo, body string, attachPaths []string) (string, error) {
+func sendKey(convID, replyTo, body string, attachPaths, refs []string) (string, error) {
 	h := sha256.New()
-	for _, part := range []string{convID, replyTo, strings.TrimSpace(body)} {
+	for _, part := range []string{convID, replyTo, strings.TrimSpace(body), strings.Join(refs, "\x1f")} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

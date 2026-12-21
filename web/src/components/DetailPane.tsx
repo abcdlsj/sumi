@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
-import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
 import { readDraft, writeDraft } from "../drafts";
@@ -31,6 +31,7 @@ import { useAgentUsage } from "./AgentUsage";
 import { describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
+import { MessageRefs } from "./MessageRefs";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { MessageReactions, ReactionPickerButton, useReactionToggle } from "./Reactions";
 import { mergeMessageIntoCache, NewMessagesPill, useStickToBottom } from "./scroll";
@@ -124,6 +125,7 @@ export const CompactMessage = memo(function CompactMessage({
   pickerOpen,
   onPickerOpenChange,
   onToggleReaction,
+  onJumpToRef,
 }: {
   m: Message;
   spaceSlug: string;
@@ -133,6 +135,7 @@ export const CompactMessage = memo(function CompactMessage({
   pickerOpen: boolean;
   onPickerOpenChange: (open: boolean) => void;
   onToggleReaction: (messageID: string, emoji: Parameters<typeof api.addReaction>[2], reacted: boolean) => void;
+  onJumpToRef?: (ref: MessageRef) => void;
 }) {
   const toast = useToast();
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
@@ -225,6 +228,16 @@ export const CompactMessage = memo(function CompactMessage({
             {formatClock(m.created_at)}
           </span>
         </div>
+        {m.refs && m.refs.length > 0 && (
+          <div className="mt-1">
+            <MessageRefs
+              refs={m.refs}
+              onOpenMessage={onJumpToRef}
+              onOpenTask={(taskID) => onSelectTarget({ kind: "task", taskID })}
+              onOpenArtifact={(artifactID) => onSelectTarget({ kind: "artifact", artifactID })}
+            />
+          </div>
+        )}
         <div className="mt-0.5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
           <MessageBody
             body={m.body_markdown}
@@ -566,7 +579,7 @@ export function DetailPane({
   onToggleExpand?: () => void;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
-  onOpenConversation?: (convID: string) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onOpenDM?: (memberID: string) => void;
   onCopyAgent?: (agent: Member) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
@@ -621,6 +634,7 @@ export function DetailPane({
           }
           onClose={onClose}
           onSelectTarget={onSelectTarget}
+          onOpenConversation={onOpenConversation}
           onReviewAgentProposal={onReviewAgentProposal}
         />
       )}
@@ -1537,7 +1551,7 @@ function TaskDetail({
   taskID: string;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
-  onOpenConversation?: (convID: string) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
 }) {
   const qc = useQueryClient();
@@ -1892,17 +1906,27 @@ function TaskDetail({
             <div className="py-12 text-center text-callout text-fg-3">No discussion yet. Replying starts the thread for #{task.number}.</div>
           ) : (
             msgsQ.data!.messages.map((m) => (
-              <CompactMessage
-                key={m.id}
-                m={m}
-                spaceSlug={spaceSlug}
-                boot={boot}
-                onSelectTarget={onSelectTarget}
-                onReviewAgentProposal={onReviewAgentProposal}
-                pickerOpen={pickerMsgID === m.id}
-                onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
-                onToggleReaction={(id, emoji, reacted) => void reactions.toggle(id, emoji, reacted)}
-              />
+              <div key={m.id} data-task-msg-id={m.id}>
+                <CompactMessage
+                  m={m}
+                  spaceSlug={spaceSlug}
+                  boot={boot}
+                  onSelectTarget={onSelectTarget}
+                  onReviewAgentProposal={onReviewAgentProposal}
+                  pickerOpen={pickerMsgID === m.id}
+                  onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                  onToggleReaction={(id, emoji, reacted) => void reactions.toggle(id, emoji, reacted)}
+                  onJumpToRef={(ref) => {
+                    if (ref.conversation_id && ref.conversation_id !== task.conversation_id) {
+                      onOpenConversation?.(ref.conversation_id, ref.id);
+                      return;
+                    }
+                    document
+                      .querySelector<HTMLElement>(`[data-task-msg-id="${ref.id}"]`)
+                      ?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                  }}
+                />
+              </div>
             ))
           )}
         </div>
@@ -1942,6 +1966,7 @@ function ThreadDetail({
   onBack,
   onClose,
   onSelectTarget,
+  onOpenConversation,
   onReviewAgentProposal,
 }: {
   spaceSlug: string;
@@ -1952,6 +1977,7 @@ function ThreadDetail({
   onBack?: () => void;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
 }) {
   const qc = useQueryClient();
@@ -2002,6 +2028,14 @@ function ThreadDetail({
     el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
     setHighlightedMsgID(messageID);
     window.setTimeout(() => setHighlightedMsgID((cur) => (cur === messageID ? null : cur)), 1600);
+  }
+
+  function jumpToRef(ref: MessageRef) {
+    if (ref.conversation_id && ref.conversation_id !== threadConvID) {
+      onOpenConversation?.(ref.conversation_id, ref.id);
+      return;
+    }
+    jumpToThreadMessage(ref.id);
   }
 
   return (
@@ -2126,6 +2160,7 @@ function ThreadDetail({
                   pickerOpen={pickerMsgID === m.id}
                   onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
                   onToggleReaction={(id, emoji, reacted) => void reactions.toggle(id, emoji, reacted)}
+                  onJumpToRef={jumpToRef}
                 />
                 <AgentReadReceipts
                   agents={agentReadMap.get(m.id)}
@@ -2819,7 +2854,7 @@ function AgentDetail({
   openNonce?: number;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
-  onOpenConversation?: (convID: string) => void;
+  onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onOpenDM?: (memberID: string) => void;
   onCopyAgent?: (agent: Member) => void;
 }) {
