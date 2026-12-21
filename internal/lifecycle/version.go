@@ -121,14 +121,26 @@ func StageBinary(ctx context.Context, dataRoot, sourcePath string) (string, Buil
 			return "", BuildInfo{}, err
 		}
 		// Ad-hoc sign staged copies on macOS when codesign is available so Taskgated accepts them.
+		// The identifier is pinned: codesign otherwise derives it from the temp file name
+		// (sumi.<pid>), so every staging run would produce a different binary hash.
 		if runtime.GOOS == "darwin" {
 			if cs, err := exec.LookPath("codesign"); err == nil {
-				_ = exec.CommandContext(ctx, cs, "--force", "--sign", "-", tmpPath).Run()
+				_ = exec.CommandContext(ctx, cs, "--force", "--sign", "-", "--identifier", "sumi", tmpPath).Run()
 			}
 		}
-		if err := os.Rename(tmpPath, targetPath); err != nil {
-			_ = os.Remove(tmpPath)
-			return "", BuildInfo{}, fmt.Errorf("commit staged binary: %w", err)
+		// Leave an identical staged copy in place: a running candidate hashes its own path
+		// during handoff attestation, so swapping the inode underneath it must be avoided.
+		if existingHash, err := FileHash(targetPath); err == nil {
+			if tmpHash, err := FileHash(tmpPath); err == nil && tmpHash == existingHash {
+				_ = os.Remove(tmpPath)
+				alreadyStaged = true
+			}
+		}
+		if !alreadyStaged {
+			if err := os.Rename(tmpPath, targetPath); err != nil {
+				_ = os.Remove(tmpPath)
+				return "", BuildInfo{}, fmt.Errorf("commit staged binary: %w", err)
+			}
 		}
 	}
 

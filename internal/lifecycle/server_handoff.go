@@ -317,10 +317,24 @@ func (r *ServerRunner) Handoff(ctx context.Context, targetBinary string) (Handof
 	r.ctl.ReleaseListener()
 
 	rollback := func(cause error) (HandoffResponse, error) {
-		restoredLn, lnErr := net.FileListener(lnFile)
+		restoredLn, err := net.FileListener(lnFile)
 		_ = lnFile.Close()
-		if lnErr == nil {
-			_ = r.startServing(restoredLn)
+		if err == nil {
+			if err = r.startServing(restoredLn); err != nil {
+				_ = restoredLn.Close()
+			}
+		}
+		if err != nil {
+			// The candidate may already have migrated SQLite past this binary's schema, so the
+			// old server cannot resume. Exit instead of lingering with only a control socket:
+			// the caller sees no server and starts the staged binary fresh.
+			r.logger.Error("Server rollback failed; exiting so a fresh server can start", "error", err.Error())
+			RemovePIDIfSelf(datadir.ServerPIDPath(r.cfg.DataRoot))
+			go func() {
+				time.Sleep(50 * time.Millisecond)
+				r.signalExit()
+			}()
+			return HandoffResponse{}, fmt.Errorf("%w; old server could not resume (%v) and exited", cause, err)
 		}
 		_ = r.ctl.Listen()
 		_ = WritePID(datadir.ServerPIDPath(r.cfg.DataRoot), os.Getpid())
@@ -441,4 +455,26 @@ func SpawnDetachedServer(ctx context.Context, binaryPath, dataRoot, addr, dbPath
 	// A spawned-but-never-ready child must not outlive this call.
 	killCandidate(pid)
 	return ServerStatus{}, errors.New("detached server did not become ready in time")
+}
+
+// RecoverAfterFailedHandoff starts binaryPath as a fresh detached server when a failed
+// handoff left no server behind (the old process exits if it cannot resume, e.g. because
+// the candidate already migrated SQLite). It reports started=false when prev is still alive.
+func RecoverAfterFailedHandoff(ctx context.Context, binaryPath, dataRoot string, prev ServerStatus) (ServerStatus, bool, error) {
+	deadline := time.Now().Add(3 * time.Second)
+	for ProcessAlive(prev.PID) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if ProcessAlive(prev.PID) {
+		return ServerStatus{}, false, nil
+	}
+	addr, dbPath := prev.Addr, prev.DBPath
+	if addr == "" || dbPath == "" {
+		return ServerStatus{}, false, errors.New("previous server status lacks addr or db path")
+	}
+	st, err := SpawnDetachedServer(ctx, binaryPath, dataRoot, addr, dbPath)
+	if err != nil {
+		return ServerStatus{}, false, err
+	}
+	return st, true, nil
 }

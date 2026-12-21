@@ -349,6 +349,11 @@ func RunUpgrade(args []string) int {
 			var resp HandoffResponse
 			if err := srvClient.PostJSON(ctx, "/handoff", HandoffRequest{TargetBinary: stagedPath}, &resp); err != nil {
 				fmt.Fprintln(os.Stderr, "server handoff failed:", err)
+				if fresh, started, recErr := RecoverAfterFailedHandoff(ctx, stagedPath, root, st); recErr != nil {
+					fmt.Fprintln(os.Stderr, "server restart after failed handoff:", recErr)
+				} else if started {
+					fmt.Printf("server:   old server exited; started %s fresh (pid=%d)\n", shortHash(fresh.BinaryHash), fresh.PID)
+				}
 				return 1
 			}
 			fmt.Printf("server:   handed off pid %d -> %d (backup=%s)\n", resp.OldPID, resp.NewPID, resp.BackupPath)

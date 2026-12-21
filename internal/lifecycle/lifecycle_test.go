@@ -324,3 +324,82 @@ func TestDispatchServiceCommandHandlesVersionFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestStageBinaryIsDeterministicAcrossRuns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-binary staging test in -short mode")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	bin := buildTestSumiBinary(t, "2.0.1")
+	p1, info1, err := StageBinary(ctx, root, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st1, err := os.Stat(p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, info2, err := StageBinary(ctx, root, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2, err := os.Stat(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1 != p2 || info1.BinaryHash != info2.BinaryHash {
+		t.Fatalf("restaging changed the binary: %s/%s -> %s/%s", p1, info1.BinaryHash, p2, info2.BinaryHash)
+	}
+	if !os.SameFile(st1, st2) {
+		t.Fatal("restaging replaced an identical staged binary")
+	}
+}
+
+func TestServerHandoffExitsWhenRollbackCannotResume(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-binary rollback test in -short mode")
+	}
+	sqlite, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 CLI not available")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	root := t.TempDir()
+	binV1 := buildTestSumiBinary(t, "2.0.1")
+	staged1, _, err := StageBinary(ctx, root, binV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := freeLocalAddr(t)
+	dbPath := datadir.DBPath(root)
+	st1, err := SpawnDetachedServer(ctx, staged1, root, addr, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { requireGone(t, st1.PID) })
+	srvCtl := NewControlClient(datadir.ServerControlSocket(root))
+
+	// The candidate migrates SQLite past the old binary's schema and then never attests,
+	// like a real newer build whose readiness check timed out.
+	badBin := filepath.Join(t.TempDir(), "migrating-sumi")
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"version\":\"2.0.9\"}'; exit 0; fi\n%s %q \"INSERT INTO schema_meta(version, applied_at) VALUES (99999, datetime())\"\nsleep 30\n", sqlite, dbPath)
+	if err := os.WriteFile(badBin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var resp HandoffResponse
+	if err := srvCtl.PostJSON(ctx, "/handoff", HandoffRequest{TargetBinary: badBin}, &resp); err == nil {
+		t.Fatalf("expected handoff to fail, got %+v", resp)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for ProcessAlive(st1.PID) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if ProcessAlive(st1.PID) {
+		t.Fatal("old server kept running without HTTP after a failed rollback")
+	}
+}

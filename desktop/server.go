@@ -132,7 +132,16 @@ func (r *runtime) ensureServerFor(ctx context.Context, serverURL string) error {
 			err := srvCtl.PostJSON(hoCtx, "/handoff", lifecycle.HandoffRequest{TargetBinary: stagedPath}, &resp)
 			hoCancel()
 			if err != nil {
-				r.logger.Warn("Server handoff failed; continuing with existing server", "error", err.Error())
+				r.logger.Warn("Server handoff failed", "error", err.Error())
+				fresh, started, recErr := lifecycle.RecoverAfterFailedHandoff(ctx, stagedPath, dataDir, st)
+				switch {
+				case recErr != nil:
+					return fmt.Errorf("restart server after failed handoff: %w", recErr)
+				case started:
+					r.logger.Info("Old server exited after failed handoff; started a fresh server", "pid", fresh.PID)
+				default:
+					r.logger.Info("Continuing with existing server after failed handoff")
+				}
 			} else {
 				r.logger.Info("Local server handed off", "old_pid", resp.OldPID, "new_pid", resp.NewPID)
 			}
