@@ -18,8 +18,24 @@ import (
 
 var mentionTokenRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])@([A-Za-z0-9_]{1,32})\b`)
 
+// Fenced code blocks (``` or ~~~, closed or running to the end) and inline code spans, which
+// the Web renders as code rather than mentions.
+var (
+	mentionFenceRe      = regexp.MustCompile(`(?ms)^[ \t]{0,3}(` + "```+" + `|~~~+)[^\n]*\n.*?(?:^[ \t]{0,3}(?:` + "```+" + `|~~~+)[ \t]*$|\z)`)
+	mentionInlineCodeRe = regexp.MustCompile("`+[^`]+?`+")
+)
+
+// stripMentionCode blanks code so `@all` or `@Name` quoted inside backticks does not notify.
+func stripMentionCode(body string) string {
+	if !strings.ContainsAny(body, "`~") {
+		return body
+	}
+	body = mentionFenceRe.ReplaceAllString(body, " ")
+	return mentionInlineCodeRe.ReplaceAllString(body, " ")
+}
+
 func parseMentionNames(body string) (mentionAll bool, names []string) {
-	matches := mentionTokenRe.FindAllStringSubmatch(body, -1)
+	matches := mentionTokenRe.FindAllStringSubmatch(stripMentionCode(body), -1)
 	seen := make(map[string]struct{}, len(matches))
 	for _, m := range matches {
 		name := m[1]
