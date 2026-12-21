@@ -228,6 +228,11 @@ describe("MessageAttachments", () => {
 
     expect(within(dialog).getByText("1200×4800")).toBeTruthy();
 
+    // Long images open in the fit-width scroll view; switch to the fitted view to zoom.
+    expect(stage.dataset.scrollMode).toBe("true");
+    fireEvent.keyDown(window, { key: "w" });
+    expect(stage.dataset.scrollMode).toBeUndefined();
+
     // Clicking 1:1 jumps straight to 600% (1:1 native pixels), and clicking again returns to Fit (100%).
     const actualBtn = within(dialog).getByRole("button", { name: "Actual size (1:1)" });
     fireEvent.click(actualBtn);
@@ -243,6 +248,46 @@ describe("MessageAttachments", () => {
     expect(within(dialog).getByText("600%")).toBeTruthy();
     fireEvent.keyDown(window, { key: "1" });
     expect(within(dialog).getByText("100%")).toBeTruthy();
+  });
+
+  it("shows long images at their own width in a scroll view instead of a fitted, blurry strip", () => {
+    const { container } = render(<MessageAttachments spaceSlug="studio" attachments={[img1]} />);
+
+    // Inline thumbnail: a 760x6990 capture shows its top part at a readable width.
+    const thumb = container.querySelector('img[alt="diagram.png"]') as HTMLImageElement;
+    Object.defineProperty(thumb, "naturalWidth", { configurable: true, value: 760 });
+    Object.defineProperty(thumb, "naturalHeight", { configurable: true, value: 6990 });
+    fireEvent.load(thumb);
+    expect(thumb.className).toContain("object-top");
+    expect(screen.getByText("Long image")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    const dialog = screen.getByRole("dialog", { name: "diagram.png" });
+    const stage = dialog.querySelector('[data-lightbox-stage="true"]') as HTMLDivElement;
+    const img = within(dialog).getByAltText("diagram.png") as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { configurable: true, value: 760 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, value: 6990 });
+    fireEvent.load(img);
+
+    const fitWidth = within(dialog).getByRole("button", { name: "Fit width" });
+    expect(fitWidth.getAttribute("aria-pressed")).toBe("true");
+    expect(stage.dataset.scrollMode).toBe("true");
+    expect(img.style.transform).toBe("");
+
+    // Plain wheel scrolls natively instead of zooming.
+    const wheel = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+    stage.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(within(dialog).getByText("100%")).toBeTruthy();
+
+    // W (or the button) switches back to the fitted view with zoom controls.
+    fireEvent.keyDown(window, { key: "w" });
+    expect(stage.dataset.scrollMode).toBeUndefined();
+    expect(fitWidth.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(fitWidth);
+    expect(stage.dataset.scrollMode).toBe("true");
+    fireEvent.keyDown(window, { key: "0" });
+    expect(stage.dataset.scrollMode).toBeUndefined();
   });
 
   it("renders text and markdown attachments inline and opens the full preview modal from the preview button", async () => {

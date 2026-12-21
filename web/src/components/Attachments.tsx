@@ -356,6 +356,13 @@ export function AttachmentDraftRow({
 const LIGHTBOX_MIN_SCALE = 1;
 const LIGHTBOX_MAX_SCALE = 8;
 
+/** Height/width ratio from which an image counts as a long image (chat screenshots, scrolling captures). */
+const LONG_IMAGE_RATIO = 2.5;
+
+export function isLongImage(w: number, h: number): boolean {
+  return w > 0 && h / w >= LONG_IMAGE_RATIO;
+}
+
 export interface LightboxImage {
   id: string;
   name: string;
@@ -376,6 +383,11 @@ export function ImageLightbox({
   const [scale, setScale] = useState(1);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  // Long images open at their own width in a vertical scroll view; scaling a fitted strip with
+  // a CSS transform upsamples a tiny raster and looks blurry.
+  const [scrollMode, setScrollMode] = useState(false);
+  const scrollModeRef = useRef(false);
+  scrollModeRef.current = scrollMode;
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -430,6 +442,7 @@ export function ImageLightbox({
   fullscreenRef.current = fullscreen;
   const attachment = items[index] ?? items[0];
   const hasMultiple = items.length > 1;
+  const longImage = naturalSize !== null && isLongImage(naturalSize.w, naturalSize.h);
   const currentUrl = attachment?.url ?? "";
 
   const cancelMomentum = useCallback(() => {
@@ -528,6 +541,7 @@ export function ImageLightbox({
 
   const applyZoom = useCallback(
     (nextScaleRaw: number, anchor?: { clientX: number; clientY: number }, animate = false, syncNow = animate) => {
+      if (scrollModeRef.current) return;
       cancelMomentum();
       const prevScale = scaleRef.current;
       const prevPan = panRef.current;
@@ -610,6 +624,7 @@ export function ImageLightbox({
     const img = imgRef.current;
     if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
       setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+      if (isLongImage(img.naturalWidth, img.naturalHeight)) setScrollMode(true);
     }
     reclampPan();
   }, [reclampPan]);
@@ -705,8 +720,14 @@ export function ImageLightbox({
   useEffect(() => {
     resetZoom(false);
     setNaturalSize(null);
+    setScrollMode(false);
     setCopied(false);
   }, [index, resetZoom]);
+
+  const toggleScrollMode = useCallback(() => {
+    resetZoom(false);
+    setScrollMode((v) => !v);
+  }, [resetZoom]);
 
   useEffect(() => {
     const token = pushLayer(() => onCloseRef.current());
@@ -749,7 +770,13 @@ export function ImageLightbox({
         e.preventDefault();
         nudgePan(0, -80);
       } else if (e.key === "0") {
+        if (scrollModeRef.current) setScrollMode(false);
         resetZoom(true);
+      } else if (e.key.toLowerCase() === "w" && !e.metaKey && !e.ctrlKey && !e.altKey && longImage) {
+        e.preventDefault();
+        toggleScrollMode();
+      } else if (scrollModeRef.current && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        // Let the scroll view handle arrow keys natively.
       } else if (e.key === "1") {
         toggleActualSize();
       } else if (e.key === "+" || e.key === "=") {
@@ -766,7 +793,7 @@ export function ImageLightbox({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, items.length, handleCopyImage, exitFullscreen, toggleFullscreen, nudgePan, resetZoom, stepZoomIn, stepZoomOut, toggleActualSize]);
+  }, [index, items.length, longImage, handleCopyImage, exitFullscreen, toggleFullscreen, nudgePan, resetZoom, stepZoomIn, stepZoomOut, toggleActualSize, toggleScrollMode]);
 
   const setDraggingDOM = useCallback((active: boolean) => {
     const overlay = overlayRef.current;
@@ -788,6 +815,7 @@ export function ImageLightbox({
     if (!overlay) return;
 
     const handleWheel = (e: WheelEvent) => {
+      if (scrollModeRef.current && !e.ctrlKey && stageRef.current?.contains(e.target as Node | null)) return;
       e.preventDefault();
       if (!stageRef.current?.contains(e.target as Node | null)) return;
       const lineScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
@@ -838,7 +866,7 @@ export function ImageLightbox({
       y: (t[0].clientY + t[1].clientY) / 2,
     });
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
+      if (e.touches.length === 2 && !scrollModeRef.current) {
         cancelMomentum();
         refreshMetrics();
         dragRef.current = null;
@@ -904,7 +932,7 @@ export function ImageLightbox({
   }, [applyZoom, cancelMomentum, clampPan, commitTransform, getMaxScale, getMetrics, refreshMetrics, setDraggingDOM, syncScaleState]);
 
   useSwipeDownDismiss(overlayRef, contentRef, {
-    enabled: mobileTouch && scale <= 1,
+    enabled: mobileTouch && scale <= 1 && !scrollMode,
     backdropRef,
     onDismiss: () => {
       if (fullscreenRef.current) exitFullscreen();
@@ -1038,6 +1066,7 @@ export function ImageLightbox({
 
   function handleDoubleClick(e: ReactMouseEvent<HTMLImageElement>) {
     e.stopPropagation();
+    if (scrollModeRef.current) return;
     if (scaleRef.current > 1.01) {
       resetZoom(true);
     } else {
@@ -1119,15 +1148,20 @@ export function ImageLightbox({
           onPointerUp={onStagePointerUp}
           onPointerCancel={onStagePointerUp}
           onClick={onStageClick}
+          data-scroll-mode={scrollMode ? "true" : undefined}
           style={{
             cursor: zoomed ? "grab" : undefined,
-            touchAction: "none",
+            touchAction: scrollMode ? "pan-y" : "none",
             contain: "layout style paint",
           }}
           className={
-            fullscreen
-              ? "relative w-screen h-screen overflow-hidden bg-black flex items-center justify-center"
-              : "relative flex-1 w-full min-h-0 overflow-hidden flex items-center justify-center"
+            scrollMode
+              ? fullscreen
+                ? "relative w-screen h-screen overflow-y-auto overscroll-contain bg-black"
+                : "relative flex-1 w-full min-h-0 overflow-y-auto overscroll-contain"
+              : fullscreen
+                ? "relative w-screen h-screen overflow-hidden bg-black flex items-center justify-center"
+                : "relative flex-1 w-full min-h-0 overflow-hidden flex items-center justify-center"
           }
         >
           <img
@@ -1144,17 +1178,23 @@ export function ImageLightbox({
               e.stopPropagation();
             }}
             onDoubleClick={handleDoubleClick}
-            style={{
-              transform: `translate3d(${panRef.current.x}px, ${panRef.current.y}px, 0) scale(${scaleRef.current})`,
-              transition: animateTransformRef.current ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
-              willChange: "transform",
-              backfaceVisibility: "hidden",
-              cursor: zoomed ? "grab" : "zoom-in",
-              touchAction: "none",
-            }}
-            className={`object-contain select-none ${
-              fullscreen ? "max-w-screen max-h-screen" : "max-w-[90vw] max-h-full"
-            }`}
+            style={
+              scrollMode
+                ? { cursor: "default" }
+                : {
+                    transform: `translate3d(${panRef.current.x}px, ${panRef.current.y}px, 0) scale(${scaleRef.current})`,
+                    transition: animateTransformRef.current ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+                    willChange: "transform",
+                    backfaceVisibility: "hidden",
+                    cursor: zoomed ? "grab" : "zoom-in",
+                    touchAction: "none",
+                  }
+            }
+            className={
+              scrollMode
+                ? `block mx-auto h-auto select-none ${fullscreen ? "max-w-full" : "max-w-[min(90vw,100%)]"}`
+                : `object-contain select-none ${fullscreen ? "max-w-screen max-h-screen" : "max-w-[90vw] max-h-full"}`
+            }
           />
         </div>
         <div
@@ -1191,7 +1231,7 @@ export function ImageLightbox({
               <button
                 type="button"
                 aria-label="Zoom out"
-                disabled={scale <= 1}
+                disabled={scrollMode || scale <= 1}
                 onClick={stepZoomOut}
                 className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
               >
@@ -1201,7 +1241,10 @@ export function ImageLightbox({
                 type="button"
                 aria-label="Reset zoom"
                 title="Fit to screen (0)"
-                onClick={() => resetZoom(true)}
+                onClick={() => {
+                  if (scrollMode) setScrollMode(false);
+                  resetZoom(true);
+                }}
                 className="h-7 px-1.5 rounded-control hover:bg-hover font-mono tabular text-caption text-fg-2 inline-flex items-center gap-1"
               >
                 <span ref={zoomPctRef}>{Math.round(scale * 100)}%</span>
@@ -1210,7 +1253,7 @@ export function ImageLightbox({
               <button
                 type="button"
                 aria-label="Zoom in"
-                disabled={scale >= maxScale}
+                disabled={scrollMode || scale >= maxScale}
                 onClick={stepZoomIn}
                 className="size-7 rounded-control hover:bg-hover text-fg-2 disabled:opacity-35 inline-flex items-center justify-center"
               >
@@ -1220,14 +1263,29 @@ export function ImageLightbox({
                 type="button"
                 aria-label="Actual size (1:1)"
                 aria-pressed={atActualSize}
+                disabled={scrollMode}
                 title={atActualSize ? "Fit to screen (0)" : "Actual size 1:1 (1)"}
                 onClick={toggleActualSize}
-                className={`h-7 px-1.5 rounded-control font-mono tabular text-caption inline-flex items-center justify-center transition-colors ${
+                className={`h-7 px-1.5 rounded-control font-mono tabular text-caption inline-flex items-center justify-center transition-colors disabled:opacity-35 disabled:pointer-events-none ${
                   atActualSize ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
                 }`}
               >
                 1:1
               </button>
+              {longImage && (
+                <button
+                  type="button"
+                  aria-label="Fit width"
+                  aria-pressed={scrollMode}
+                  title={scrollMode ? "Fit to screen (W)" : "Fit width and scroll (W)"}
+                  onClick={toggleScrollMode}
+                  className={`h-7 px-1.5 rounded-control text-caption inline-flex items-center justify-center transition-colors ${
+                    scrollMode ? "bg-subtle text-fg" : "hover:bg-hover text-fg-2 hover:text-fg"
+                  }`}
+                >
+                  Width
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
@@ -1573,6 +1631,7 @@ function InlineImage({
   onPreview: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [long, setLong] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -1615,12 +1674,21 @@ function InlineImage({
         alt={attachment.name}
         loading="lazy"
         onClick={onPreview}
-        onLoad={() => setLoaded(true)}
+        onLoad={(e) => {
+          const el = e.currentTarget;
+          setLong(isLongImage(el.naturalWidth, el.naturalHeight));
+          setLoaded(true);
+        }}
         onError={() => setLoaded(true)}
-        className={`max-h-[280px] max-w-full object-contain block cursor-zoom-in transition-opacity duration-150 ${
-          loaded ? "opacity-100" : "opacity-0"
-        }`}
+        className={`block cursor-zoom-in transition-opacity duration-150 ${
+          long ? "w-[240px] max-w-full h-[280px] object-cover object-top" : "max-h-[280px] max-w-full object-contain"
+        } ${loaded ? "opacity-100" : "opacity-0"}`}
       />
+      {long && (
+        <span className="pointer-events-none absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/90 backdrop-blur-xs border border-line-strong text-label text-fg-2 shadow-sm">
+          Long image
+        </span>
+      )}
       {indexBadge !== undefined && (
         <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/90 backdrop-blur-xs border border-line-strong font-mono text-label text-fg-2 shadow-sm">
           #{indexBadge}
