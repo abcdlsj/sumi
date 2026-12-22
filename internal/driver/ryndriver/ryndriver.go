@@ -33,7 +33,31 @@ const (
 
 	autoCompactWindowRatio = 0.75
 	recycleWindowRatio     = 0.85
+
+	// Providers that compact (claude, codex, pi) keep their session past compactWindowRatio of
+	// a known window by compacting at a turn end instead of rotating into a fresh session.
+	// Below recycleWindowRatio the compaction waits for compactQuietPeriod without a new turn,
+	// so queued work runs first; above it the turn compacts before returning. A session is
+	// rotated only when compaction fails or the context is past the ceiling again after one.
+	compactWindowRatio = 0.70
+	compactTimeout     = 10 * time.Minute
 )
+
+var compactQuietPeriod = 60 * time.Second
+
+// CompactsBeforeRecycle reports whether sessions of this Sumi provider compact at a turn end
+// instead of rotating once their context window is known.
+func CompactsBeforeRecycle(provider string) bool {
+	return providerCompacts(ResolveProvider(provider))
+}
+
+func providerCompacts(p ryn.Provider) bool {
+	switch p {
+	case ryn.ProviderClaude, ryn.ProviderCodex, ryn.ProviderPi:
+		return true
+	}
+	return false
+}
 
 // HardRecycleCeiling computes the hard session recycle ceiling in tokens.
 // When configuredWindow > 0, the user explicitly declared the agent's context window so
@@ -159,6 +183,13 @@ type Driver struct {
 	lastContextTokens int
 	lastContextWindow int
 	lastActiveAt      time.Time
+
+	// compacted is set by a successful compaction and cleared once a turn ends below the
+	// compaction threshold, so an ineffective compaction is not repeated every turn.
+	compacted     bool
+	compactGen    uint64
+	compactTimer  *time.Timer
+	compactCancel context.CancelFunc
 }
 
 // New constructs a new Driver backed by github.com/abcdlsj/ryn.
@@ -233,6 +264,7 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 		return driver.TurnResult{}, driver.Fail(domain.AgentErrDriverStartFailed, err)
 	}
 
+	d.cancelPendingCompact()
 	d.turnMu.Lock()
 	defer d.turnMu.Unlock()
 
@@ -346,14 +378,22 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 		d.lastContextWindow = ctxWindow
 	}
 	d.lastActiveAt = d.now().UTC()
-	ceiling := d.hardRecycleCeilingLocked()
-	needRecycle := ceiling > 0 && d.lastContextTokens > ceiling
-	if !needRecycle {
+	action := d.turnEndActionLocked(sess.Capabilities().Compact)
+	if action != turnEndRecycle {
 		d.savePersistedLocked()
+	}
+	if action == turnEndScheduleCompact {
+		d.scheduleCompactLocked()
 	}
 	d.mu.Unlock()
 
-	if needRecycle {
+	switch action {
+	case turnEndCompactNow:
+		// A session closed meanwhile (stop, hot upgrade) keeps its state for resume.
+		if err := d.compactSession(sess); err != nil && !errors.Is(err, errSessionGone) {
+			_ = d.resetSessionInternal()
+		}
+	case turnEndRecycle:
 		_ = d.resetSessionInternal()
 	}
 
@@ -392,6 +432,9 @@ func (d *Driver) Steer(ctx context.Context, message string) error {
 
 // ResetSession closes any active ryn.Session and clears persisted session state so the next turn starts fresh.
 func (d *Driver) ResetSession() error {
+	d.mu.Lock()
+	d.stopCompactLocked()
+	d.mu.Unlock()
 	d.turnMu.Lock()
 	defer d.turnMu.Unlock()
 	return d.resetSessionInternal()
@@ -399,6 +442,8 @@ func (d *Driver) ResetSession() error {
 
 func (d *Driver) resetSessionInternal() error {
 	d.mu.Lock()
+	d.stopCompactLocked()
+	d.compacted = false
 	sess := d.sess
 	store := d.store
 	d.sess = nil
@@ -432,6 +477,7 @@ func (d *Driver) GracefulClose(timeoutSeconds int) error {
 		timeoutSeconds = 2
 	}
 	d.mu.Lock()
+	d.stopCompactLocked()
 	sess := d.sess
 	d.sess = nil
 	d.mu.Unlock()
@@ -446,6 +492,7 @@ func (d *Driver) GracefulClose(timeoutSeconds int) error {
 // Close terminates the underlying ryn.Session while keeping persisted session state intact for resume.
 func (d *Driver) Close() error {
 	d.mu.Lock()
+	d.stopCompactLocked()
 	sess := d.sess
 	d.sess = nil
 	d.mu.Unlock()
@@ -634,6 +681,10 @@ func (d *Driver) hardRecycleCeilingLocked() int {
 		effWindow := minPositive(d.cfg.ContextWindow, d.lastContextWindow)
 		return capByWindow(effWindow, d.cfg.HardRecycleTokens, recycleWindowRatio)
 	}
+	if w := d.compactWindowLocked(); w > 0 {
+		// Compaction keeps the session small, so the fixed default ceiling does not apply.
+		return int(float64(w) * recycleWindowRatio)
+	}
 	return HardRecycleCeiling(d.cfg.ContextWindow, d.lastContextWindow, d.defaultHardLimitForModel(d.resolvedModelLocked()))
 }
 
@@ -753,5 +804,122 @@ func mapError(err error) error {
 		return driver.Fail(domain.AgentErrModelUnreachable, err)
 	default:
 		return driver.Fail(domain.AgentErrTurnFailed, fmt.Errorf("%w", err))
+	}
+}
+
+type turnEndAction int
+
+const (
+	turnEndNone turnEndAction = iota
+	turnEndScheduleCompact
+	turnEndCompactNow
+	turnEndRecycle
+)
+
+// compactWindowLocked returns the context window the compaction policy works against, or 0
+// when it does not apply (provider cannot compact, or the window is unknown).
+func (d *Driver) compactWindowLocked() int {
+	if !providerCompacts(d.provider) {
+		return 0
+	}
+	return minPositive(d.cfg.ContextWindow, d.lastContextWindow)
+}
+
+func (d *Driver) turnEndActionLocked(canCompact bool) turnEndAction {
+	ceiling := d.hardRecycleCeilingLocked()
+	tokens := d.lastContextTokens
+	if w := d.compactWindowLocked(); w > 0 && canCompact {
+		if tokens <= int(float64(w)*compactWindowRatio) {
+			d.compacted = false
+			return turnEndNone
+		}
+		if ceiling > 0 && tokens > ceiling {
+			if d.compacted {
+				return turnEndRecycle
+			}
+			return turnEndCompactNow
+		}
+		if d.compacted {
+			return turnEndNone
+		}
+		return turnEndScheduleCompact
+	}
+	if ceiling > 0 && tokens > ceiling {
+		return turnEndRecycle
+	}
+	return turnEndNone
+}
+
+var errSessionGone = errors.New("session closed during compaction")
+
+// compactSession compacts sess. The caller must hold turnMu.
+func (d *Driver) compactSession(sess ryn.Session) error {
+	ctx, cancel := context.WithTimeout(context.Background(), compactTimeout)
+	defer cancel()
+	d.mu.Lock()
+	d.compactCancel = cancel
+	d.mu.Unlock()
+
+	_, err := sess.Compact(ctx)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.compactCancel = nil
+	if d.sess != sess {
+		return errSessionGone
+	}
+	if err != nil {
+		return err
+	}
+	d.compacted = true
+	// Occupancy is unknown until the next turn reports it.
+	d.lastContextTokens = 0
+	d.savePersistedLocked()
+	return nil
+}
+
+func (d *Driver) scheduleCompactLocked() {
+	d.stopCompactLocked()
+	gen := d.compactGen
+	d.compactTimer = time.AfterFunc(compactQuietPeriod, func() { d.runDeferredCompact(gen) })
+}
+
+// runDeferredCompact compacts after a quiet period. A turn that is running or starting wins:
+// its own turn end decides again.
+func (d *Driver) runDeferredCompact(gen uint64) {
+	if !d.turnMu.TryLock() {
+		return
+	}
+	defer d.turnMu.Unlock()
+	d.mu.Lock()
+	sess := d.sess
+	stale := gen != d.compactGen || sess == nil || d.compacted
+	d.mu.Unlock()
+	if stale {
+		return
+	}
+	_ = d.compactSession(sess)
+}
+
+// cancelPendingCompact stops a scheduled compaction that has not started yet.
+func (d *Driver) cancelPendingCompact() {
+	d.mu.Lock()
+	if d.compactTimer != nil {
+		d.compactTimer.Stop()
+		d.compactTimer = nil
+	}
+	d.compactGen++
+	d.mu.Unlock()
+}
+
+// stopCompactLocked stops a scheduled compaction and cancels one in progress.
+func (d *Driver) stopCompactLocked() {
+	if d.compactTimer != nil {
+		d.compactTimer.Stop()
+		d.compactTimer = nil
+	}
+	d.compactGen++
+	if d.compactCancel != nil {
+		d.compactCancel()
 	}
 }

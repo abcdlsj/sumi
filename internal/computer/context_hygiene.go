@@ -328,6 +328,11 @@ func inspectSessionRecycleProximity(spec protocol.AssignedAgentSpec, homeDir str
 		}
 	}
 
+	if ryndriver.CompactsBeforeRecycle(spec.DriverConfig.Provider) && (spec.DriverConfig.ContextWindow > 0 || s.LastContextWindow > 0) {
+		// The driver compacts this session instead of rotating it, so there is no handoff to warn about.
+		return sessionRecycleSnapshot{}
+	}
+
 	var hardLimit int
 	switch spec.DriverConfig.Provider {
 	case domain.ACPProviderAgy:

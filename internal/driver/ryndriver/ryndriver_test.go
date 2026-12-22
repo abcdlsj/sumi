@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/abcdlsj/ryn"
 	ryntesting "github.com/abcdlsj/ryn/testing"
@@ -303,16 +305,157 @@ func TestClaudeContextWindowAutoCompactAndOccupancyTracking(t *testing.T) {
 		t.Fatalf("420k occupancy should stay below 510k hard ceiling for explicit 600k window")
 	}
 
-	// Turn 2 crosses 510k -> recycles session and removes session file.
+	// Turn 2 crosses 510k: claude compacts before the turn returns instead of rotating.
 	if _, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: "2", WorkDir: workDir}); err != nil {
 		t.Fatalf("turn 2: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "claude-session.json")); !os.IsNotExist(err) {
-		t.Fatalf("expected claude session recycled above 510k, err=%v", err)
+	if _, err := os.Stat(filepath.Join(home, "claude-session.json")); err != nil {
+		t.Fatalf("compacted claude session should keep its state, err=%v", err)
 	}
-	if opens != 1 {
-		t.Fatalf("expected 1 open across both turns before recycle, got %d", opens)
+	if opens != 1 || drv.ContextTokens() != 0 {
+		t.Fatalf("expected the same session with unknown occupancy after compaction, opens=%d tokens=%d", opens, drv.ContextTokens())
 	}
+}
+
+// compactFakeSession counts Compact calls and can make them fail.
+type compactFakeSession struct {
+	ryn.Session
+	compacts int
+	fail     bool
+}
+
+func (c *compactFakeSession) Compact(ctx context.Context) (ryn.ControlResult, error) {
+	c.compacts++
+	if c.fail {
+		return ryn.ControlResult{Status: ryn.ControlRejected}, ryn.NewError(ryn.ErrTimeout, ryn.ProviderClaude, "compact", "timed out")
+	}
+	return c.Session.Compact(ctx)
+}
+
+func newCompactTestDriver(t *testing.T, ratios []float64, fail bool) (*Driver, string, string, *int, func() *compactFakeSession) {
+	t.Helper()
+	home := t.TempDir()
+	workDir := filepath.Join(home, "workspace")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var turns []ryntesting.ScriptedTurn
+	for _, r := range ratios {
+		turns = append(turns, ryntesting.ScriptedTurn{Text: "ok", Usage: ryn.Usage{InputTokens: 1_000, ContextWindowTokens: 600_000, ContextRatio: r}})
+	}
+	opens := 0
+	var last *compactFakeSession
+	sessFile := filepath.Join(home, "claude-session.json")
+	drv := New(Config{
+		Provider:    domain.ACPProviderClaude,
+		HomeDir:     home,
+		SessionFile: sessFile,
+		OpenFunc: func(ctx context.Context, cfg ryn.Config) (ryn.Session, error) {
+			opens++
+			last = &compactFakeSession{fail: fail, Session: ryntesting.NewFakeSession(ctx, ryntesting.FakeConfig{
+				Provider: ryn.ProviderClaude, Model: "claude-opus-5-5", Turns: turns,
+			}, cfg)}
+			return last, nil
+		},
+	})
+	t.Cleanup(func() { _ = drv.Close() })
+	return drv, workDir, sessFile, &opens, func() *compactFakeSession { return last }
+}
+
+func TestCompactInsteadOfRecycleWithObservedWindow(t *testing.T) {
+	// No configured window: the 600k window claude reports replaces the 400k default ceiling.
+	drv, workDir, sessFile, opens, sess := newCompactTestDriver(t, []float64{0.75, 0.90, 0.88, 0.50, 0.90}, false)
+	run := func(n int) {
+		t.Helper()
+		if _, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: fmt.Sprint(n), WorkDir: workDir}); err != nil {
+			t.Fatalf("turn %d: %v", n, err)
+		}
+	}
+
+	// 450k (75%) is past the old 400k default but below the 510k ceiling: no rotation, and the
+	// deferred compaction has not fired yet.
+	run(1)
+	if *opens != 1 || sess().compacts != 0 || drv.ShouldRecycle() {
+		t.Fatalf("turn 1: opens=%d compacts=%d recycle=%v", *opens, sess().compacts, drv.ShouldRecycle())
+	}
+	// 540k (90%) is past the ceiling: compact now, keep the session.
+	run(2)
+	if *opens != 1 || sess().compacts != 1 {
+		t.Fatalf("turn 2: opens=%d compacts=%d, want one compaction on the same session", *opens, sess().compacts)
+	}
+	// Still past the ceiling right after a compaction: compaction did not help, so rotate.
+	run(3)
+	if _, err := os.Stat(sessFile); !os.IsNotExist(err) {
+		t.Fatalf("turn 3: expected rotation after an ineffective compaction, err=%v", err)
+	}
+	// The fresh session starts with the compaction state cleared.
+	run(4)
+	if *opens != 2 {
+		t.Fatalf("turn 4: opens=%d, want a fresh session", *opens)
+	}
+	run(5)
+	if *opens != 2 || sess().compacts != 1 {
+		t.Fatalf("turn 5: opens=%d compacts=%d, want the fresh session compacted once", *opens, sess().compacts)
+	}
+}
+
+func TestFailedCompactionRotates(t *testing.T) {
+	drv, workDir, sessFile, _, sess := newCompactTestDriver(t, []float64{0.90}, true)
+	if _, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: "1", WorkDir: workDir}); err != nil {
+		t.Fatal(err)
+	}
+	if sess().compacts != 1 {
+		t.Fatalf("compacts = %d, want 1 attempt", sess().compacts)
+	}
+	if _, err := os.Stat(sessFile); !os.IsNotExist(err) {
+		t.Fatalf("expected rotation after a failed compaction, err=%v", err)
+	}
+}
+
+func TestDeferredCompactionWaitsForQuietPeriod(t *testing.T) {
+	prev := compactQuietPeriod
+	compactQuietPeriod = 50 * time.Millisecond
+	t.Cleanup(func() { compactQuietPeriod = prev })
+
+	drv, workDir, _, opens, sess := newCompactTestDriver(t, []float64{0.75, 0.76, 0.50}, false)
+	run := func(n int) {
+		t.Helper()
+		if _, err := drv.RunTurn(context.Background(), driver.TurnInput{UserPrompt: fmt.Sprint(n), WorkDir: workDir}); err != nil {
+			t.Fatalf("turn %d: %v", n, err)
+		}
+	}
+	waitCompacts := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			drv.turnMu.Lock()
+			got := sess().compacts
+			drv.turnMu.Unlock()
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("compacts = %d, want %d", got, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	// A turn that starts inside the quiet period cancels the pending compaction.
+	run(1)
+	run(2)
+	time.Sleep(20 * time.Millisecond)
+	if sess().compacts != 0 {
+		t.Fatalf("compaction must wait for the quiet period, got %d", sess().compacts)
+	}
+	waitCompacts(1)
+	if *opens != 1 {
+		t.Fatalf("opens = %d, want the same session", *opens)
+	}
+	// Below 70% after compaction: nothing is scheduled.
+	run(3)
+	time.Sleep(150 * time.Millisecond)
+	waitCompacts(1)
 }
 
 func TestAgyContextWindowOverridesHostAutoCompactEnv(t *testing.T) {

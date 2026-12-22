@@ -260,10 +260,11 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 		}
 	})
 
-	t.Run("pi and claude respect 400K ceiling and custom context_window", func(t *testing.T) {
+	t.Run("compacting providers skip the notice once the window is known", func(t *testing.T) {
 		home := t.TempDir()
 		memDir := filepath.Join(home, "memory")
 
+		// Window unknown: pi keeps the 400K default ceiling and the rotation notice.
 		piSpec := protocol.AssignedAgentSpec{
 			DriverKind:   domain.DriverACP,
 			DriverConfig: domain.DriverConfig{Provider: domain.ACPProviderPi},
@@ -272,58 +273,42 @@ func TestSessionRecycleProximityAcrossProviders(t *testing.T) {
 			"session_file":        "/tmp/pi-1.jsonl",
 			"last_active_at":      now.Add(-2 * time.Minute).Format(time.RFC3339Nano),
 			"last_context_tokens": 310_000,
-			"last_context_window": 1_000_000,
 		})
 		var piTracker turnHygieneTracker
 		piSnap := collectTurnHygieneSnapshot(piSpec, home, memDir, now)
 		if piSnap.session.hardCeiling != 400_000 {
-			t.Fatalf("expected pi hardCeiling 400000, got %d", piSnap.session.hardCeiling)
+			t.Fatalf("expected pi hardCeiling 400000 with unknown window, got %d", piSnap.session.hardCeiling)
 		}
-		got := piTracker.applySnapshot(piSnap)
-		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
+		if got := piTracker.applySnapshot(piSnap); len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
 			t.Fatalf("expected pi recycle notice, got %v", got)
 		}
 
-		// Custom 200K context_window on claude clamps hard ceiling to 85% (170K), warns at 75% (127.5K).
-		claudeSpec := protocol.AssignedAgentSpec{
-			DriverKind:   domain.DriverACP,
-			DriverConfig: domain.DriverConfig{Provider: domain.ACPProviderClaude, ContextWindow: 200_000},
-		}
-		writeSession(t, home, "claude-session.json", map[string]any{
-			"session_id":          "c1",
-			"last_active_at":      now.Add(-2 * time.Minute).Format(time.RFC3339Nano),
-			"last_context_tokens": 135_000,
-			"last_context_window": 600_000,
-		})
-		var claudeTracker turnHygieneTracker
-		claudeSnap := collectTurnHygieneSnapshot(claudeSpec, home, memDir, now)
-		if claudeSnap.session.hardCeiling != 170_000 {
-			t.Fatalf("expected claude custom-window hardCeiling 170000, got %d", claudeSnap.session.hardCeiling)
-		}
-		got = claudeTracker.applySnapshot(claudeSnap)
-		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
-			t.Fatalf("expected claude custom-window recycle notice, got %v", got)
-		}
-
-		// Explicit 600K context_window on a 1M model raises hard ceiling to 85% (510K) instead of clamping at 400K.
-		claudeBigSpec := protocol.AssignedAgentSpec{
-			DriverKind:   domain.DriverACP,
-			DriverConfig: domain.DriverConfig{Provider: domain.ACPProviderClaude, ContextWindow: 600_000},
-		}
-		writeSession(t, home, "claude-session.json", map[string]any{
-			"session_id":          "c2",
-			"last_active_at":      now.Add(-2 * time.Minute).Format(time.RFC3339Nano),
-			"last_context_tokens": 390_000,
-			"last_context_window": 1_000_000,
-		})
-		var claudeBigTracker turnHygieneTracker
-		claudeBigSnap := collectTurnHygieneSnapshot(claudeBigSpec, home, memDir, now)
-		if claudeBigSnap.session.hardCeiling != 510_000 {
-			t.Fatalf("expected claude explicit 600K window hardCeiling 510000, got %d", claudeBigSnap.session.hardCeiling)
-		}
-		got = claudeBigTracker.applySnapshot(claudeBigSnap)
-		if len(got) != 1 || !strings.Contains(got[0], "[Sumi session notice:") {
-			t.Fatalf("expected claude explicit 600K window recycle notice, got %v", got)
+		// Known window (observed or configured): the driver compacts instead of rotating.
+		for _, tc := range []struct {
+			name   string
+			cfg    domain.DriverConfig
+			file   string
+			window int
+		}{
+			{"pi observed", domain.DriverConfig{Provider: domain.ACPProviderPi}, "pi-session.json", 1_000_000},
+			{"claude configured", domain.DriverConfig{Provider: domain.ACPProviderClaude, ContextWindow: 200_000}, "claude-session.json", 0},
+			{"claude observed", domain.DriverConfig{Provider: domain.ACPProviderClaude}, "claude-session.json", 600_000},
+		} {
+			rec := map[string]any{
+				"session_id":          "s-" + tc.name,
+				"session_file":        "/tmp/pi-2.jsonl",
+				"last_active_at":      now.Add(-2 * time.Minute).Format(time.RFC3339Nano),
+				"last_context_tokens": 190_000,
+			}
+			if tc.window > 0 {
+				rec["last_context_window"] = tc.window
+			}
+			writeSession(t, home, tc.file, rec)
+			spec := protocol.AssignedAgentSpec{DriverKind: domain.DriverACP, DriverConfig: tc.cfg}
+			var tracker turnHygieneTracker
+			if got := tracker.applySnapshot(collectTurnHygieneSnapshot(spec, home, memDir, now)); len(got) != 0 {
+				t.Fatalf("%s: compacting session must not get a rotation notice, got %v", tc.name, got)
+			}
 		}
 	})
 }
