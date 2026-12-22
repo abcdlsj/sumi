@@ -502,6 +502,10 @@ func (d *Driver) ensureSession(ctx context.Context, in driver.TurnInput) (ryn.Se
 	if d.provider == ryn.ProviderClaude && d.cfg.ContextWindow > 0 {
 		autoLimit := max(domain.MinClaudeAutoCompactWindow, int(float64(d.cfg.ContextWindow)*autoCompactWindowRatio))
 		envMap["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(autoLimit)
+		// Gateway model IDs Claude Code does not recognize (e.g. "router") default to a 1M window;
+		// declaring the real window keeps compaction working even when a launcher such as ak
+		// strips the inherited auto-compact variable.
+		envMap["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = strconv.Itoa(d.cfg.ContextWindow)
 	}
 	if d.provider == ryn.ProviderAgy && d.cfg.ContextWindow > 0 {
 		autoLimit := int(float64(d.cfg.ContextWindow) * autoCompactWindowRatio)

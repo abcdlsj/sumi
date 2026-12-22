@@ -290,6 +290,9 @@ func TestClaudeContextWindowAutoCompactAndOccupancyTracking(t *testing.T) {
 	if capturedEnv["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != "450000" {
 		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW = %q, want 450000 (75%% of 600k)", capturedEnv["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
 	}
+	if capturedEnv["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] != "600000" {
+		t.Fatalf("CLAUDE_CODE_MAX_CONTEXT_TOKENS = %q, want 600000", capturedEnv["CLAUDE_CODE_MAX_CONTEXT_TOKENS"])
+	}
 	if res1.InputTokens != 650_000 {
 		t.Fatalf("TurnResult.InputTokens = %d, want 650000 billing total", res1.InputTokens)
 	}
