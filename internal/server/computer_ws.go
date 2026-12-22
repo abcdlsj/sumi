@@ -631,6 +631,17 @@ func (s *Server) handleAgentReadMessages(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, page)
 }
 
+// handleAgentRecap returns the read-only digest of the Agent's recent work that its Computer
+// hands to a fresh runtime session. It never advances read_seq.
+func (s *Server) handleAgentRecap(w http.ResponseWriter, r *http.Request, agent domain.Member) {
+	recap, err := s.svc.AgentRecap(r.Context(), agent)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, recap)
+}
+
 func allowAgentSilentCreate() bool {
 	v := strings.TrimSpace(os.Getenv("SUMI_ALLOW_AGENT_SILENT_CREATE"))
 	return v == "1" || strings.EqualFold(v, "true")

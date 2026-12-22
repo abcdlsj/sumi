@@ -960,6 +960,11 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		if pinned, err := d.fetchAgentPinnedArtifacts(turnCtx, spec.MemberID); err == nil && len(pinned) > 0 {
 			startupCtx = appendPinnedArtifactsContext(startupCtx, pinned)
 		}
+		if recap, err := d.fetchAgentRecap(turnCtx, spec.MemberID); err == nil {
+			startupCtx = appendRecapContext(startupCtx, recap, loadLastTurns(ag.homeDir))
+		} else {
+			d.logger.Debug("Agent recap unavailable", "agent_id", spec.MemberID, "error", err.Error())
+		}
 		turnInput := driver.TurnInput{
 			SystemPrompt:   buildSystemPrompt(spec, ag.workDir, ag.memoryDir, d.sharedDir()),
 			StartupContext: startupCtx,
@@ -1037,6 +1042,9 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 		}
 
 		d.reportTurnUsage(spec.MemberID, turnID, focus.ConversationID, turnRes, turnOutcome(stopped, runErr), time.Since(turnStart))
+		if err := recordLastTurn(ag.homeDir, turnRes.FinalText, time.Now()); err != nil {
+			d.logger.Debug("Record last turn failed", "agent_id", spec.MemberID, "error", err.Error())
+		}
 		if replaced {
 			// Re-provisioned mid-turn: the old driver's outcome is moot; continue with the new one.
 			continue
