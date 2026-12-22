@@ -808,6 +808,9 @@ type MessagePage struct {
 	HasMore    bool                `json:"has_more,omitempty"`
 	AgentReads []AgentReadProgress `json:"agent_reads,omitempty"`
 	Task       *domain.TaskSummary `json:"task,omitempty"`
+	// Root is the channel or DM message a thread hangs off. It lives in the parent conversation,
+	// so it is never part of Messages; nil when it was deleted.
+	Root *domain.Message `json:"root,omitempty"`
 }
 
 func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in ListMessagesInput) (MessagePage, error) {
@@ -857,8 +860,43 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	if c.Kind == domain.ConversationTask && c.TaskID != "" {
 		taskSummary = s.loadTaskSummary(ctx, c.TaskID)
 	}
+	var root *domain.Message
+	if c.Kind == domain.ConversationThread && c.RootMessageID != "" {
+		root = s.loadThreadRoot(ctx, viewer, c.RootMessageID)
+	}
 	done := doneSeq > 0 && (c.NextSeq-1) <= doneSeq
-	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, Done: done, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary}, nil
+	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, Done: done, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary, Root: root}, nil
+}
+
+// loadThreadRoot loads a thread's root message with its attachments, reactions and refs.
+func (s *Service) loadThreadRoot(ctx context.Context, viewer domain.Member, messageID string) *domain.Message {
+	var msg domain.Message
+	var authorKind, kind, actionKind, createdAt string
+	var mentionAll int
+	err := s.store.ReadDB().QueryRowContext(ctx,
+		`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
+		        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+		 FROM messages msg
+		 JOIN members m ON m.id = msg.author_member_id
+		 WHERE msg.id = ? AND msg.space_id = ? AND msg.deleted_at IS NULL`,
+		messageID, viewer.SpaceID,
+	).Scan(
+		&msg.ID, &msg.SpaceID, &msg.ConversationID, &msg.Seq, &msg.AuthorMemberID, &msg.AuthorName, &authorKind,
+		&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt,
+	)
+	if err != nil {
+		return nil
+	}
+	msg.AuthorKind = domain.MemberKind(authorKind)
+	msg.Kind = domain.MessageKind(kind)
+	msg.ActionKind = domain.ActionKind(actionKind)
+	msg.MentionAll = mentionAll == 1
+	msg.CreatedAt = store.ParseTime(createdAt)
+	one := []domain.Message{msg}
+	s.loadMessageAttachments(ctx, one)
+	s.loadMessageReactions(ctx, viewer.ID, one)
+	s.loadMessageRefs(ctx, viewer, one)
+	return &one[0]
 }
 
 func (s *Service) loadTaskSummary(ctx context.Context, taskID string) *domain.TaskSummary {

@@ -219,3 +219,40 @@ func threadConvID(t *testing.T, svc *Service, rootMessageID string) string {
 	}
 	return threadID
 }
+
+func TestThreadPageCarriesRootMessage(t *testing.T) {
+	svc, _, _, owner, _ := setupTestService(t)
+	ctx := context.Background()
+	conv, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Slug: "eng", Kind: domain.ConversationPublic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: conv.ID, BodyMarkdown: "ship it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: conv.ID, ReplyToMessageID: root.Message.ID, BodyMarkdown: "first reply"}); err != nil {
+		t.Fatal(err)
+	}
+	thread := threadConvID(t, svc, root.Message.ID)
+
+	page, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: thread, Latest: true, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Root == nil || page.Root.ID != root.Message.ID || page.Root.BodyMarkdown != "ship it" || page.Root.ConversationID != conv.ID {
+		t.Fatalf("thread page root = %+v, want the channel message", page.Root)
+	}
+	if len(page.Messages) != 1 || page.Messages[0].BodyMarkdown != "first reply" {
+		t.Fatalf("thread messages = %+v, want only the reply", page.Messages)
+	}
+
+	// Channel pages carry no root.
+	chPage, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: conv.ID, Latest: true, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chPage.Root != nil {
+		t.Fatalf("channel page should have no root, got %+v", chPage.Root)
+	}
+}

@@ -137,6 +137,29 @@ describe("ThreadDetail", () => {
   });
 });
 
+describe("ThreadDetail root", () => {
+  it("shows the channel root message first, then the replies", async () => {
+    const root: Message = { ...reply(7, lisi, "root in the channel"), id: "m1", conversation_id: "conv-general" };
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [reply(1), reply(2)], read_seq: 0, following: true, root });
+    const { container } = renderPane({ kind: "thread", threadConvID: "th-1", rootMessageID: "m1", parentSlug: "general" });
+    await screen.findByText("reply 2");
+    const items = Array.from(container.querySelectorAll("[data-thread-msg-id]"));
+    expect(items.map((el) => el.getAttribute("data-thread-msg-id"))).toEqual(["m1", "tr-1", "tr-2"]);
+    expect(items[0].textContent).toContain("root in the channel");
+    expect(items[0].textContent).toContain("2 replies");
+    expect(items[1].className).not.toContain("border-line");
+  });
+
+  it("does not treat the first reply as the root when the root is gone", async () => {
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [reply(1), reply(2)], read_seq: 0, following: true });
+    const { container } = renderPane({ kind: "thread", threadConvID: "th-1", rootMessageID: "m1", parentSlug: "general" });
+    await screen.findByText("reply 2");
+    const first = container.querySelector("[data-thread-msg-id]");
+    expect(first?.className).not.toContain("border-line");
+    expect(screen.queryByText(/replies/)).toBeNull();
+  });
+});
+
 describe("TaskDetail", () => {
   it("keeps the discussion pinned to new messages", async () => {
     vi.spyOn(api, "getTask").mockResolvedValue({ task });

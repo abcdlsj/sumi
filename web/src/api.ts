@@ -944,7 +944,7 @@ export const api = {
     const params = opts?.beforeSeq
       ? `before_seq=${opts.beforeSeq}&limit=${limit}&mark_read=false`
       : `latest=true&limit=${limit}&mark_read=${markRead}`;
-    return request<{ messages: Message[]; read_seq: number; following: boolean; done?: boolean; has_more?: boolean; agent_reads?: AgentReadProgress[] }>(
+    return request<{ messages: Message[]; read_seq: number; following: boolean; done?: boolean; has_more?: boolean; agent_reads?: AgentReadProgress[]; root?: Message }>(
       `/api/v1/spaces/${spaceSlug}/conversations/${convID}/messages?${params}`,
     );
   },

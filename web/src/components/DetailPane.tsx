@@ -1992,6 +1992,18 @@ function ThreadDetail({
   const following = msgsQ.data?.following;
   const done = msgsQ.data?.done;
   const threadMsgs = msgsQ.data?.messages;
+  // The root lives in the parent conversation. Meeting threads already show their card above.
+  const rootMsg = msgsQ.data?.root && msgsQ.data.root.action_kind !== "meeting" ? msgsQ.data.root : undefined;
+  const rootReactions = useReactionToggle(
+    spaceSlug,
+    rootMsg?.conversation_id,
+    (messageID, next) =>
+      qc.setQueryData<{ root?: Message }>(["messages", spaceSlug, threadConvID], (old) =>
+        old?.root?.id === messageID ? { ...old, root: { ...old.root, reactions: next } } : old,
+      ),
+    boot.current_member.id,
+  );
+  const shownMsgs = useMemo(() => (rootMsg ? [rootMsg, ...(threadMsgs ?? [])] : (threadMsgs ?? [])), [rootMsg, threadMsgs]);
   const threadInInbox = boot.inbox.some((i) => i.conversation_id === threadConvID);
   useEffect(() => {
     if (!threadInInbox || !msgsQ.isFetchedAfterMount || msgsQ.isFetching) return;
@@ -2139,14 +2151,14 @@ function ThreadDetail({
               onRetry={() => void msgsQ.refetch()}
             />
           ) : (
-            (msgsQ.data?.messages ?? []).map((m, i) => (
+            shownMsgs.map((m, i) => (
               <div
                 key={m.id}
                 data-thread-msg-id={m.id}
                 className={`rounded-container transition-colors duration-200 ${
                   highlightedMsgID === m.id
                     ? "bg-accent-soft/70 -mx-2 px-2 py-1"
-                    : i === 0
+                    : m === rootMsg
                       ? "bg-subtle/45 border border-line -mx-2 px-3 py-2.5"
                       : ""
                 }`}
@@ -2159,24 +2171,30 @@ function ThreadDetail({
                   onReviewAgentProposal={onReviewAgentProposal}
                   pickerOpen={pickerMsgID === m.id}
                   onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
-                  onToggleReaction={(id, emoji, reacted) => void reactions.toggle(id, emoji, reacted)}
+                  onToggleReaction={(id, emoji, reacted) =>
+                    void (m === rootMsg ? rootReactions : reactions).toggle(id, emoji, reacted)
+                  }
                   onJumpToRef={jumpToRef}
                 />
-                <AgentReadReceipts
-                  agents={agentReadMap.get(m.id)}
-                  boot={boot}
-                  onSelectAgent={(memberID) => onSelectTarget({ kind: "agent", memberID })}
-                />
-                {i === 0 && (msgsQ.data?.messages.length ?? 0) > 1 && (
+                {m !== rootMsg && (
+                  <AgentReadReceipts
+                    agents={agentReadMap.get(m.id)}
+                    boot={boot}
+                    onSelectAgent={(memberID) => onSelectTarget({ kind: "agent", memberID })}
+                  />
+                )}
+                {i === 0 && m === rootMsg && (threadMsgs?.length ?? 0) > 0 && (
                   <div className="mt-3 pt-2 border-t border-line flex items-center gap-2 text-caption font-semibold text-fg-3">
-                    <span className="tabular">{(msgsQ.data?.messages.length ?? 1) - 1} replies</span>
+                    <span className="tabular">
+                      {threadMsgs?.length} {threadMsgs?.length === 1 ? "reply" : "replies"}
+                    </span>
                   </div>
                 )}
               </div>
             ))
           )}
         </div>
-        <ThreadOutlineRail messages={threadMsgs ?? []} selfID={boot.current_member.id} onJump={jumpToThreadMessage} />
+        <ThreadOutlineRail messages={shownMsgs} selfID={boot.current_member.id} onJump={jumpToThreadMessage} />
         <NewMessagesPill count={stream.newCount} farFromEnd={stream.farFromEnd} onClick={stream.jumpToEnd} />
       </div>
       <ReplyBox
