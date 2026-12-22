@@ -290,6 +290,13 @@ export function JumpDialog({
   const [searching, setSearching] = useState(false);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pickedRef = useRef(false);
+  // Results per query+filters for this open session, so retyping or backspacing is instant.
+  const searchCache = useRef(new Map<string, { hits: SearchHit[]; artifacts: ArtifactSearchHit[] }>());
+  // Parents pass fresh callbacks on every render (a busy workspace re-renders several times a
+  // second). Only whether a handler exists may restart the search, never its identity, or each
+  // re-render would cancel the request in flight and results would never arrive.
+  const canSearchMessages = Boolean(onSelectMessageHit);
+  const canSearchArtifacts = Boolean(onSelectArtifactHit);
 
   useEffect(() => {
     if (open) {
@@ -302,31 +309,45 @@ export function JumpDialog({
       setHits([]);
       setArtifactHits([]);
       setSearching(false);
+      searchCache.current.clear();
     }
   }, [open]);
 
   useEffect(() => {
     const term = q.trim();
-    if (!open || !spaceSlug || scope === "jump" || (!onSelectMessageHit && !onSelectArtifactHit) || term.length < 2) {
+    if (!open || !spaceSlug || scope === "jump" || (!canSearchMessages && !canSearchArtifacts) || term.length < 2) {
       setHits([]);
       setArtifactHits([]);
+      setSearching(false);
+      return;
+    }
+    const apiScope = scope === "messages" ? "messages" : scope === "artifacts" ? "artifacts" : "all";
+    const opts: { conversationID?: string; authorMemberID?: string; scope?: "all" | "messages" | "artifacts"; limit: number } = { limit: 8 };
+    if (channelID) opts.conversationID = channelID;
+    if (authorID && apiScope !== "artifacts") opts.authorMemberID = authorID;
+    if (apiScope !== "all") opts.scope = apiScope;
+    const cacheKey = JSON.stringify([term, opts]);
+    const cached = searchCache.current.get(cacheKey);
+    if (cached) {
+      setHits(cached.hits);
+      setArtifactHits(cached.artifacts);
       setSearching(false);
       return;
     }
     let cancelled = false;
     setSearching(true);
     const timer = window.setTimeout(() => {
-      const apiScope = scope === "messages" ? "messages" : scope === "artifacts" ? "artifacts" : "all";
-      const opts: { conversationID?: string; authorMemberID?: string; scope?: "all" | "messages" | "artifacts"; limit: number } = { limit: 8 };
-      if (channelID) opts.conversationID = channelID;
-      if (authorID && apiScope !== "artifacts") opts.authorMemberID = authorID;
-      if (apiScope !== "all") opts.scope = apiScope;
       void api
         .searchMessages(spaceSlug, term, opts)
         .then((res) => {
+          const next = {
+            hits: apiScope === "artifacts" ? [] : (res.hits ?? []),
+            artifacts: apiScope === "messages" ? [] : (res.artifacts ?? []),
+          };
+          searchCache.current.set(cacheKey, next);
           if (cancelled) return;
-          setHits(apiScope === "artifacts" ? [] : (res.hits ?? []));
-          setArtifactHits(apiScope === "messages" ? [] : (res.artifacts ?? []));
+          setHits(next.hits);
+          setArtifactHits(next.artifacts);
         })
         .catch(() => {
           if (!cancelled) {
@@ -337,12 +358,12 @@ export function JumpDialog({
         .finally(() => {
           if (!cancelled) setSearching(false);
         });
-    }, 180);
+    }, 120);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, q, spaceSlug, scope, channelID, authorID, onSelectMessageHit, onSelectArtifactHit]);
+  }, [open, q, spaceSlug, scope, channelID, authorID, canSearchMessages, canSearchArtifacts]);
 
   const filtered = useMemo(() => {
     if (scope === "messages" || scope === "artifacts") return [];
