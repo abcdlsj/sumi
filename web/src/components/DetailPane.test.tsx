@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAgentTemplatesForTests, listAgentTemplates, saveAgentTemplate } from "../agentTemplates";
 import { api, type BootstrapData, type Member, type Message, type Task } from "../api";
-import { DetailPane, isCompactDetailTarget } from "./DetailPane";
+import { DetailPane, detailFitsView, isCompactDetailTarget } from "./DetailPane";
 
 const boot = { members: [], tasks: [], computers: [], conversations: [], inbox: [], current_member: { access_level: "owner" } } as unknown as BootstrapData;
 
@@ -262,11 +262,14 @@ describe("TaskDetail", () => {
     renderPane({ kind: "task", taskID: detailedTask.id });
     expect(await screen.findByText("Detailed rollout plan for the unified watermark.")).toBeTruthy();
 
-    // Status and assignee selects share identical sizing classes for visual alignment.
+    // Status and assignee selects fit their value and share a minimum width, so short values
+    // still line up instead of sitting in an oversized box.
     const statusWrap = screen.getByRole("button", { name: "Task status" }).parentElement!;
     const assigneeWrap = screen.getByRole("button", { name: "Task assignee" }).parentElement!;
-    expect(statusWrap.className).toContain("w-[196px]");
-    expect(assigneeWrap.className).toContain("w-[196px]");
+    for (const wrap of [statusWrap, assigneeWrap]) {
+      expect(wrap.className).toContain("w-fit");
+      expect(wrap.className).toContain("min-w-[132px]");
+    }
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse task details" }));
     expect(screen.queryByText("Detailed rollout plan for the unified watermark.")).toBeNull();
@@ -1311,5 +1314,34 @@ describe("HumanDetail and thread @mentions", () => {
     // Mark active thread done.
     fireEvent.click(screen.getByRole("button", { name: "Mark thread done" }));
     await waitFor(() => expect(markDone).toHaveBeenCalledWith("s", "th-active"));
+  });
+});
+
+describe("detailFitsView", () => {
+  const task = { kind: "task", taskID: "t1" } as const;
+  const artifact = { kind: "artifact", artifactID: "a1" } as const;
+  const agent = { kind: "agent", memberID: "m1" } as const;
+  const thread = { kind: "thread", threadConvID: "th1", rootMessageID: "r1", parentSlug: "eng" } as const;
+
+  it("keeps each detail only next to the view it belongs to", () => {
+    expect(detailFitsView(task, { kind: "tasks" })).toBe(true);
+    expect(detailFitsView(task, { kind: "artifacts" })).toBe(false);
+    expect(detailFitsView(artifact, { kind: "artifacts" })).toBe(true);
+    expect(detailFitsView(artifact, { kind: "tasks" })).toBe(false);
+    expect(detailFitsView(task, { kind: "inbox" })).toBe(false);
+  });
+
+  it("lets member profiles follow every view", () => {
+    for (const next of [{ kind: "tasks" }, { kind: "artifacts" }, { kind: "inbox" }, { kind: "conversation", convID: "c2" }] as const) {
+      expect(detailFitsView(agent, next)).toBe(true);
+    }
+  });
+
+  it("keeps channel panels only on their own channel", () => {
+    expect(detailFitsView({ kind: "channel_threads", convID: "c1" }, { kind: "conversation", convID: "c1" })).toBe(true);
+    expect(detailFitsView({ kind: "channel_threads", convID: "c1" }, { kind: "conversation", convID: "c2" })).toBe(false);
+    expect(detailFitsView(thread, { kind: "conversation", convID: "c1" }, "c1")).toBe(true);
+    expect(detailFitsView(thread, { kind: "conversation", convID: "c2" }, "c1")).toBe(false);
+    expect(detailFitsView({ ...thread, fromChannelID: "c1" }, { kind: "conversation", convID: "c1" })).toBe(true);
   });
 });

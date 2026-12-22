@@ -1390,6 +1390,8 @@ export function resumeLabel(iso?: string, now: Date = new Date()): string {
   if (!iso) return "Paused";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Paused";
+  // The probe is due or running; a past time would read as stuck.
+  if (d.getTime() <= now.getTime()) return "Resuming…";
   const sameDay = d.toDateString() === now.toDateString();
   const day = sameDay ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} `;
   return `Resumes ${day}${formatClock(iso)}`;

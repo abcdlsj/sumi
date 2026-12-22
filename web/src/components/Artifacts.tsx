@@ -727,7 +727,7 @@ export function ArtifactsView({
         </div>
       </div>
 
-      <div className="px-4 md:px-6 h-8 border-b border-line bg-subtle/40 flex items-center gap-3 text-micro uppercase tracking-wider font-medium text-fg-4 shrink-0 select-none">
+      <div className="hidden sm:flex px-4 md:px-6 h-8 border-b border-line bg-subtle/60 items-center gap-3 text-label font-semibold uppercase tracking-[0.05em] text-fg-3 shrink-0 select-none">
         <span className="flex-1 min-w-0 pl-6">Artifact</span>
         <span className="w-8 text-right shrink-0">Ver</span>
         <span className="hidden sm:inline-block w-10 text-right shrink-0" />
@@ -769,24 +769,24 @@ export function ArtifactsView({
           <div>
             {pinnedItems.length > 0 && (
               <div>
-                <div className="px-4 md:px-6 h-8 border-b border-line/60 bg-subtle/30 flex items-center justify-between text-caption text-fg-3 font-medium">
+                <div className="px-4 md:px-6 h-8 border-b border-line bg-subtle/85 flex items-center justify-between text-caption font-semibold text-fg-2">
                   <span className="flex items-center gap-1.5">
                     <Pin className="size-3 text-fg-4" />
                     Pinned
                   </span>
-                  <span className="tabular text-fg-4">{pinnedItems.length}</span>
+                  <span className="font-mono font-normal tabular text-fg-4">{pinnedItems.length}</span>
                 </div>
                 {pinnedItems.map(renderRow)}
               </div>
             )}
             {recentItems.length > 0 && (
               <div>
-                <div className="px-4 md:px-6 h-8 border-b border-line/60 bg-subtle/30 flex items-center justify-between text-caption text-fg-3 font-medium">
+                <div className="px-4 md:px-6 h-8 border-b border-line bg-subtle/85 flex items-center justify-between text-caption font-semibold text-fg-2">
                   <span className="flex items-center gap-1.5">
                     <FileText className="size-3 text-fg-4" />
                     Recent
                   </span>
-                  <span className="tabular text-fg-4">{recentItems.length}</span>
+                  <span className="font-mono font-normal tabular text-fg-4">{recentItems.length}</span>
                 </div>
                 {recentItems.map(renderRow)}
               </div>

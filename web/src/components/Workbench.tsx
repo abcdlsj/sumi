@@ -64,7 +64,7 @@ const ArtifactsView = lazy(() => import("./Artifacts").then((m) => ({ default: m
 import { agentStatusText, AvatarSeedProvider, MemberAvatar } from "./Avatar";
 import { ConversationView } from "./ConversationView";
 import { DesktopServerTrigger } from "./DesktopServer";
-import { DetailPane, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
+import { DetailPane, detailFitsView, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
 import { MobileHomeView } from "./MobileHome";
 import { ConnectComputerModal } from "./Setup";
 import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
@@ -441,6 +441,9 @@ export function Workbench({
   const setMainView = useCallback(
     (next: MainView, opts?: { replace?: boolean; persist?: boolean }) => {
       setExpandedArtifactID(null);
+      const cur = historyRef.current.stack[historyRef.current.index];
+      const prevConvID = cur?.kind === "conversation" ? cur.convID : undefined;
+      setDetail((d) => (d && !detailFitsView(d, next, prevConvID) ? null : d));
       setMainViewState(next);
       if (opts?.persist !== false) {
         const saved = toSavedMainView(next);

@@ -2278,14 +2278,14 @@ export function ConversationView({
               aria-label="Channel threads"
               aria-pressed={activeDetail?.kind === "channel_threads" && activeDetail.convID === conv.id}
               title="Active threads"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 ${channelThreadsSummary.activeCount > 0 ? "pl-2 pr-2.5" : "px-2"} rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_threads" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
               <MessageSquare className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular leading-none min-w-[1ch] text-center">{channelThreadsSummary.activeCount}</span>
+              {channelThreadsSummary.activeCount > 0 && <span className="tabular leading-none min-w-[1ch] text-center">{channelThreadsSummary.activeCount}</span>}
               {channelThreadsSummary.hasWorking ? (
                 <span className="size-1.5 rounded-full bg-dot-busy ring-1 ring-ink shrink-0" />
               ) : channelThreadsSummary.hasUnread ? (
@@ -2299,14 +2299,14 @@ export function ConversationView({
               aria-label="Channel artifacts"
               aria-pressed={activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id}
               title="Channel artifacts"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 ${channelArtifactsCount > 0 ? "pl-2 pr-2.5" : "px-2"} rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_artifacts" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
               <FileText className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular leading-none min-w-[1ch] text-center">{channelArtifactsCount}</span>
+              {channelArtifactsCount > 0 && <span className="tabular leading-none min-w-[1ch] text-center">{channelArtifactsCount}</span>}
             </button>
           )}
           {!compactMobileChannelHeader && isChannel && (
@@ -2315,14 +2315,14 @@ export function ConversationView({
               aria-label="Channel tasks"
               aria-pressed={activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id}
               title="Channel tasks"
-              className={`h-8 pl-2 pr-2.5 rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
+              className={`h-8 ${activeChannelTasks > 0 ? "pl-2 pr-2.5" : "px-2"} rounded-chip border shrink-0 whitespace-nowrap flex items-center gap-1.5 text-footnote transition-colors ${
                 activeDetail?.kind === "channel_tasks" && activeDetail.convID === conv.id
                   ? "bg-subtle border-line-strong text-fg font-medium"
                   : "border-transparent text-fg-2 hover:bg-hover"
               }`}
             >
               <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
-              <span className="tabular leading-none min-w-[1ch] text-center">{activeChannelTasks}</span>
+              {activeChannelTasks > 0 && <span className="tabular leading-none min-w-[1ch] text-center">{activeChannelTasks}</span>}
             </button>
           )}
           {!compactMobileChannelHeader && isChannel && (

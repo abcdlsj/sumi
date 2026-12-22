@@ -49,6 +49,31 @@ export type DetailTarget =
   | { kind: "channel_tasks"; convID: string }
   | { kind: "channel_artifacts"; convID: string };
 
+/** The main view a detail panel is shown next to, as far as `detailFitsView` needs it. */
+export type DetailHostView = { kind: "conversation"; convID: string } | { kind: "inbox" | "tasks" | "artifacts" | "admin" };
+
+/**
+ * Whether an open detail panel still belongs next to `next` after the main view changes. Member
+ * profiles follow you anywhere; a task stays on Tasks, an artifact on Artifacts, and
+ * channel-scoped panels stay only on their own channel. Anything else would show the panel of
+ * the view you just left.
+ */
+export function detailFitsView(detail: DetailTarget, next: DetailHostView, prevConvID?: string): boolean {
+  if (detail.kind === "agent" || detail.kind === "human") return true;
+  switch (next.kind) {
+    case "tasks":
+      return detail.kind === "task";
+    case "artifacts":
+      return detail.kind === "artifact";
+    case "conversation":
+      if ("convID" in detail) return detail.convID === next.convID;
+      if ("fromChannelID" in detail && detail.fromChannelID) return detail.fromChannelID === next.convID;
+      return prevConvID === next.convID;
+    default:
+      return false;
+  }
+}
+
 export function memberDetailTarget(member: Pick<Member, "id" | "kind">): DetailTarget {
   return member.kind === "agent" ? { kind: "agent", memberID: member.id } : { kind: "human", memberID: member.id };
 }
@@ -1823,7 +1848,8 @@ function TaskDetail({
                     refresh();
                   });
                 }}
-                className="w-[196px] max-w-full"
+                menuWidth={196}
+                className="w-fit min-w-[132px] max-w-full"
               />
             </KV>
             <KV label="Assignee">
@@ -1863,32 +1889,32 @@ function TaskDetail({
                       refresh();
                     });
                   }}
-                  className="w-[196px] max-w-full"
+                  menuWidth={240}
+                  className="w-fit min-w-[132px] max-w-[220px]"
                 />
                 {canClaim && (
-                  <Button size="sm" variant="soft" loading={act.busy} onClick={() => void act.run(() => api.claimTask(spaceSlug, task.id)).then(refresh)}>
+                  <Button size="md" variant="soft" loading={act.busy} onClick={() => void act.run(() => api.claimTask(spaceSlug, task.id)).then(refresh)}>
                     Claim
                   </Button>
                 )}
                 {canUnclaim && (
-                  <Button size="sm" variant="ghost" loading={act.busy} onClick={() => void act.run(() => api.unclaimTask(spaceSlug, task.id)).then(refresh)}>
+                  <Button size="md" variant="ghost" loading={act.busy} onClick={() => void act.run(() => api.unclaimTask(spaceSlug, task.id)).then(refresh)}>
                     Unclaim
                   </Button>
                 )}
               </div>
             </KV>
             <KV label="Revision">
-              <span className="tabular text-footnote text-fg-3">rev {task.revision}</span>
+              <span className="tabular text-footnote text-fg-3">{task.revision}</span>
             </KV>
           </div>
         </section>
       )}
 
-      <div className="h-9 px-5 flex items-center justify-between text-footnote text-fg-3 border-b border-line shrink-0 bg-bg/50">
-        <span className="font-semibold text-fg-2 flex items-center gap-2">
-          <MessageSquare className="size-4" /> Discussion
-        </span>
-        <span className="tabular">{msgsQ.data?.messages.length ?? task.message_count} messages</span>
+      <div className="h-9 px-5 flex items-center gap-2 text-footnote border-b border-line shrink-0">
+        <MessageSquare className="size-4 text-fg-3" />
+        <span className="font-semibold text-fg-2">Discussion</span>
+        <span className="tabular text-fg-4">{msgsQ.data?.messages.length ?? task.message_count}</span>
       </div>
 
       <div className="relative flex-1 min-h-0">
