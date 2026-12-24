@@ -186,8 +186,6 @@ const SSE_EVENTS = [
   "conversation.members_changed",
   "space.updated",
   "space.deleted",
-  "meeting.changed",
-  "meeting.segments",
 ];
 
 /** Remount (and replay the slide-in) only when the panel shows a different object. */
@@ -713,10 +711,6 @@ export function Workbench({
           }
           return;
         }
-        case "meeting.segments":
-        case "meeting.changed":
-          if (convID) void qc.invalidateQueries({ queryKey: ["meeting", spaceSlug, convID] });
-          return;
         case "message.updated":
         case "message.reaction_changed":
           if (convID) void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, convID] });

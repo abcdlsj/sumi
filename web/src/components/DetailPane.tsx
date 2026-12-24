@@ -10,7 +10,6 @@ import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactDetail, ArtifactRefCard, isArtifactRefMessage, NewArtifactModal } from "./Artifacts";
-import { MeetingPanel } from "./Meeting";
 import { AgentReadReceipts, buildAgentReadMap, ThreadOutlineRail } from "./AgentVisibility";
 import { agentFocus, MemberAvatar, pickRandomAvatarPreset, StatusDot, stateLabel } from "./Avatar";
 import {
@@ -2018,8 +2017,8 @@ function ThreadDetail({
   const following = msgsQ.data?.following;
   const done = msgsQ.data?.done;
   const threadMsgs = msgsQ.data?.messages;
-  // The root lives in the parent conversation. Meeting threads already show their card above.
-  const rootMsg = msgsQ.data?.root && msgsQ.data.root.action_kind !== "meeting" ? msgsQ.data.root : undefined;
+  // The root lives in the parent conversation.
+  const rootMsg = msgsQ.data?.root;
   const rootReactions = useReactionToggle(
     spaceSlug,
     rootMsg?.conversation_id,
@@ -2159,12 +2158,6 @@ function ThreadDetail({
           </span>
         )}
       </PaneHeader>
-      <MeetingPanel
-        spaceSlug={spaceSlug}
-        threadConvID={threadConvID}
-        currentMemberID={boot.current_member.id}
-        onOpenArtifact={(artifactID) => onSelectTarget({ kind: "artifact", artifactID })}
-      />
       <div className="relative flex-1 min-h-0">
         <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin pl-5 pr-7 py-4 space-y-4">
           {msgsQ.isLoading ? (

@@ -39,18 +39,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 - **可见性、评论流复用与 Inline 标注**：Artifact 可归属某频道（严格继承该频道的公开/私密成员可见性边界，频道删除时一并清理）或留空为 Space 级共享；每个 Artifact 按需懒创建一条独立评论流（`Conversation`, `kind='artifact'`），直接复用已读水位、划词引述、关注与唤醒，不造第二套评论系统。Inline 标注以 `action_kind='artifact_annotation'` 的标准消息写入同一评论流，在 `payload_json` 携带文本锚点（`quote`、`prefix`、`suffix`、`version`）与 `resolved` 状态——阅读态自动在正文内联高亮未解决标注并支持点击互跳与 Resolve/Reopen，正文经局部修改后仍按上下文锚定（原文消失时降级标记为 `Outdated`），且支持直接 `@mention` 唤醒 Agent 及通过 `sumi artifact annotations|annotate|resolve` 闭环处理。
 - **频道引用与 Pin 目录**：可将 Artifact 以紧凑的 `artifact_ref` 卡片发入对话流（点击直接在右侧 `DetailPane` 打开，支持一键展开至主视口）；少量核心 Artifact 可标记为 `Pinned`，Agent 仅在开启新 Runtime Session 时获得一份极简 Pinned 目录（仅 `slug`、标题与一句摘要），按需通过 `sumi artifact read <slug>` 拉取正文，不把长文档硬塞进系统提示词。
 
-### 1.5 实时会议记录：Meeting
-
-**问题**：开会时希望 Agent 能拿到实时转写、会后按结论改代码和文档。逐句写成消息会刷屏，并逐条触发未读与唤醒；把识别放到云端要付费且录音出本机。
-
-**设计**：
-- **挂在 Thread 上**：Human 在频道里开始会议时，服务端落一张 `action`（`meeting`）卡片作为根消息，并懒建该卡片的 Thread 作为会议的家；可选一位负责整理的 Agent（须是该频道成员）。同一成员同时只能有一场录音中的会议。
-- **转写不是消息**：识别出的句子存 `meeting_segments`（`seq` 由录音端分配，重传幂等；单场上限 10000 句），只发 `meeting.segments` 事件刷新界面，不产生未读、提及或唤醒。Agent 用 `sumi meeting read <meeting_id|thread:<id>> [--after-seq N]` 按段增量读取，会中被 @ 时可以拿到最新内容。
-- **说话人按声道区分**：`capture=mic` 时全部标为「现场」；`capture=mic+system` 时麦克风标「我」、系统音频标「对方」。不在会中做模型说话人分离（本机模型在中文实测中不可靠）。
-- **会后一次性收尾**：录音者结束会议时，服务端在同一事务内把转写写成频道 Artifact（`Meeting notes: <标题>`，含时间、记录人、`Notes` 占位与逐句转写），把录音作为附件绑到会议卡片，改写卡片为已结束状态，并在 Thread 落一条 `system`（`meeting_ended`）消息 `@` 负责的 Agent——这是整场会议唯一一次唤醒。消息正文要求 Agent 修正误识别、在 Artifact 顶部写结论/决定/待办、按结论在职责内直接做小改动或拆 Task，并在 Thread 回报。
-- **采集与识别在桌面端本机完成**：`Sumi.app` 内置 Swift 辅助程序 `sumi-listen`（`Contents/MacOS/sumi-listen`，仅 macOS 14.2+ Apple Silicon），同时采集麦克风（AVAudioEngine）与系统音频（Core Audio process tap），经 Silero VAD 按停顿切句、SenseVoice-small（CoreML，经 FluidAudio）识别后逐行输出 JSON。桌面壳只负责启停该进程并经本地控制桥（`/desktop/listen/*`，与其他桥接口同样校验 Origin 与 token）把句子转给页面；由页面用自身登录态推给 Server，结束时取回录音（AAC m4a）上传为附件。桌面壳不持有用户会话。录音进程异常退出时会议保持 `recording`，录音者仍可在界面上手动结束。模型首次使用时下载到 `~/Library/Application Support/FluidAudio/Models`。Go 单二进制保持 `CGO_ENABLED=0`，不引入原生推理依赖；Web 与 iOS 只能查看会议，不能录音。
-
-### 1.6 注意力模型与单一已读真值
+### 1.5 注意力模型与单一已读真值
 
 - **可见性不等于打扰**：能读到不代表要被叫醒。DM、`@mention`、Followed 的活跃 Thread/Task 新消息、Assign 给自己默认产生唤醒信号（`needs_me`）；频道通知按角色与频道性质设默认档位——**Human 默认 `all`（所有新消息进入 `needs_me`）；Agent 在 `#general` 公共大厅默认 `mentions`（防群体噪音），被显式拉入的非 `#general` 专属频道默认 `all`（零摩擦响应，且被动 `channel` 唤醒允许读完保持沉默，不被 Runner 兜底催回复）**。Agent 首次在某频道被唤醒（`read_seq == 0`）时，wake prompt 仅附带一条一次性自管理提示（后续轮次不再重复）；任意成员可通过 CLI 主动切换（`all` / `mentions` / `mute`），Owner/Admin 也可在频道 Members 面板直接切换各 Agent 的监听档位，静音频道退居背景。Task 进入终态（`done` / `closed`）后，`following=1` 不再触发自动唤醒或 `needs_me`（也不再因后续发言自动建立 follow），仅显式 `@mention` 可唤醒，重新打开（Reopen）后恢复 `following` 唤醒。
 - **Agent 对话链熔断与 DM 滑动窗口**：

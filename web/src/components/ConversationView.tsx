@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
-  AudioLines,
   ArrowLeft,
   AtSign,
   Bell,
@@ -47,9 +46,7 @@ import { updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
 import { ArtifactRefCard, isArtifactRefMessage } from "./Artifacts";
 import { ChannelSchedulesModal } from "./ChannelSchedulesModal";
-import { MeetingCard, StartMeetingModal, isMeetingCardMessage, useRecorder } from "./Meeting";
-import { getDesktopBridge, isDesktopShell } from "../shell";
-import { joinDictation, startDesktopDictation, type DictationPhase, type DictationSession } from "../desktopDictation";
+import { isDesktopShell } from "../shell";
 import { ChannelWebhooksModal } from "./ChannelWebhooksModal";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { MobileMessageActionSheet } from "./MobileMessageActionSheet";
@@ -79,12 +76,6 @@ import { MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
-const DICTATION_LABEL: Record<DictationPhase, string> = {
-  starting: "Starting…",
-  preparing: "Downloading speech model…",
-  listening: "Listening… click to finish",
-  finishing: "Finishing…",
-};
 /** Set once the browser refuses its speech service, so the mic stays hidden for this page load. */
 let webSpeechServiceRefused = false;
 const NOTIFY: { value: NotifyLevel; label: string; icon: React.ReactNode }[] = [
@@ -136,8 +127,6 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     if (kind === "channel_archived") return `archived #${p.slug ?? ""}`;
     if (kind === "channel_unarchived") return `unarchived #${p.slug ?? ""}`;
     if (kind === "channel_member_joined") return p.self ? `joined #${p.slug ?? ""}` : `added ${p.display_name ?? "a member"}`;
-    if (kind === "meeting_ended") return `ended the meeting · ${p.segment_count ?? 0} lines saved to notes`;
-    if (kind === "meeting") return `started a meeting`;
     if (kind === "task_reminder") return `was reminded: no updates on #${p.task_number} for ${p.idle_hours}h`;
     if (kind === "schedule_fired") return p.name ? `ran schedule ${p.name}` : "ran a schedule";
     if (kind === "task_event") {
@@ -489,7 +478,7 @@ function buildStreamEntries(messages: Message[], newSeq: number): StreamEntry[] 
   let i = 0;
   while (i < messages.length) {
     const m = messages[i];
-    if (m.kind === "text" || isActionCardMessage(m) || isMeetingCardMessage(m)) {
+    if (m.kind === "text" || isActionCardMessage(m)) {
       entries.push({ kind: "message", msg: m, idx: i });
       i++;
       continue;
@@ -498,7 +487,7 @@ function buildStreamEntries(messages: Message[], newSeq: number): StreamEntry[] 
     let j = i + 1;
     while (j < messages.length) {
       const next = messages[j];
-      if (next.kind === "text" || isActionCardMessage(next) || isMeetingCardMessage(next)) break;
+      if (next.kind === "text" || isActionCardMessage(next)) break;
       if (!sameDay(run[run.length - 1].created_at, next.created_at)) break;
       if (newSeq > 0 && next.seq === newSeq) break;
       run.push(next);
@@ -872,13 +861,9 @@ function MessageComposer({
     };
   }, [flushOutbox]);
 
-  // Voice dictation: native iOS SFSpeechRecognizer bridge, the macOS app's local recognizer
-  // (sumi-listen over the control bridge), or Web SpeechRecognition elsewhere.
+  // Voice dictation: native iOS SFSpeechRecognizer bridge, or Web SpeechRecognition in browsers.
+  // The macOS app has none; system dictation and voice input methods work in the composer there.
   const [dictating, setDictating] = useState(false);
-  const [deskPhase, setDeskPhase] = useState<DictationPhase | null>(null);
-  const deskSessionRef = useRef<DictationSession | null>(null);
-  const deskBridge = isDesktopShell() ? getDesktopBridge() : null;
-  useEffect(() => () => deskSessionRef.current?.cancel(), []);
   const speechPrefixRef = useRef("");
   const webSpeechRef = useRef<{ stop: () => void } | null>(null);
   const iosBridge = typeof window !== "undefined"
@@ -891,7 +876,7 @@ function MessageComposer({
     ? ((window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
         (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)
     : undefined;
-  const speechAvailable = Boolean(iosBridge?.speechSupported || deskBridge || webSpeechCtor);
+  const speechAvailable = Boolean(iosBridge?.speechSupported || webSpeechCtor);
 
   useEffect(() => {
     const onSpeech = (ev: Event) => {
@@ -917,11 +902,6 @@ function MessageComposer({
 
   function toggleDictation() {
     if (dictating) {
-      if (deskSessionRef.current) {
-        // Keep the indicator until the last sentence is recognized and the helper exits.
-        deskSessionRef.current.stop();
-        return;
-      }
       if (iosBridge?.stopSpeech) {
         iosBridge.stopSpeech();
       } else {
@@ -932,21 +912,6 @@ function MessageComposer({
       return;
     }
     speechPrefixRef.current = composerRef.current;
-    if (deskBridge) {
-      setDictating(true);
-      deskSessionRef.current = startDesktopDictation(deskBridge, {
-        onPhase: setDeskPhase,
-        onText: (text) => setComposerValue(joinDictation(speechPrefixRef.current, text)),
-        onEnd: (error) => {
-          deskSessionRef.current = null;
-          setDeskPhase(null);
-          setDictating(false);
-          if (error) toast(error, "error");
-          textRef.current?.focus();
-        },
-      });
-      return;
-    }
     if (iosBridge?.startSpeech) {
       iosBridge.startSpeech();
       setDictating(true);
@@ -1150,7 +1115,7 @@ function MessageComposer({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={toggleDictation}
-                title={dictating ? (deskPhase ? DICTATION_LABEL[deskPhase] : "Stop voice input") : "Voice input"}
+                title={dictating ? "Stop voice input" : "Voice input"}
                 aria-label={dictating ? "Stop voice input" : "Voice input"}
                 className={`size-[30px] rounded-control flex items-center justify-center transition-colors ${
                   dictating
@@ -1164,11 +1129,6 @@ function MessageComposer({
                   <path d="M12 18v3" />
                 </svg>
               </button>
-            )}
-            {deskPhase && (
-              <span role="status" className="ml-1 font-mono text-caption text-fg-3 whitespace-nowrap">
-                {DICTATION_LABEL[deskPhase]}
-              </span>
             )}
           </div>
           <div className="flex items-center gap-1.5 md:gap-3">
@@ -1339,48 +1299,6 @@ const MessageRow = memo(function MessageRow({
               onReviewAgentProposal={onReviewAgentProposal}
               onInspectAgent={(memberID) => onOpenDetail({ kind: "agent", memberID })}
             />
-          </div>
-        </article>
-      ) : isMeetingCardMessage(m) ? (
-        <article className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-start gap-2.5 md:gap-3">
-          <div className="w-[35px] shrink-0">
-            <button
-              type="button"
-              onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-              className="block mt-0.5"
-              aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
-            >
-              <MemberAvatar
-                id={m.author_member_id}
-                name={m.author_display_name ?? "?"}
-                kind={m.author_kind ?? "human"}
-                size="md"
-                state={author?.agent?.runtime_state}
-              />
-            </button>
-          </div>
-          <div className="min-w-0 flex-1 max-w-[920px]">
-            <div className="flex items-baseline gap-2 h-[22px] min-w-0">
-              <button
-                type="button"
-                onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
-              >
-                {m.author_display_name}
-              </button>
-              {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
-              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
-                {formatClock(m.created_at)}
-              </span>
-            </div>
-            <MeetingCard
-              message={m}
-              onOpenThread={(threadConvID) =>
-                onOpenDetail({ kind: "thread", threadConvID, rootMessageID: m.id, parentSlug: convSlug })
-              }
-              onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
-            />
-            <MessageAttachments spaceSlug={spaceSlug} attachments={m.attachments} showIndexBadges={false} openAttachmentRef={openAttachmentRef} />
           </div>
         </article>
       ) : m.kind !== "text" ? (
@@ -1754,9 +1672,6 @@ export function ConversationView({
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
-  const [meetingOpen, setMeetingOpen] = useState(false);
-  const canRecordMeetings = Boolean(getDesktopBridge()) && boot.current_member.kind === "human";
-  const recState = useRecorder();
   const [mobileSheetMsg, setMobileSheetMsg] = useState<Message | null>(null);
   const isMobile = useIsMobile();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -2274,22 +2189,6 @@ export function ConversationView({
               }}
             >
               <Search />
-            </IconButton>
-          )}
-          {!compactMobileChannelHeader && isChannel && !isArchived && canRecordMeetings && (
-            <IconButton
-              label={recState.phase === "idle" || recState.phase === "error" ? "Start meeting" : "A meeting is recording"}
-              active={recState.meeting?.channel_id === conv.id && recState.phase !== "idle" && recState.phase !== "error"}
-              onClick={() => {
-                const m = recState.meeting;
-                if (m && recState.phase !== "idle" && recState.phase !== "error") {
-                  onOpenDetail({ kind: "thread", threadConvID: m.conversation_id, rootMessageID: m.card_message_id, parentSlug: conv.slug ?? "" });
-                } else {
-                  setMeetingOpen(true);
-                }
-              }}
-            >
-              <AudioLines />
             </IconButton>
           )}
           {!compactMobileChannelHeader && isChannel && !isArchived && (
@@ -2979,17 +2878,6 @@ export function ConversationView({
           onStartTask={handleStartTask}
           onCopyText={handleCopyText}
           onCopyLink={handleCopyLink}
-        />
-      )}
-      {isChannel && !isArchived && canRecordMeetings && (
-        <StartMeetingModal
-          open={meetingOpen}
-          onClose={() => setMeetingOpen(false)}
-          spaceSlug={spaceSlug}
-          boot={boot}
-          convID={conv.id}
-          channelSlug={conv.slug ?? ""}
-          onStarted={(m) => onOpenDetail({ kind: "thread", threadConvID: m.conversation_id, rootMessageID: m.card_message_id, parentSlug: conv.slug ?? "" })}
         />
       )}
       {isChannel && !isArchived && canGovern && (
