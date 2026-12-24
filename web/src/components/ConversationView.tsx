@@ -139,6 +139,7 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
     if (kind === "meeting_ended") return `ended the meeting · ${p.segment_count ?? 0} lines saved to notes`;
     if (kind === "meeting") return `started a meeting`;
     if (kind === "task_reminder") return `was reminded: no updates on #${p.task_number} for ${p.idle_hours}h`;
+    if (kind === "schedule_fired") return p.name ? `ran schedule ${p.name}` : "ran a schedule";
     if (kind === "task_event") {
       if (p.op === "created") return `created #${p.task_number}`;
       if (p.op === "claimed") return `claimed #${p.task_number}`;
@@ -369,8 +370,64 @@ function AgentStatusLine({
   );
 }
 
+/** Repeated system events (same author firing the same schedule, or reminded about the same task) share a key. */
+function repeatKey(m: Message): string | null {
+  if (m.action_kind !== "schedule_fired" && m.action_kind !== "task_reminder") return null;
+  try {
+    const p = m.payload_json ? JSON.parse(m.payload_json) : {};
+    const id = m.action_kind === "schedule_fired" ? p.schedule_id ?? p.name : p.task_number;
+    return id === undefined || id === null ? null : `${m.action_kind}:${m.author_member_id}:${id}`;
+  } catch {
+    return null;
+  }
+}
+
+type ActionLine = { first: Message; last: Message; count: number };
+
+/** Folds consecutive repeats of the same event into one line with a count and a time range. */
+export function collapseRepeats(items: Message[]): ActionLine[] {
+  const lines: ActionLine[] = [];
+  let lastKey: string | null = null;
+  for (const m of items) {
+    const key = repeatKey(m);
+    const cur = lines[lines.length - 1];
+    if (cur && key !== null && key === lastKey) {
+      cur.last = m;
+      cur.count++;
+    } else {
+      lines.push({ first: m, last: m, count: 1 });
+    }
+    lastKey = key;
+  }
+  return lines;
+}
+
+function ActionLineText({ line }: { line: ActionLine }) {
+  const { first, last, count } = line;
+  return (
+    <>
+      <span className="min-w-0 truncate">
+        {first.author_display_name} {describeAction(last.action_kind, last.payload_json) ?? last.body_markdown}
+      </span>
+      <span title={count > 1 ? `${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}` : formatTimestamp(last.created_at)} className="shrink-0">
+        {count > 1 ? `${count}× · ${formatClock(first.created_at)}–${formatClock(last.created_at)}` : formatClock(last.created_at)}
+      </span>
+    </>
+  );
+}
+
 function ActionMessageGroup({ items }: { items: Message[] }) {
   const [open, setOpen] = useState(false);
+  const lines = collapseRepeats(items);
+  if (lines.length === 1) {
+    return (
+      <div className="px-3.5 md:px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
+        <span className="flex-1 min-w-3 h-px bg-line" />
+        <ActionLineText line={lines[0]} />
+        <span className="flex-1 min-w-3 h-px bg-line" />
+      </div>
+    );
+  }
   const authors = Array.from(new Set(items.map((m) => m.author_display_name).filter(Boolean)));
   const summaryAuthors = authors.slice(0, 3).join(", ") + (authors.length > 3 ? ` +${authors.length - 3}` : "");
   const lastAt = items[items.length - 1]?.created_at;
@@ -385,7 +442,7 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
           className="h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
         >
           <span className="truncate">
-            {items.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
+            {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
           </span>
           {lastAt && (
             <span title={formatTimestamp(lastAt)} className="shrink-0">
@@ -398,12 +455,9 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
       </div>
       {open && (
         <div className="pt-1 pb-1 flex flex-col items-center gap-0.5 animate-fade-in">
-          {items.map((m) => (
-            <div key={m.id} className="max-w-full truncate font-mono text-caption text-fg-4">
-              {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-              <span title={formatTimestamp(m.created_at)} className="ml-2">
-                {formatClock(m.created_at)}
-              </span>
+          {lines.map((line) => (
+            <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
+              <ActionLineText line={line} />
             </div>
           ))}
         </div>
@@ -412,11 +466,25 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
   );
 }
 
+/**
+ * Seq of the first message that is unread for the viewer, or 0. Mirrors ListInbox: another member's
+ * schedule firings and task reminders are addressed to that member, so they never open the unread section.
+ */
+export function firstUnreadSeq(messages: Message[], boundary: number, selfID: string): number {
+  if (boundary <= 0) return 0;
+  for (const m of messages) {
+    if (m.seq <= boundary || m.author_member_id === selfID) continue;
+    if (m.action_kind === "schedule_fired" || m.action_kind === "task_reminder") continue;
+    return m.seq;
+  }
+  return 0;
+}
+
 type StreamEntry =
   | { kind: "message"; msg: Message; idx: number }
   | { kind: "action_group"; key: string; items: Message[]; firstIdx: number };
 
-function buildStreamEntries(messages: Message[], boundary: number, selfID: string): StreamEntry[] {
+function buildStreamEntries(messages: Message[], newSeq: number): StreamEntry[] {
   const entries: StreamEntry[] = [];
   let i = 0;
   while (i < messages.length) {
@@ -432,8 +500,7 @@ function buildStreamEntries(messages: Message[], boundary: number, selfID: strin
       const next = messages[j];
       if (next.kind === "text" || isActionCardMessage(next) || isMeetingCardMessage(next)) break;
       if (!sameDay(run[run.length - 1].created_at, next.created_at)) break;
-      const crossesNew = boundary > 0 && next.seq > boundary && next.author_member_id !== selfID && run[run.length - 1].seq <= boundary;
-      if (crossesNew) break;
+      if (newSeq > 0 && next.seq === newSeq) break;
       run.push(next);
       j++;
     }
@@ -1951,10 +2018,8 @@ export function ConversationView({
   const clearReply = useCallback(() => setReplyingTo(null), []);
   const quickEmoji = useQuickReactionEmoji();
   const memberByID = useMemo(() => new Map(boot.members.map((m) => [m.id, m])), [boot.members]);
-  const streamEntries = useMemo(
-    () => (messages ? buildStreamEntries(messages, boundary, boot.current_member.id) : []),
-    [messages, boundary, boot.current_member.id],
-  );
+  const newSeq = useMemo(() => (messages ? firstUnreadSeq(messages, boundary, boot.current_member.id) : 0), [messages, boundary, boot.current_member.id]);
+  const streamEntries = useMemo(() => (messages ? buildStreamEntries(messages, newSeq) : []), [messages, newSeq]);
 
   const handleReplyToMessage = useCallback((messageID: string) => {
     setReplyingTo(messageID);
@@ -2648,11 +2713,7 @@ export function ConversationView({
                   const first = entry.items[0];
                   const prev = messages[entry.firstIdx - 1];
                   const showDay = !prev || !sameDay(prev.created_at, first.created_at);
-                  const showNew =
-                    boundary > 0 &&
-                    first.seq > boundary &&
-                    first.author_member_id !== boot.current_member.id &&
-                    (!prev || prev.seq <= boundary);
+                  const showNew = newSeq > 0 && first.seq === newSeq;
                   return (
                     <div key={entry.key}>
                       {showDay && <DayDivider iso={first.created_at} />}
@@ -2664,7 +2725,7 @@ export function ConversationView({
                 const m = entry.msg;
                 const prev = messages[entry.idx - 1];
                 const showDay = !prev || !sameDay(prev.created_at, m.created_at);
-                const showNew = boundary > 0 && m.seq > boundary && m.author_member_id !== boot.current_member.id && (!prev || prev.seq <= boundary);
+                const showNew = newSeq > 0 && m.seq === newSeq;
                 const grouped = Boolean(
                   !showDay &&
                   !showNew &&

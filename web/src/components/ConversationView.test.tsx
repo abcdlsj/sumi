@@ -221,6 +221,43 @@ describe("message stream", () => {
     fireEvent.click(jump);
     expect(box.scrollTop).toBe(1200);
   });
+
+  it("folds consecutive firings of one schedule into a single line and keeps them out of the unread section", async () => {
+    const fired = (seq: number, id = "sc-1", name = "hourly-check"): Message => ({
+      ...msg(seq, lin, `**[Schedule: ${name}]**`),
+      kind: "system",
+      action_kind: "schedule_fired",
+      payload_json: JSON.stringify({ schedule_id: id, name }),
+    });
+    messages = [msg(1, sam, "hello"), fired(2), fired(3), fired(4), fired(5), msg(6, sam, "after")];
+    readSeq = 3;
+    renderView();
+    await screen.findByText("after");
+
+    expect(screen.queryByRole("button", { name: /updates/ })).toBeNull();
+    expect(screen.getByText("Lin ran schedule hourly-check")).toBeTruthy();
+    expect(screen.getByText(`4\u00d7 \u00b7 ${formatClock(messages[1].created_at)}\u2013${formatClock(messages[4].created_at)}`)).toBeTruthy();
+    const divider = screen.getByText("New messages");
+    expect(divider.compareDocumentPosition(screen.getByText("after")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.compareDocumentPosition(screen.getByText(/ran schedule/)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("lists different schedules as separate lines inside the updates disclosure", async () => {
+    const fired = (seq: number, id: string, name: string): Message => ({
+      ...msg(seq, lin, ""),
+      kind: "system",
+      action_kind: "schedule_fired",
+      payload_json: JSON.stringify({ schedule_id: id, name }),
+    });
+    messages = [msg(1, sam, "hello"), fired(2, "a", "alpha"), fired(3, "a", "alpha"), fired(4, "b", "beta"), msg(5, sam, "after")];
+    renderView();
+    await screen.findByText("after");
+
+    fireEvent.click(screen.getByRole("button", { name: /2 updates/ }));
+    expect(screen.getByText(/ran schedule alpha$/)).toBeTruthy();
+    expect(screen.getByText(/^2\u00d7 \u00b7 /)).toBeTruthy();
+    expect(screen.getByText(/ran schedule beta$/)).toBeTruthy();
+  });
 });
 
 describe("composer", () => {
