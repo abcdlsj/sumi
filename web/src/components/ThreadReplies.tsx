@@ -24,7 +24,7 @@ export function ThreadReplySummary({
     <button
       type="button"
       onClick={onOpen}
-      className="group/thread mt-2.5 w-full max-w-[580px] text-left rounded-container bg-subtle/80 hover:bg-hover active:bg-press border border-line/70 px-3 py-2.5 flex flex-col gap-1.5 transition-colors"
+      className="group/thread mt-2.5 w-full max-w-[580px] text-left rounded-container bg-card shadow-card hover:bg-hover active:bg-press border border-line/70 px-3 py-2.5 flex flex-col gap-1.5 transition-colors"
     >
       <span className="flex items-center gap-2 h-5">
         <MessageSquare className="size-3.5 text-fg-3 shrink-0" />

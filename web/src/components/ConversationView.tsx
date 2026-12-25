@@ -978,7 +978,7 @@ function MessageComposer({
     >
       <div
         {...draft.dropProps}
-        className={`relative bg-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
+        className={`relative bg-card shadow-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
           draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
         }`}
       >

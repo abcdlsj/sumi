@@ -3,16 +3,17 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Theme tokens. Components only use these variables, never raw colors.
-   Text and lines are one warm ink at several alphas; fills stay opaque so they stack. */
+   Text and lines are one warm ink at several alphas; fills stay opaque so they stack.
+   Surfaces step up in lightness as they rise, in both themes: page paper, then white cards. */
 :root {
   --ink: #171515;
-  --bg: #f7f6f3;
-  --panel: #ffffff;
+  --bg: #f0eee8;
+  --panel: #f7f6f2;
   --card: #ffffff;
-  --subtle: #f5f4f1;
-  --hover: #eeede9;
-  --press: #e5e3de;
-  --line: rgba(23, 21, 21, 0.12);
+  --subtle: #f0efea;
+  --hover: #ebe9e4;
+  --press: #e2e0da;
+  --line: rgba(23, 21, 21, 0.13);
   --line-seam: rgba(23, 21, 21, 0.24);
   --line-strong: rgba(23, 21, 21, 0.36);
   --text: #171515;
@@ -46,8 +47,8 @@
   --dot-offline: #d3d1cc;
 
   /* Cream sidebar next to the paper canvas. */
-  --nav: #faf7ef;
-  --nav-rail: #f2eee3;
+  --nav: #f3efe4;
+  --nav-rail: #e9e4d6;
   --nav-text-strong: #171515;
   --nav-text: rgba(23, 21, 21, 0.86);
   --nav-text-2: rgba(23, 21, 21, 0.72);
@@ -69,9 +70,12 @@
   /* Sticker accents: a solid ink edge with a hard offset shadow, used sparingly. */
   --sticker-ink: #171515;
   --shadow-sticker: 2px 2px 0 var(--sticker-ink);
-  --shadow-xs: 0 1px 1px rgba(23, 21, 21, 0.04);
-  --shadow-sm: 0 1px 2px rgba(23, 21, 21, 0.06);
-  --shadow-md: 0 2px 6px rgba(23, 21, 21, 0.08), 0 0 0 1px rgba(23, 21, 21, 0.04);
+  /* Light shadows keep a 1px bottom edge so a white card has weight on the paper. */
+  --shadow-xs: 0 1px 0 rgba(23, 21, 21, 0.05);
+  --shadow-sm: 0 1px 2px rgba(23, 21, 21, 0.07), 0 1px 0 rgba(23, 21, 21, 0.04);
+  --shadow-md: 0 2px 6px rgba(23, 21, 21, 0.08), 0 1px 0 rgba(23, 21, 21, 0.05), 0 0 0 1px rgba(23, 21, 21, 0.04);
+  /* Cards in the message list: a lift in light; dark already lifts them by lightness. */
+  --shadow-card: 0 1px 2px rgba(23, 21, 21, 0.05), 0 1px 0 rgba(23, 21, 21, 0.04);
   --shadow-lg: 0 12px 32px rgba(23, 21, 21, 0.14), 0 0 0 1px rgba(23, 21, 21, 0.06);
   --ring: 0 0 0 2px var(--accent-ring);
   --avatar-edge: var(--ink);
@@ -135,6 +139,7 @@
   --nav-edge: rgba(255, 255, 255, 0.12);
 
   --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.28);
+  --shadow-card: none;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -273,6 +278,7 @@
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
   --shadow-sticker: var(--shadow-sticker);
+  --shadow-card: var(--shadow-card);
 }
 
 /* Named type scale; every line height is a whole pixel. Message bodies use --msg-* instead. */
@@ -433,6 +439,8 @@ html.desktop {
     font-family: var(--font-ui);
     font-size: var(--base-font-size);
     line-height: 1.5;
+    /* A small gap wherever CJK meets Latin letters or digits. */
+    text-autospace: normal;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

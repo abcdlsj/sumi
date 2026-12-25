@@ -21,7 +21,7 @@ export function MessageRefs({
   return (
     <div
       data-message-refs="true"
-      className="mb-2 w-full max-w-[580px] rounded-container border border-line/70 bg-subtle/80 divide-y divide-line/60 overflow-hidden"
+      className="mb-2 w-full max-w-[580px] rounded-container border border-line/70 bg-card shadow-card divide-y divide-line/60 overflow-hidden"
     >
       {refs.map((ref) => (
         <RefRow
