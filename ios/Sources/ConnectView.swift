@@ -5,7 +5,7 @@ enum SumiTheme {
     static let bg = Color(UIColor { t in
         t.userInterfaceStyle == .dark
             ? UIColor(red: 0x15 / 255.0, green: 0x15 / 255.0, blue: 0x14 / 255.0, alpha: 1)
-            : UIColor(red: 0xF7 / 255.0, green: 0xF6 / 255.0, blue: 0xF3 / 255.0, alpha: 1)
+            : UIColor(red: 0xF0 / 255.0, green: 0xEE / 255.0, blue: 0xE8 / 255.0, alpha: 1)
     })
 
     static let panel = Color(UIColor { t in
@@ -17,13 +17,13 @@ enum SumiTheme {
     static let subtle = Color(UIColor { t in
         t.userInterfaceStyle == .dark
             ? UIColor(red: 0x26 / 255.0, green: 0x26 / 255.0, blue: 0x24 / 255.0, alpha: 1)
-            : UIColor(red: 0xF5 / 255.0, green: 0xF4 / 255.0, blue: 0xF1 / 255.0, alpha: 1)
+            : UIColor(red: 0xF0 / 255.0, green: 0xEF / 255.0, blue: 0xEA / 255.0, alpha: 1)
     })
 
     static let line = Color(UIColor { t in
         t.userInterfaceStyle == .dark
             ? UIColor(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xF5 / 255.0, alpha: 0.11)
-            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.12)
+            : UIColor(red: 0x17 / 255.0, green: 0x15 / 255.0, blue: 0x15 / 255.0, alpha: 0.13)
     })
 
     static let lineStrong = Color(UIColor { t in
