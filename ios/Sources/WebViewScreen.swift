@@ -270,6 +270,36 @@ private struct SumiWebView: UIViewRepresentable {
             loadError = nil
         }
 
+        /// WebKit builds navigation errors in its network process, which localizes them to the
+        /// device language (e.g. Chinese) even though the app UI is English. Map the common
+        /// cases to fixed English text instead of using `localizedDescription`.
+        static func loadErrorText(_ error: Error) -> String {
+            let nsErr = error as NSError
+            switch nsErr.domain {
+            case NSURLErrorDomain:
+                switch nsErr.code {
+                case NSURLErrorTimedOut: return "The request timed out."
+                case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Server not found."
+                case NSURLErrorCannotConnectToHost: return "Could not connect to the server."
+                case NSURLErrorNetworkConnectionLost: return "The network connection was lost."
+                case NSURLErrorNotConnectedToInternet: return "No internet connection."
+                case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
+                     NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateNotYetValid,
+                     NSURLErrorServerCertificateHasUnknownRoot:
+                    return "A secure connection to the server could not be made."
+                case NSURLErrorBadServerResponse, NSURLErrorCannotParseResponse, NSURLErrorZeroByteResource:
+                    return "The server sent an invalid response."
+                default: return "Network error (\(nsErr.code))."
+                }
+            case "WebKitErrorDomain":
+                return "The page could not be loaded (WebKit \(nsErr.code))."
+            case NSPOSIXErrorDomain:
+                return "Network error (POSIX \(nsErr.code))."
+            default:
+                return "Connection failed (\(nsErr.domain) \(nsErr.code))."
+            }
+        }
+
         private static func shouldIgnoreNavigationError(_ error: Error) -> Bool {
             let nsErr = error as NSError
             if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
@@ -289,14 +319,14 @@ private struct SumiWebView: UIViewRepresentable {
             if Self.shouldIgnoreNavigationError(error) {
                 return
             }
-            loadError = error.localizedDescription
+            loadError = Self.loadErrorText(error)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             if Self.shouldIgnoreNavigationError(error) {
                 return
             }
-            loadError = error.localizedDescription
+            loadError = Self.loadErrorText(error)
         }
 
         func webView(

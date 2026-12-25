@@ -1085,7 +1085,7 @@ export function AgentForm({
                   return (
                     <div
                       key={tpl.id}
-                      className={`inline-flex items-center h-7 rounded-control border text-footnote transition-colors ${
+                      className={`inline-flex items-center h-7 max-w-full min-w-0 rounded-control border text-footnote transition-colors ${
                         active
                           ? "border-accent text-accent-text bg-accent-soft"
                           : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
@@ -1095,10 +1095,10 @@ export function AgentForm({
                         type="button"
                         onClick={() => applyTemplate(tpl)}
                         title={tpl.role_text || templateDriverSummary(tpl)}
-                        className="h-full pl-2.5 pr-1.5 inline-flex items-center gap-1.5"
+                        className="h-full min-w-0 pl-2.5 pr-1.5 inline-flex items-center gap-1.5"
                       >
-                        <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
-                        <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
+                        <span className="truncate max-w-[140px] shrink-0 font-medium">{tpl.name}</span>
+                        <span className="min-w-0 truncate font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
                       </button>
                       <button
                         type="button"

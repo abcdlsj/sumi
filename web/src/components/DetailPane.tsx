@@ -2378,14 +2378,14 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
                     aria-pressed={active}
                     onClick={() => applyTemplate(tpl)}
                     title={tpl.role_text || templateDriverSummary(tpl)}
-                    className={`h-7 px-2.5 rounded-control border text-footnote inline-flex items-center gap-1.5 transition-colors ${
+                    className={`h-7 max-w-full min-w-0 px-2.5 rounded-control border text-footnote inline-flex items-center gap-1.5 transition-colors ${
                       active
                         ? "border-accent text-accent-text bg-accent-soft"
                         : "border-line text-fg-2 bg-subtle/50 hover:border-line-strong hover:text-fg"
                     }`}
                   >
-                    <span className="truncate max-w-[140px] font-medium">{tpl.name}</span>
-                    <span className="font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
+                    <span className="truncate max-w-[140px] shrink-0 font-medium">{tpl.name}</span>
+                    <span className="min-w-0 truncate font-mono text-label opacity-65">{templateDriverSummary(tpl)}</span>
                   </button>
                 );
               })}
