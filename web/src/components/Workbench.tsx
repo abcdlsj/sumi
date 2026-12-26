@@ -1,3 +1,4 @@
+import type { MessageFocus } from "./useMessagePosition";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -75,7 +76,7 @@ import { AdminPanel, InboxView, TasksView, type AdminTab, type InboxFilter, type
 import { ChannelGroupDialog, JumpDialog, NewChannelDialog, NewSpaceDialog, ShortcutsDialog, type JumpItem } from "./WorkbenchDialogs";
 
 type MainView =
-  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focusMessageID?: string }
+  | { kind: "conversation"; convID: string; archivedConv?: Conversation; focus?: MessageFocus }
   | { kind: "inbox" }
   | { kind: "tasks" }
   | { kind: "artifacts" }
@@ -479,7 +480,7 @@ export function Workbench({
           (cur.kind !== "conversation" || (next.kind === "conversation" && cur.convID === next.convID)) &&
           (cur.kind !== "admin" || (next.kind === "admin" && cur.tab === next.tab));
         if (!same) {
-          h.stack = [...h.stack.slice(0, h.index + 1), next].slice(-30);
+          h.stack = [...h.stack.slice(0, h.index + 1), next.kind === "conversation" ? { ...next, focus: undefined } : next].slice(-30);
           h.index = h.stack.length - 1;
         }
       }
@@ -487,12 +488,33 @@ export function Workbench({
     [spaceSlug],
   );
 
+  const openRelatedDetail = useCallback((next: DetailTarget) => {
+    // A first reply may finish after the reader has already left the pending thread.
+    const promoted = detail?.kind === "thread" && !detail.threadConvID && next.kind === "thread" &&
+      detail.rootMessageID === next.rootMessageID;
+    setDetail((prev) => {
+      if (promoted && prev !== detail) {
+        if (prev?.kind === "task" && prev.returnTo?.rootMessageID === detail.rootMessageID) {
+          return { ...prev, returnTo: next };
+        }
+        return prev;
+      }
+      if (prev?.kind === "thread" && next.kind === "task") {
+        return { ...next, returnTo: { ...prev, focus: undefined } };
+      }
+      return next;
+    });
+  }, [detail]);
   const closeDetail = useCallback(() => {
+    if (detail?.kind === "task" && detail.returnTo) {
+      setDetail(detail.returnTo);
+      return;
+    }
     setDetail(null);
     if (mainView.kind === "conversation") {
       setComposerFocusNonce((n) => n + 1);
     }
-  }, [mainView.kind]);
+  }, [detail, mainView.kind]);
 
   const stepHistory = useCallback(
     (delta: -1 | 1) => {
@@ -501,6 +523,7 @@ export function Workbench({
       if (nextIdx < 0 || nextIdx >= h.stack.length) return;
       h.index = nextIdx;
       const target = h.stack[nextIdx];
+      setDetail((prev) => prev && detailFitsView(prev, target) ? prev : null);
       setMainViewState(target);
       const saved = toSavedMainView(target);
       if (saved) writeLastSpaceView(spaceSlug, saved);
@@ -1015,7 +1038,8 @@ export function Workbench({
       }
       if ((e.metaKey && e.key === "[") || (!isMacPlatform() && e.altKey && e.key === "ArrowLeft")) {
         e.preventDefault();
-        stepHistory(-1);
+        if (detail?.kind === "task" && detail.returnTo) closeDetail();
+        else stepHistory(-1);
         return;
       }
       if ((e.metaKey && e.key === "]") || (!isMacPlatform() && e.altKey && e.key === "ArrowRight")) {
@@ -1097,7 +1121,7 @@ export function Workbench({
 
   const handleOpenConversation = useCallback(
     (id: string, focusMessageID?: string) => {
-      setMainView({ kind: "conversation", convID: id, focusMessageID });
+      setMainView({ kind: "conversation", convID: id, focus: focusMessageID ? { id: focusMessageID } : undefined });
     },
     [setMainView],
   );
@@ -1175,7 +1199,7 @@ export function Workbench({
       if (detail?.kind === "artifact" && detail.fromChannelID) {
         setDetail({ kind: "channel_artifacts", convID: detail.fromChannelID });
       } else {
-        setDetail(null);
+        closeDetail();
       }
     },
     underlayRef: showMobileChat ? mobileChatRef : mobileHomeRef,
@@ -1660,7 +1684,7 @@ export function Workbench({
                   spaceSlug={spaceSlug}
                   boot={boot}
                   conv={activeConv}
-                  focusMessageID={mainView.focusMessageID}
+                  focus={mainView.focus}
                   activeDetail={detail}
                   covered={Boolean(detail)}
                   onOpenDetail={setDetail}
@@ -1689,7 +1713,7 @@ export function Workbench({
                   boot={boot}
                   target={detail}
                   onClose={closeDetail}
-                  onSelectTarget={setDetail}
+                  onSelectTarget={openRelatedDetail}
                   onOpenConversation={(id, messageID) => {
                     setDetail(null);
                     handleOpenConversation(id, messageID);
@@ -2253,7 +2277,7 @@ export function Workbench({
                 spaceSlug={spaceSlug}
                 boot={boot}
                 conv={deferredActiveConv}
-                focusMessageID={deferredMainView.focusMessageID}
+                focus={deferredMainView.focus}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
                 covered={threadCoversMain}
@@ -2370,7 +2394,7 @@ export function Workbench({
                 expanded={detailIsCompact ? false : detailExpanded}
                 onToggleExpand={detailIsCompact || (threadCoversMain && !detailExpanded) ? undefined : toggleDetailExpanded}
                 onClose={closeDetail}
-                onSelectTarget={setDetail}
+                onSelectTarget={openRelatedDetail}
                 onOpenConversation={(id, messageID) => {
                   if (threadCoversMain) setDetail(null);
                   handleOpenConversation(id, messageID);
@@ -2507,13 +2531,16 @@ export function Workbench({
         channels={boot.conversations.filter((c) => (c.kind === "public" || c.kind === "private") && !c.archived_at)}
         members={boot.members}
         onSelectArtifactHit={(hit) => {
+          setExpandedArtifactID(null);
           setDetail({ kind: "artifact", artifactID: hit.artifact_id });
         }}
         onSelectMessageHit={(hit: SearchHit) => {
+          const focus = { id: hit.message_id, seq: hit.seq };
+          setExpandedArtifactID(null);
           if (hit.conversation_kind === "artifact" && hit.artifact_id) {
-            setDetail({ kind: "artifact", artifactID: hit.artifact_id });
+            setDetail({ kind: "artifact", artifactID: hit.artifact_id, focus });
           } else if (hit.conversation_kind === "task" && hit.task_id) {
-            setDetail({ kind: "task", taskID: hit.task_id });
+            setDetail({ kind: "task", taskID: hit.task_id, focus });
           } else if (hit.conversation_kind === "thread") {
             if (hit.parent_conversation_id) {
               setMainView({ kind: "conversation", convID: hit.parent_conversation_id });
@@ -2521,11 +2548,13 @@ export function Workbench({
             setDetail({
               kind: "thread",
               threadConvID: hit.conversation_id,
+              focus,
               rootMessageID: hit.root_message_id ?? "",
               parentSlug: hit.parent_slug ?? "",
             });
           } else {
-            setMainView({ kind: "conversation", convID: hit.conversation_id, focusMessageID: hit.message_id });
+            if (mobile || threadCoversMain) setDetail(null);
+            setMainView({ kind: "conversation", convID: hit.conversation_id, focus });
           }
         }}
         items={dialog !== "jump" ? [] : [

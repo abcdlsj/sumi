@@ -334,7 +334,7 @@ describe("composer", () => {
     expect(screen.queryByLabelText("Remove quote from Sam")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(listOutboxMessages("studio", conv.id)).toHaveLength(0));
-    expect(api.sendMessage).toHaveBeenLastCalledWith("studio", conv.id, "reply", undefined, [], ["msg:1@2:4"]);
+    expect(api.sendMessage).toHaveBeenLastCalledWith("studio", conv.id, "reply", undefined, [], ["msg:1@2:4"], expect.any(String));
   });
 
   it("quotes a whole message from the menu and removes it without changing the draft", async () => {
@@ -422,7 +422,7 @@ describe("@mention autocomplete", () => {
     expect(box.value).toBe("有时候");
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("studio", conv.id, "有时候", undefined, [], undefined));
+    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("studio", conv.id, "有时候", undefined, [], undefined, expect.any(String)));
   });
 });
 
@@ -730,7 +730,7 @@ describe("live agent status and DM header details", () => {
       const blurSpy = vi.spyOn(box, "blur");
       fireEvent.click(sendBtn);
 
-      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("studio", "conv-eng", "Hello mobile", undefined, [], undefined));
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("studio", "conv-eng", "Hello mobile", undefined, [], undefined, expect.any(String)));
       expect(blurSpy).toHaveBeenCalledTimes(1);
     } finally {
       window.matchMedia = origMatchMedia;
@@ -907,4 +907,63 @@ describe("live agent status and DM header details", () => {
       HTMLElement.prototype.scrollIntoView = origScrollIntoView;
     }
   });
+});
+
+it("only clears the submitted attachments and text, even if the response is delayed", async () => {
+  let finish!: (value: { message: Message }) => void;
+  const sent = vi.mocked(api.sendMessage).mockReturnValueOnce(new Promise((r) => { finish = r; }));
+  restoreDrafts({ [conv.id]: { text: "send with file", replyTo: null, attachments: [{
+    id: "attachment", space_id: "s", name: "sample.zip", media_type: "application/zip", size_bytes: 24, created_at: "", uploader_member_id: lisi.id,
+  }] } });
+  renderView();
+  const box = await screen.findByRole("textbox", { name: "Message #engineering" }) as HTMLTextAreaElement;
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(box.value).toBe("");
+  fireEvent.change(box, { target: { value: "second" } });
+  await act(async () => finish({ message: msg(3, lisi) }));
+  expect(box.value).toBe("second");
+  expect(readAllDrafts()[conv.id].text).toBe("second");
+  expect(sent.mock.calls[0][4]).toEqual(["attachment"]);
+});
+
+it("loads the older page for a global search hit and highlights it", async () => {
+  vi.mocked(api.listMessages).mockImplementation(async (_s, _id, _mark, opts) => ({
+    messages: opts?.beforeSeq ? [msg(1)] : [msg(101)], read_seq: 101, following: true, has_more: !opts?.beforeSeq,
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={qc}>
+      <ConversationView spaceSlug="studio" boot={boot} conv={conv} onOpenDetail={vi.fn()} focus={{ id: "msg-1", seq: 1 }} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(container.querySelector('[data-message-id="msg-1"] article.bg-accent-soft')).toBeTruthy());
+  expect(api.listMessages).toHaveBeenCalledWith("studio", conv.id, false, expect.objectContaining({ beforeSeq: 101 }));
+});
+
+it("collapses secondary tools based on the chat column, leaving search in reach", async () => {
+  let resize: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private cb: () => void) {}
+    observe(el: HTMLElement) { if (el.tagName === "HEADER") resize = this.cb; }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    const { container } = renderView();
+    await screen.findByText("message 2");
+    const header = container.querySelector("header")!;
+    Object.defineProperty(header, "clientWidth", { value: 360, configurable: true });
+    act(() => resize?.());
+    expect(screen.getByRole("heading", { name: "engineering" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Search in conversation/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Channel threads" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Channel actions" }));
+    expect(await screen.findByRole("menuitem", { name: /Threads/ })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    Object.defineProperty(header, "clientWidth", { value: 750 });
+    act(() => resize?.());
+    expect(screen.getByRole("button", { name: "Channel threads" })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

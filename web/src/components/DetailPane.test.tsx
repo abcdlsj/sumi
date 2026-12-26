@@ -213,7 +213,7 @@ describe("TaskDetail", () => {
     expect(document.activeElement).toBe(box);
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("s", "conv-task", "first line", undefined, []));
+    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("s", "conv-task", "first line", undefined, [], undefined, expect.any(String)));
     await waitFor(() => expect(box.value).toBe(""));
     expect(document.activeElement).toBe(box);
   });
@@ -1358,5 +1358,41 @@ describe("detailFitsView", () => {
     expect(detailFitsView(thread, { kind: "conversation", convID: "c1" }, "c1")).toBe(true);
     expect(detailFitsView(thread, { kind: "conversation", convID: "c2" }, "c1")).toBe(false);
     expect(detailFitsView({ ...thread, fromChannelID: "c1" }, { kind: "conversation", convID: "c1" })).toBe(true);
+  });
+});
+
+describe("submitted replies", () => {
+  it("keeps new text when a pending reply fails, even across a close and retry", async () => {
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [reply(1)], read_seq: 0, following: true });
+    let reject!: (e: Error) => void;
+    const send = vi.mocked(api.sendMessage).mockReturnValueOnce(new Promise((_r, fail) => { reject = fail; }));
+    const target = { kind: "thread" as const, threadConvID: "retry-thread", rootMessageID: "mr", parentSlug: "general" };
+    const panel = renderPane(target);
+    const box = screen.getByRole("textbox", { name: "Reply in thread…" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "submitted" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(box.value).toBe("");
+    fireEvent.change(box, { target: { value: "not submitted" } });
+    await act(async () => reject(new Error("offline")));
+    expect(box.value).toBe("not submitted");
+    panel.unmount();
+    renderPane(target);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Not sent")).toBeNull());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+    expect(send.mock.calls[1][6]).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Reply in thread…" }) as HTMLTextAreaElement).value).toBe("not submitted");
+  });
+
+  it("fetches and highlights a search hit before the live thread tail", async () => {
+    const older = reply(3);
+    const list = vi.spyOn(api, "listMessages").mockImplementation(async (_slug, _id, _mark, opts) => ({
+      messages: opts?.beforeSeq ? [older] : [reply(105)], read_seq: 0, following: true, has_more: !opts?.beforeSeq,
+    }));
+    const { container } = renderPane({ kind: "thread", threadConvID: "th-search", rootMessageID: "m0", parentSlug: "general",
+      focus: { id: older.id, seq: older.seq } });
+    await waitFor(() => expect(container.querySelector('[data-thread-msg-id="tr-3"]')?.classList.contains("bg-accent-soft")).toBe(true));
+    expect(list).toHaveBeenCalledWith("s", "th-search", false, expect.objectContaining({ beforeSeq: 105 }));
   });
 });

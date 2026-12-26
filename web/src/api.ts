@@ -924,9 +924,11 @@ export const api = {
     reply_to_message_id?: string,
     attachment_ids?: string[],
     refs?: string[],
+    idempotencyKey?: string,
   ) =>
     request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/messages`, {
       method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify({ body_markdown, reply_to_message_id, attachment_ids, refs }),
     }),
   addReaction: (spaceSlug: string, messageID: string, emoji: ReactionEmoji) =>

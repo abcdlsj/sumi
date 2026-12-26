@@ -73,3 +73,45 @@ describe("JumpDialog search", () => {
     expect(document.body.textContent).toContain("抓羊楼层的接口");
   });
 });
+
+describe("global search selection", () => {
+  it("drops stale rows immediately, ignores IME Enter, and only follows the current query", async () => {
+    vi.useFakeTimers();
+    const first = hit;
+    const second = { ...hit, message_id: "m-2", snippet: "second result" };
+    const pick = vi.fn();
+    vi.spyOn(api, "searchMessages").mockResolvedValueOnce({ hits: [first] }).mockResolvedValue({ hits: [second] });
+    render(<JumpDialog open onClose={vi.fn()} items={[]} spaceSlug="s" onSelectMessageHit={pick} />);
+    const input = screen.getByRole("textbox");
+    const change = (value: string) => fireEvent.change(input, { target: { value } });
+    change("first");
+    await act(async () => { vi.advanceTimersByTime(130); });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(pick).not.toHaveBeenCalled();
+    change("other");
+    expect(screen.queryByText(first.snippet)).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    change("second");
+    await act(async () => { vi.advanceTimersByTime(130); });
+    expect(pick).not.toHaveBeenCalled();
+    change("result");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(pick).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(130); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith(second);
+  });
+
+  it("distinguishes errors from an empty result and retries the same filters", async () => {
+    vi.useFakeTimers();
+    const search = vi.spyOn(api, "searchMessages").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ hits: [] });
+    render(<JumpDialog open onClose={vi.fn()} items={[]} spaceSlug="s" onSelectMessageHit={vi.fn()} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "query" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Messages" }));
+    await act(async () => { vi.advanceTimersByTime(130); });
+    expect(screen.queryByText("No matches")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await act(async () => { vi.advanceTimersByTime(130); });
+    expect(search).toHaveBeenLastCalledWith("s", "query", { scope: "messages", limit: 8 });
+    expect(screen.getByText("No matches")).toBeTruthy();
+  });
+});

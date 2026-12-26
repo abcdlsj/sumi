@@ -1,3 +1,4 @@
+import { useSearchResults } from "./useSearchResults";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, Hash, Keyboard, Loader2, Lock, MessageSquare, Search } from "lucide-react";
@@ -285,19 +286,12 @@ export function JumpDialog({
   const [scope, setScope] = useState<"all" | "messages" | "artifacts" | "jump">("all");
   const [channelID, setChannelID] = useState("");
   const [authorID, setAuthorID] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [artifactHits, setArtifactHits] = useState<ArtifactSearchHit[]>([]);
-  const [searching, setSearching] = useState(false);
+  const results = useSearchResults({
+    open: open && !!(onSelectMessageHit || onSelectArtifactHit), spaceSlug, term: q.trim(), scope, channelID, authorID,
+  });
+  const { hits, artifacts: artifactHits, searching } = results;
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pickedRef = useRef(false);
-  // Results per query+filters for this open session, so retyping or backspacing is instant.
-  const searchCache = useRef(new Map<string, { hits: SearchHit[]; artifacts: ArtifactSearchHit[] }>());
-  // Parents pass fresh callbacks on every render (a busy workspace re-renders several times a
-  // second). Only whether a handler exists may restart the search, never its identity, or each
-  // re-render would cancel the request in flight and results would never arrive.
-  const canSearchMessages = Boolean(onSelectMessageHit);
-  const canSearchArtifacts = Boolean(onSelectArtifactHit);
-
   useEffect(() => {
     if (open) {
       pickedRef.current = false;
@@ -306,64 +300,8 @@ export function JumpDialog({
       setScope("all");
       setChannelID("");
       setAuthorID("");
-      setHits([]);
-      setArtifactHits([]);
-      setSearching(false);
-      searchCache.current.clear();
     }
   }, [open]);
-
-  useEffect(() => {
-    const term = q.trim();
-    if (!open || !spaceSlug || scope === "jump" || (!canSearchMessages && !canSearchArtifacts) || term.length < 2) {
-      setHits([]);
-      setArtifactHits([]);
-      setSearching(false);
-      return;
-    }
-    const apiScope = scope === "messages" ? "messages" : scope === "artifacts" ? "artifacts" : "all";
-    const opts: { conversationID?: string; authorMemberID?: string; scope?: "all" | "messages" | "artifacts"; limit: number } = { limit: 8 };
-    if (channelID) opts.conversationID = channelID;
-    if (authorID && apiScope !== "artifacts") opts.authorMemberID = authorID;
-    if (apiScope !== "all") opts.scope = apiScope;
-    const cacheKey = JSON.stringify([term, opts]);
-    const cached = searchCache.current.get(cacheKey);
-    if (cached) {
-      setHits(cached.hits);
-      setArtifactHits(cached.artifacts);
-      setSearching(false);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const timer = window.setTimeout(() => {
-      void api
-        .searchMessages(spaceSlug, term, opts)
-        .then((res) => {
-          const next = {
-            hits: apiScope === "artifacts" ? [] : (res.hits ?? []),
-            artifacts: apiScope === "messages" ? [] : (res.artifacts ?? []),
-          };
-          searchCache.current.set(cacheKey, next);
-          if (cancelled) return;
-          setHits(next.hits);
-          setArtifactHits(next.artifacts);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setHits([]);
-            setArtifactHits([]);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-    }, 120);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, q, spaceSlug, scope, channelID, authorID, canSearchMessages, canSearchArtifacts]);
 
   const filtered = useMemo(() => {
     if (scope === "messages" || scope === "artifacts") return [];
@@ -393,6 +331,7 @@ export function JumpDialog({
   }, [open, sel]);
 
   const pick = (i: number) => {
+    results.cancelEnter();
     if (i < filtered.length) {
       const it = filtered[i];
       if (!it) return;
@@ -417,6 +356,7 @@ export function JumpDialog({
     onSelectArtifactHit?.(artHit);
   };
 
+  results.onReady.current = () => { if (totalCount > 0) pick(0); };
   const hasFilters = Boolean(channelID || authorID || scope !== "all");
 
   return (
@@ -431,7 +371,9 @@ export function JumpDialog({
             setQ(e.target.value);
             setSel(0);
           }}
+          onCompositionStart={results.cancelEnter}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setSel((s) => (totalCount ? (s + 1) % totalCount : 0));
@@ -440,7 +382,8 @@ export function JumpDialog({
               setSel((s) => (totalCount ? (s - 1 + totalCount) % totalCount : 0));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              pick(sel);
+              if (searching && !totalCount) results.waitForEnter();
+              else pick(sel);
             }
           }}
           placeholder="Search channels, agents, tasks, artifacts, or messages…"
@@ -528,7 +471,13 @@ export function JumpDialog({
         </div>
       )}
       <div className="max-h-[400px] overflow-y-auto scroll-thin p-2">
-        {totalCount === 0 && !searching ? (
+        {results.failed && (
+          <div role="alert" className="px-3 py-2 flex items-center justify-between gap-3 text-footnote text-fg-2">
+            Couldn't search messages or documents.
+            <button type="button" onClick={results.retry} className="font-semibold text-accent-text hover:underline">Retry</button>
+          </div>
+        )}
+        {totalCount === 0 && !searching && !results.failed ? (
           <div className="py-10 text-center text-callout text-fg-3">No matches</div>
         ) : (
           <>

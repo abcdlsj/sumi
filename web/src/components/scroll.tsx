@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { ArrowDown, Loader2 } from "lucide-react";
 import { api, type AgentReadProgress, type Message } from "../api";
 import { takePendingScrollRestore } from "../updateHandoff";
+import { useToast } from "./ui";
 
 export interface MessagePage {
   messages: Message[];
@@ -105,6 +106,11 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
   const syncScrollTop = useCallback((el: HTMLElement) => {
     lastTop.current = el.scrollTop;
     lastClientHeight.current = el.clientHeight;
+    moved.current = true;
+    const distance = distanceFromEnd(el);
+    pinned.current = distance < NEAR_END_PX;
+    setFarFromEnd(distance > JUMP_TO_LATEST_PX);
+    if (pinned.current) setNewCount(0);
   }, []);
 
   const jumpToEnd = useCallback(() => {
@@ -226,7 +232,7 @@ export function useStickToBottom({ streamKey, count, lastSeq, lastId, anchorId }
     if (content) observer.current.observe(content);
     watched.current = content;
   }, [streamKey, count]);
-  useEffect(() => () => observer.current?.disconnect(), []);
+  useEffect(() => () => { observer.current?.disconnect(); watched.current = null; }, []);
 
   return { ref, onScroll, newCount, farFromEnd, jumpToEnd, syncScrollTop };
 }
@@ -277,6 +283,7 @@ export function useOlderMessages({
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onAdjustScroll?: (el: HTMLElement) => void;
 }) {
+  const toast = useToast();
   const [older, setOlder] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
@@ -284,8 +291,8 @@ export function useOlderMessages({
   const activeConvRef = useRef(convID);
   activeConvRef.current = convID;
 
-  useEffect(() => {
-    setOlder([]);
+  useLayoutEffect(() => {
+    setOlder((prev) => prev.length ? [] : prev);
     setHasOlder(null);
     setLoading(false);
     pendingHeight.current = null;
@@ -330,36 +337,43 @@ export function useOlderMessages({
         return [...page.messages.filter((m) => !seen.has(m.id)), ...prev];
       });
       setHasOlder(Boolean(page.has_more));
+    } catch {
+      if (activeConvRef.current === requestConvID) toast("Couldn’t load earlier messages. Try again.", "error");
     } finally {
       if (activeConvRef.current === requestConvID) setLoading(false);
     }
-  }, [spaceSlug, convID, loading, hasMore, messages, scrollRef]);
+  }, [spaceSlug, convID, loading, hasMore, messages, scrollRef, toast]);
 
-  /** Loads older pages until `targetSeq` is in the loaded window (bounded to 12 pages). */
+  const generation = useRef(0);
+  useLayoutEffect(() => () => { generation.current++; }, [convID]);
+
+  /** Maintain one continuous history when a jump reaches beyond the live tail. */
   const ensureSeqLoaded = useCallback(
     async (targetSeq: number) => {
       if (!convID || targetSeq <= 0) return;
       const cur = messagesRef.current;
       if (!cur || cur.length === 0 || cur[0].seq <= targetSeq || !hasMoreRef.current) return;
       const requestConvID = convID;
+      const request = ++generation.current;
       let cursorSeq = cur[0].seq;
       let more: boolean = hasMoreRef.current;
-      const fetched: Message[] = [];
+      const pages: Message[][] = [];
       setLoading(true);
       try {
-        for (let i = 0; i < 12 && more && cursorSeq > targetSeq; i++) {
-          const page = await api.listMessages(spaceSlug, requestConvID, false, { beforeSeq: cursorSeq });
-          if (activeConvRef.current !== requestConvID) return;
-          if (page.messages.length === 0) {
+        while (more && cursorSeq > targetSeq) {
+          const page = await api.listMessages(spaceSlug, requestConvID, false, { beforeSeq: cursorSeq, limit: 200 });
+          if (activeConvRef.current !== requestConvID || generation.current !== request) return;
+          if (!page.messages.length || page.messages[0].seq >= cursorSeq) {
             more = false;
             break;
           }
-          fetched.unshift(...page.messages);
+          pages.push(page.messages);
           cursorSeq = page.messages[0].seq;
           more = Boolean(page.has_more);
         }
         if (activeConvRef.current !== requestConvID) return;
-        if (fetched.length > 0) {
+        if (pages.length > 0) {
+          const fetched = pages.reverse().flat();
           if (scrollRef.current) pendingHeight.current = scrollRef.current.scrollHeight;
           setOlder((prev) => {
             const seen = new Set(prev.map((m) => m.id));
@@ -375,7 +389,7 @@ export function useOlderMessages({
           setHasOlder(more);
         }
       } finally {
-        if (activeConvRef.current === requestConvID) setLoading(false);
+        if (activeConvRef.current === requestConvID && request === generation.current) setLoading(false);
       }
     },
     [spaceSlug, convID, scrollRef],

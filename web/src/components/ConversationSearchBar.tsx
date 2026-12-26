@@ -1,6 +1,7 @@
+import { useSearchResults } from "./useSearchResults";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Search, X } from "lucide-react";
-import { api, formatClock, formatDay, type SearchHit } from "../api";
+import { formatClock, formatDay, type SearchHit } from "../api";
 import { IconButton } from "./ui";
 
 function HighlightSnippet({ text, query }: { text: string; query: string }) {
@@ -49,9 +50,8 @@ export function ConversationSearchBar({
   onClear?: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [settledQuery, setSettledQuery] = useState("");
+  const results = useSearchResults({ open, spaceSlug, term: query.trim(), channelID: convID, local: true });
+  const { hits, searching } = results;
   const [activeIndex, setActiveIndex] = useState(-1);
   const [resultsOpen, setResultsOpen] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -62,9 +62,6 @@ export function ConversationSearchBar({
   // Reset state when switching conversations or closing.
   useEffect(() => {
     setQuery("");
-    setHits([]);
-    setSearching(false);
-    setSettledQuery("");
     setActiveIndex(-1);
     setResultsOpen(true);
   }, [convID]);
@@ -78,43 +75,10 @@ export function ConversationSearchBar({
   }, [open, focusNonce]);
 
   useEffect(() => {
-    if (!open) return;
-    const q = query.trim();
-    if (!q) {
-      setHits([]);
-      setSearching(false);
-      setSettledQuery("");
-      setActiveIndex(-1);
-      onClearRef.current?.();
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const timer = window.setTimeout(() => {
-      void api
-        .searchMessages(spaceSlug, q, { conversationID: convID, limit: 50 })
-        .then((res) => {
-          if (cancelled) return;
-          const list = res.hits ?? [];
-          setHits(list);
-          setSettledQuery(q);
-          setSearching(false);
-          setResultsOpen(true);
-          setActiveIndex(-1);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setHits([]);
-          setSettledQuery(q);
-          setSearching(false);
-          setActiveIndex(-1);
-        });
-    }, 150);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, query, spaceSlug, convID]);
+    setActiveIndex(-1);
+    setResultsOpen(true);
+    if (open && !query.trim()) onClearRef.current?.();
+  }, [query, open]);
 
   useEffect(() => {
     if (activeIndex < 0) return;
@@ -130,8 +94,9 @@ export function ConversationSearchBar({
     onJumpToHit(hits[wrapped]);
   };
 
+  results.onReady.current = () => selectIndex(0);
   const trimmed = query.trim();
-  const showNoMatches = trimmed.length > 0 && !searching && settledQuery === trimmed && hits.length === 0;
+  const showNoMatches = trimmed.length > 0 && !searching && !results.failed && hits.length === 0;
   const showList = resultsOpen && trimmed.length > 0 && hits.length > 0;
 
   return (
@@ -150,7 +115,9 @@ export function ConversationSearchBar({
             setQuery(e.target.value);
             setResultsOpen(true);
           }}
+          onCompositionStart={results.cancelEnter}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
@@ -159,6 +126,7 @@ export function ConversationSearchBar({
             }
             if (e.key === "Enter") {
               e.preventDefault();
+              if (searching) return results.waitForEnter();
               if (hits.length === 0) return;
               if (activeIndex < 0) {
                 selectIndex(0);
@@ -203,8 +171,6 @@ export function ConversationSearchBar({
             label="Clear search"
             onClick={() => {
               setQuery("");
-              setHits([]);
-              setSettledQuery("");
               setActiveIndex(-1);
               onClearRef.current?.();
               inputRef.current?.focus();
@@ -235,6 +201,12 @@ export function ConversationSearchBar({
           </IconButton>
         </div>
       </div>
+      {results.failed && (
+        <div role="alert" className="px-4 pb-2 flex items-center gap-2 text-footnote text-fg-2">
+          Search failed.
+          <button type="button" className="font-semibold text-accent-text hover:underline" onClick={results.retry}>Retry</button>
+        </div>
+      )}
       {showList && (
         <div
           role="listbox"

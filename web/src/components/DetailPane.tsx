@@ -1,3 +1,4 @@
+import { useMessagePosition, type MessageFocus } from "./useMessagePosition";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, Quote, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
@@ -6,7 +7,8 @@ import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCach
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, resumeLabel, stripMarkdownPreview, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
-import { formatQuoteMarkdown } from "./SelectionQuote";
+import { submissionID, useSubmission } from "./SubmittedMessage";
+import { formatQuoteMarkdown, type SelectionCapture } from "./SelectionQuote";
 import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
@@ -34,18 +36,23 @@ import { MessageBody } from "./MessageBody";
 import { MessageRefs, MessageTaskLinks } from "./MessageRefs";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { MessageReactions, ReactionPickerButton, useReactionToggle } from "./Reactions";
-import { mergeMessageIntoCache, NewMessagesPill, useStickToBottom } from "./scroll";
+import { mergeMessageIntoCache, NewMessagesPill, useStickToBottom, useOlderMessages, LoadEarlierButton } from "./scroll";
 import { DetailSkeleton, MessageListSkeleton } from "./Skeletons";
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Segmented, Select, TaskStatusIcon, taskStatusLabel, useAction, useToast, type SelectOption } from "./ui";
 
+type ThreadTarget = {
+  kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string;
+  fromChannelID?: string; pendingRoot?: Message; focus?: MessageFocus;
+};
+
 export type DetailTarget =
-  | { kind: "task"; taskID: string }
-  | { kind: "artifact"; artifactID: string; fromChannelID?: string }
+  | { kind: "task"; taskID: string; returnTo?: ThreadTarget; focus?: MessageFocus }
+  | { kind: "artifact"; artifactID: string; fromChannelID?: string; focus?: MessageFocus }
   /**
    * `threadConvID` is empty when replying to a message that has no thread yet: the pane shows
    * `pendingRoot` and the first reply creates the thread.
    */
-  | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string; fromChannelID?: string; pendingRoot?: Message }
+  | ThreadTarget
   | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory" | "extensions"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
   | { kind: "members"; convID: string }
@@ -367,6 +374,8 @@ export function ReplyBox({
   members,
   selfID,
   quoteRef,
+  annotation,
+  onSubmitAnnotation,
   focusNonce,
   autoFocus = false,
   onEscapeEmpty,
@@ -378,10 +387,12 @@ export function ReplyBox({
   members: Member[];
   selfID: string;
   quoteRef?: React.MutableRefObject<((text: string) => void) | null>;
+  annotation?: SelectionCapture | null;
+  onSubmitAnnotation?: () => void;
   focusNonce?: number;
   autoFocus?: boolean;
   onEscapeEmpty?: () => void;
-  onSend: (body: string, attachmentIDs: string[]) => Promise<void>;
+  onSend: (body: string, attachmentIDs: string[], id: string, annotation?: SelectionCapture) => Promise<void>;
 }) {
   const [reply, setReply] = useState(() => {
     if (!draftKey) return "";
@@ -392,7 +403,8 @@ export function ReplyBox({
   passagesRef.current = passages;
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
-  const { busy, run } = useAction();
+  const { busy, status, submit: submitMessage } = useSubmission(`${spaceSlug}:${selfID}:${draftKey}`,
+    (message) => onSend(message.body, message.attachmentIDs, message.id, message.annotation));
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const composingRef = useRef(false);
   const replyRef = useRef(reply);
@@ -488,20 +500,23 @@ export function ReplyBox({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [reply]);
 
-  async function submit(e?: FormEvent) {
+  function submit(e?: FormEvent) {
     e?.preventDefault();
     const rawBody = textRef.current?.value ?? reply;
-    if ((!rawBody.trim() && !passages.length && draft.ids.length === 0) || draft.uploading || busy) return;
-    if (mobile) textRef.current?.blur();
+    if (composingRef.current || (!rawBody.trim() && !passages.length && !draft.ids.length) || draft.uploading || busy) return;
     const body = (passages.map(formatQuoteMarkdown).join("") + rawBody.trim()).trim();
-    const ok = await run(() => onSend(body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
-    if (ok) {
-      setPassages([]);
-      setReplyValue("");
-      draft.clear();
-      mentions.close();
-      if (!mobile) textRef.current?.focus();
-    }
+    const message = {
+      id: submissionID(), body: body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`,
+      attachmentIDs: draft.ids, annotation: annotation ?? undefined,
+    };
+    setPassages([]);
+    if (annotation) onSubmitAnnotation?.();
+    setReplyValue("");
+    draft.clear();
+    mentions.close();
+    if (mobile) textRef.current?.blur();
+    else textRef.current?.focus();
+    void submitMessage(message);
   }
 
   const mobile = useIsMobile();
@@ -515,6 +530,7 @@ export function ReplyBox({
         data-dragging={draft.dragging || undefined}
       >
         <MentionPopup picker={mentions} />
+        {status}
         {passages.length > 0 && (
           <div className="flex flex-col items-start gap-1 px-2 pt-2 max-h-[30dvh] overflow-y-auto">
             {passages.map((text, i) => (
@@ -649,6 +665,7 @@ export function DetailPane({
         <ArtifactDetail
           spaceSlug={spaceSlug}
           artifactID={target.artifactID}
+          focus={target.focus}
           boot={boot}
           mode="pane"
           onBack={
@@ -667,6 +684,8 @@ export function DetailPane({
           spaceSlug={spaceSlug}
           boot={boot}
           taskID={target.taskID}
+          focus={target.focus}
+          backToThread={!!target.returnTo}
           onClose={onClose}
           onSelectTarget={onSelectTarget}
           onOpenConversation={onOpenConversation}
@@ -678,6 +697,7 @@ export function DetailPane({
           spaceSlug={spaceSlug}
           boot={boot}
           threadConvID={target.threadConvID}
+          focus={target.focus}
           rootMessageID={target.rootMessageID}
           pendingRoot={target.pendingRoot}
           parentSlug={target.parentSlug}
@@ -1596,6 +1616,8 @@ function TaskDetail({
   spaceSlug,
   boot,
   taskID,
+  focus,
+  backToThread,
   onClose,
   onSelectTarget,
   onOpenConversation,
@@ -1604,6 +1626,8 @@ function TaskDetail({
   spaceSlug: string;
   boot: BootstrapData;
   taskID: string;
+  focus?: MessageFocus;
+  backToThread: boolean;
   onClose: () => void;
   onSelectTarget: (t: DetailTarget) => void;
   onOpenConversation?: (convID: string, focusMessageID?: string) => void;
@@ -1614,6 +1638,7 @@ function TaskDetail({
   const spellCheck = useSpellCheckAttr();
   const [editing, setEditing] = useState(false);
   const [detailsCollapsed, setDetailsCollapsed] = useTaskDetailsCollapsed();
+  const mobile = useIsMobile();
   const [editTitle, setEditTitle] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
@@ -1626,8 +1651,7 @@ function TaskDetail({
     refetchOnMount: "always",
   });
   const reactions = useReactionToggle(spaceSlug, task?.conversation_id, undefined, boot.current_member.id);
-  const taskHistory = msgsQ.data?.messages.filter((m) => m.action_kind === "task_event");
-  const taskMsgs = msgsQ.data?.messages.filter((m) => m.action_kind !== "task_event");
+  const tail = msgsQ.data?.messages;
   const taskConvID = task?.conversation_id;
   const taskInInbox = Boolean(taskConvID && boot.inbox.some((i) => i.conversation_id === taskConvID));
   useEffect(() => {
@@ -1639,12 +1663,23 @@ function TaskDetail({
     void qc.invalidateQueries({ queryKey: ["tasks", spaceSlug] });
     void qc.invalidateQueries({ queryKey: ["me"] });
   }, [taskConvID, taskInInbox, msgsQ.isFetchedAfterMount, msgsQ.isFetching, qc, spaceSlug]);
-  const lastTaskMsg = taskMsgs && taskMsgs.length > 0 ? taskMsgs[taskMsgs.length - 1] : undefined;
+  const liveReplies = tail?.filter((m) => m.action_kind !== "task_event");
+  const lastTaskMsg = liveReplies?.at(-1);
   const stream = useStickToBottom({
     streamKey: task?.conversation_id ?? taskID,
-    count: taskMsgs?.length ?? 0,
+    count: liveReplies?.length ?? 0,
     lastSeq: lastTaskMsg?.seq,
     lastId: lastTaskMsg?.id,
+  });
+  const history = useOlderMessages({
+    spaceSlug, convID: taskConvID, latest: tail, latestHasMore: msgsQ.data?.has_more,
+    scrollRef: stream.ref, onAdjustScroll: stream.syncScrollTop,
+  });
+  const taskHistory = history.messages?.filter((m) => m.action_kind === "task_event");
+  const taskMsgs = history.messages?.filter((m) => m.action_kind !== "task_event");
+  const position = useMessagePosition({
+    scrollRef: stream.ref, messages: history.messages, focus, ensureSeqLoaded: history.ensureSeqLoaded,
+    sync: stream.syncScrollTop, failed: msgsQ.isError,
   });
   const members = useMentionMembers(spaceSlug, boot, task?.conversation_id ?? task?.channel_id);
 
@@ -1737,6 +1772,7 @@ function TaskDetail({
           ) : undefined
         }
       >
+        {backToThread && !mobile && <IconButton label="Back to thread" onClick={onClose}><ArrowLeft /></IconButton>}
         <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
         <span className="tabular font-semibold text-fg shrink-0">#{task.number}</span>
         <span aria-hidden className="text-fg-4">/</span>
@@ -1983,6 +2019,7 @@ function TaskDetail({
 
       <div className="relative flex-1 min-h-0">
         <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin px-5 pt-2 pb-4 space-y-4">
+          <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
           {task.conversation_id && msgsQ.isLoading ? (
             <MessageListSkeleton rows={3} compact />
           ) : task.conversation_id && msgsQ.isError && !msgsQ.data ? (
@@ -1996,7 +2033,8 @@ function TaskDetail({
             <p className="pt-1 text-footnote text-fg-3">No replies yet. Add a note or mention someone below.</p>
           ) : (
             taskMsgs.map((m) => (
-              <div key={m.id} data-task-msg-id={m.id}>
+              <div key={m.id} data-task-msg-id={m.id} data-stream-id={m.id} data-stream-seq={m.seq}
+                className={position.highlighted === m.id ? "rounded-container bg-accent-soft" : undefined}>
                 <CompactMessage
                   m={m}
                   spaceSlug={spaceSlug}
@@ -2011,9 +2049,7 @@ function TaskDetail({
                       onOpenConversation?.(ref.conversation_id, ref.id);
                       return;
                     }
-                    document
-                      .querySelector<HTMLElement>(`[data-task-msg-id="${ref.id}"]`)
-                      ?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    position.jump(ref.id, ref.seq);
                   }}
                 />
               </div>
@@ -2032,13 +2068,12 @@ function TaskDetail({
         selfID={boot.current_member.id}
         autoFocus
         onEscapeEmpty={onClose}
-        onSend={async (body, ids) => {
+        onSend={async (body, ids, id) => {
           let convID = task.conversation_id;
           if (!convID) convID = (await api.ensureTaskConv(spaceSlug, task.id)).task.conversation_id;
-          if (convID) {
-            const res = await api.sendMessage(spaceSlug, convID, body, undefined, ids);
-            if (res.message) mergeMessageIntoCache(qc, spaceSlug, convID, res.message);
-          }
+          if (!convID) throw new Error("Task discussion unavailable");
+          const res = await api.sendMessage(spaceSlug, convID, body, undefined, ids, undefined, id);
+          if (res.message) mergeMessageIntoCache(qc, spaceSlug, convID, res.message);
           stream.jumpToEnd();
           refresh();
         }}
@@ -2051,6 +2086,7 @@ function ThreadDetail({
   spaceSlug,
   boot,
   threadConvID,
+  focus,
   rootMessageID,
   pendingRoot,
   parentSlug,
@@ -2064,6 +2100,7 @@ function ThreadDetail({
   spaceSlug: string;
   boot: BootstrapData;
   threadConvID: string;
+  focus?: MessageFocus;
   rootMessageID: string;
   pendingRoot?: Message;
   parentSlug: string;
@@ -2087,7 +2124,18 @@ function ThreadDetail({
   const reactions = useReactionToggle(spaceSlug, threadConvID, undefined, boot.current_member.id);
   const following = msgsQ.data?.following;
   const done = msgsQ.data?.done;
-  const threadMsgs = msgsQ.data?.messages;
+  const tail = msgsQ.data?.messages;
+  const stream = useStickToBottom({
+    streamKey: threadConvID,
+    count: tail?.length ?? 0,
+    lastSeq: tail?.at(-1)?.seq,
+    lastId: tail?.at(-1)?.id,
+  });
+  const history = useOlderMessages({
+    spaceSlug, convID: threadConvID, latest: tail, latestHasMore: msgsQ.data?.has_more,
+    scrollRef: stream.ref, onAdjustScroll: stream.syncScrollTop,
+  });
+  const threadMsgs = history.messages;
   // The root lives in the parent conversation.
   const rootMsg = msgsQ.data?.root ?? (threadConvID ? undefined : pendingRoot);
   const rootReactions = useReactionToggle(
@@ -2121,17 +2169,14 @@ function ThreadDetail({
     () => buildAgentReadMap(threadMsgs, msgsQ.data?.agent_reads, boot.members),
     [threadMsgs, msgsQ.data?.agent_reads, boot.members],
   );
-  const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
-  const lastThreadMsg = threadMsgs && threadMsgs.length > 0 ? threadMsgs[threadMsgs.length - 1] : undefined;
-  const stream = useStickToBottom({
-    streamKey: threadConvID,
-    count: threadMsgs?.length ?? 0,
-    lastSeq: lastThreadMsg?.seq,
-    lastId: lastThreadMsg?.id,
+  const { jump, highlighted: highlightedMsgID } = useMessagePosition({
+    scrollRef: stream.ref, messages: threadMsgs, focus, ensureSeqLoaded: history.ensureSeqLoaded,
+    remember: threadConvID ? `${boot.current_member.id}:${threadConvID}` : undefined,
+    sync: stream.syncScrollTop, failed: msgsQ.isError,
   });
   const members = useMentionMembers(spaceSlug, boot, threadConvID || pendingRoot?.conversation_id);
+  // Keep the same editor when the first reply promotes a pending root to a thread.
   const draftKey = threadConvID ? `thread:${threadConvID}` : `thread-new:${rootMessageID}`;
-
   const originalRef = useRef<HTMLDivElement>(null);
   const [originalHidden, setOriginalHidden] = useState(false);
   useEffect(() => {
@@ -2145,19 +2190,14 @@ function ThreadDetail({
     return () => observer.disconnect();
   }, [rootMsg?.id, stream.ref]);
 
-  function jumpToThreadMessage(messageID: string) {
-    const el = stream.ref.current?.querySelector<HTMLElement>(`[data-thread-msg-id="${messageID}"]`);
-    el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    setHighlightedMsgID(messageID);
-    window.setTimeout(() => setHighlightedMsgID((cur) => (cur === messageID ? null : cur)), 1600);
-  }
+  const jumpToThreadMessage = (id: string) => jump(id);
 
   function jumpToRef(ref: MessageRef) {
     if (ref.conversation_id && ref.conversation_id !== threadConvID) {
       onOpenConversation?.(ref.conversation_id, ref.id);
       return;
     }
-    jumpToThreadMessage(ref.id);
+    jump(ref.id, ref.seq);
   }
 
   return (
@@ -2258,6 +2298,7 @@ function ThreadDetail({
       </PaneHeader>
       <div className="relative flex-1 min-h-0">
         <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin pl-5 pr-7 py-4">
+          <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
           {msgsQ.isLoading ? (
             <MessageListSkeleton rows={4} compact />
           ) : msgsQ.isError && !msgsQ.data ? (
@@ -2275,6 +2316,8 @@ function ThreadDetail({
                   key={m.id}
                   ref={m === rootMsg ? originalRef : undefined}
                   data-thread-msg-id={m.id}
+                  data-stream-id={m.id}
+                  data-stream-seq={m === rootMsg ? undefined : m.seq}
                   className={`rounded-container transition-colors duration-200 ${i === 0 ? "" : grouped ? "mt-1.5" : "mt-4"} ${
                     highlightedMsgID === m.id
                       ? "bg-accent-soft -mx-2 px-2"
@@ -2319,7 +2362,7 @@ function ThreadDetail({
         <NewMessagesPill count={stream.newCount} farFromEnd={stream.farFromEnd} onClick={stream.jumpToEnd} />
       </div>
       <ReplyBox
-        key={draftKey}
+        key={rootMessageID || threadConvID}
         spaceSlug={spaceSlug}
         draftKey={draftKey}
         placeholder="Reply in thread…"
@@ -2327,17 +2370,23 @@ function ThreadDetail({
         selfID={boot.current_member.id}
         autoFocus
         onEscapeEmpty={onClose}
-        onSend={async (body, ids) => {
+        onSend={async (body, ids, id) => {
           if (!threadConvID) {
-            if (!pendingRoot) return;
+            if (!pendingRoot) throw new Error("Original message unavailable");
             // Replying to the root creates the thread; then show it like any other thread.
-            const res = await api.sendMessage(spaceSlug, pendingRoot.conversation_id, body, pendingRoot.id, ids);
+            const res = await api.sendMessage(spaceSlug, pendingRoot.conversation_id, body, pendingRoot.id, ids, undefined, id);
             void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, pendingRoot.conversation_id] });
             void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+            const nextKey = `thread:${res.message.conversation_id}`;
+            const unsent = readDraft(draftKey);
+            if (unsent && !readDraft(nextKey)) {
+              writeDraft(nextKey, unsent);
+              writeDraft(draftKey, { text: "", replyTo: null });
+            }
             onSelectTarget({ kind: "thread", threadConvID: res.message.conversation_id, rootMessageID: pendingRoot.id, parentSlug, fromChannelID });
             return;
           }
-          const res = await api.sendMessage(spaceSlug, threadConvID, body, undefined, ids);
+          const res = await api.sendMessage(spaceSlug, threadConvID, body, undefined, ids, undefined, id);
           if (res.message) mergeMessageIntoCache(qc, spaceSlug, threadConvID, res.message);
           stream.jumpToEnd();
           void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, threadConvID] });

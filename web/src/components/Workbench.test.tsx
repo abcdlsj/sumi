@@ -165,6 +165,42 @@ describe("Workbench", () => {
     vi.restoreAllMocks();
   });
 
+  it("returns from a nested task to the correct thread and draft, including on Escape", async () => {
+    const parent = (await api.listMessages("studio", "conv-eng")).messages[0];
+    vi.mocked(api.listMessages).mockImplementation(async (_space, id) => ({
+      read_seq: 1, following: true,
+      ...(id === "th-return" ? { root: parent, messages: [] } : {
+        messages: [{ ...parent, reply_count: 1, thread_conversation_id: "th-return" }],
+      }),
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <Workbench spaceSlug="studio" onLogout={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^engineering$/i }));
+    fireEvent.click(await screen.findByText("1 reply"));
+    const box = await screen.findByRole("textbox", { name: "Reply in thread…" });
+    fireEvent.change(box, { target: { value: "unsent draft" } });
+    const openTask = async () => {
+      const link = await waitFor(() => {
+        const node = container.querySelector('[data-thread-msg-id] [data-ref-kind="task"]');
+        expect(node).toBeTruthy();
+        return node!;
+      });
+      fireEvent.click(link);
+      return screen.findByRole("button", { name: "Back to thread" });
+    };
+    fireEvent.click(await openTask());
+    const getDraft = async () => await screen.findByRole("textbox", { name: "Reply in thread…" }) as HTMLTextAreaElement;
+    expect((await getDraft()).value).toBe("unsent draft");
+    await openTask();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Reply in #14…" }), { key: "Escape" });
+    expect((await getDraft()).value).toBe("unsent draft");
+  });
+
   it("triages Inbox Done and opens dedicated Task DetailPane from channel", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

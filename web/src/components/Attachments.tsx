@@ -1696,7 +1696,7 @@ function InlineImage({
           #{indexBadge}
         </span>
       )}
-      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity">
+      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 opacity-0 pointer-events-none pointer-fine:group-hover/img:opacity-100 pointer-fine:group-hover/img:pointer-events-auto focus-within:opacity-100 pointer-fine:focus-within:pointer-events-auto transition-opacity">
         <button
           type="button"
           onClick={onPreview}

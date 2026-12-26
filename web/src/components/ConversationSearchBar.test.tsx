@@ -201,3 +201,34 @@ describe("ConversationView in-conversation search integration", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message #engineering" }));
   });
 });
+
+it("does not jump to stale channel matches on Enter or mistake errors for empty matches", async () => {
+  const onJump = vi.fn();
+  const next = makeHit("next", 2, "second");
+  const search = vi.spyOn(api, "searchMessages")
+    .mockResolvedValueOnce({ hits: [makeHit("old", 1, "first")] })
+    .mockResolvedValueOnce({ hits: [next] })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ hits: [] });
+  try {
+    render(<ConversationSearchBar spaceSlug="studio" convID={conv.id} placeholder="search" open focusNonce={0}
+      onClose={vi.fn()} onJumpToHit={onJump} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "first" } });
+    await screen.findByRole("option");
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    fireEvent.change(input, { target: { value: "second" } });
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onJump).not.toHaveBeenCalled();
+    await waitFor(() => expect(onJump).toHaveBeenCalledExactlyOnceWith(next));
+    fireEvent.change(input, { target: { value: "third" } });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByText("No matches")).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText("No matches")).toBeTruthy();
+    expect(onJump).toHaveBeenCalledTimes(1);
+  } finally {
+    search.mockRestore();
+  }
+});

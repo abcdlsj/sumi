@@ -9,6 +9,7 @@ export interface QueuedMessage {
   replyToMessageID?: string;
   attachmentIDs?: string[];
   refs?: string[];
+  idempotencyKey?: string;
   createdAt: string;
 }
 

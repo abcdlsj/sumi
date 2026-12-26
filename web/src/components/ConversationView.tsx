@@ -1,3 +1,4 @@
+import { useMessagePosition, type MessageFocus } from "./useMessagePosition";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,6 +39,7 @@ import {
   X,
 } from "lucide-react";
 import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type MessageRef, type NotifyLevel, type SearchHit } from "../api";
+import { submissionID, useSubmission, type Submission } from "./SubmittedMessage";
 import { readDraft, writeDraft } from "../drafts";
 import { enqueueOutboxMessage, isRetryableSendError, listOutboxMessages, removeOutboxMessage, subscribeOutbox, type QueuedMessage } from "../outbox";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr } from "../preferences";
@@ -564,7 +566,7 @@ function MessageComposer({
   quotesRef.current = quotes;
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
-  const send = useAction();
+  const send = useSubmission(`${spaceSlug}:${boot.current_member.id}:${conv.id}`, deliver, true);
   const inviteAct = useAction();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const composingRef = useRef(false);
@@ -703,21 +705,31 @@ function MessageComposer({
     inputRef: textRef,
   });
 
-  async function handleSend(e?: FormEvent) {
+  function handleSend(e?: FormEvent) {
     e?.preventDefault();
-    const rawBody = textRef.current?.value ?? composer;
-    const body = rawBody.trim();
-    if ((!body && draft.ids.length === 0) || draft.uploading || send.busy) return;
-    const attachmentIDs = draft.ids;
-    const payloadBody = body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`;
-    const refs = quotes.length ? quotes.map(quoteSpec) : undefined;
-    const canOptimistic = attachmentIDs.length === 0;
-    let tempID: string | null = null;
+    const body = (textRef.current?.value ?? composer).trim();
+    if (composingRef.current || (!body && !draft.ids.length) || draft.uploading || send.busy) return;
+    const message: Submission = {
+      id: submissionID(),
+      body: body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`,
+      attachmentIDs: draft.ids,
+      quotes,
+    };
+    setComposerValue("");
+    setQuotes([]);
+    draft.clear();
+    mentions.close();
+    if (mobile) textRef.current?.blur();
+    else textRef.current?.focus();
+    void send.submit(message);
+  }
 
-    if (canOptimistic) {
+  async function deliver({ id, body, attachmentIDs, quotes }: Submission) {
+    const refs = quotes?.length ? quotes.map(quoteSpec) : undefined;
+    const tempID = `optimistic:${id}`;
+    if (!attachmentIDs.length) {
       const page = qc.getQueryData<MessagePage>(["messages", spaceSlug, conv.id]);
-      const lastSeq = page?.messages.length ? page.messages[page.messages.length - 1].seq : 0;
-      tempID = `optimistic:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+      const lastSeq = page?.messages.at(-1)?.seq ?? 0;
       mergeMessageIntoCache(qc, spaceSlug, conv.id, {
         id: tempID,
         space_id: boot.space.id,
@@ -727,77 +739,25 @@ function MessageComposer({
         author_display_name: boot.current_member.display_name,
         author_kind: boot.current_member.kind,
         kind: "text",
-        body_markdown: payloadBody,
+        body_markdown: body,
         refs: quotes,
         created_at: new Date().toISOString(),
       });
-      setComposerValue("");
-      setQuotes([]);
-      mentions.close();
-      onSent();
-      if (mobile) {
-        textRef.current?.blur();
-      } else {
-        textRef.current?.focus();
-      }
-    } else if (mobile) {
-      textRef.current?.blur();
     }
-
-    let sentMsg: Message | null = null;
-    let sendErr: unknown = null;
-    const ok = await send.run(async () => {
-      try {
-        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, undefined, attachmentIDs, refs);
-        sentMsg = res.message;
-      } catch (err) {
-        sendErr = err;
-        if (isRetryableSendError(err)) {
-          return;
-        }
-        throw err;
+    onSent();
+    try {
+      const res = await api.sendMessage(spaceSlug, conv.id, body, undefined, attachmentIDs, refs, id);
+      if (attachmentIDs.length) {
+        mergeMessageIntoCache(qc, spaceSlug, conv.id, res.message);
+      } else {
+        replaceMessageInCache(qc, spaceSlug, conv.id, tempID, res.message);
       }
-    });
-    if (sendErr && isRetryableSendError(sendErr)) {
-      if (tempID) {
-        removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
-      }
-      enqueueOutboxMessage({
-        spaceSlug,
-        convID: conv.id,
-        bodyMarkdown: payloadBody,
-        refs,
-        attachmentIDs,
-      });
-      if (!canOptimistic) {
-        setComposerValue("");
-        setQuotes([]);
-        draft.clear();
-        mentions.close();
-      }
+    } catch (err) {
+      if (!attachmentIDs.length) removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
+      if (!isRetryableSendError(err)) throw err;
+      enqueueOutboxMessage({ spaceSlug, convID: conv.id, bodyMarkdown: body, refs, attachmentIDs, idempotencyKey: id });
       toast("Offline — queued to send on reconnect", "info");
       return;
-    }
-    if (!ok) {
-      if (tempID) {
-        removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
-        if (!composerRef.current) setComposerValue(body);
-        if (quotes.length && !quotesRef.current.length) setQuotes(quotes);
-      }
-      return;
-    }
-    if (!canOptimistic) {
-      setComposerValue("");
-      setQuotes([]);
-      draft.clear();
-      mentions.close();
-      if (sentMsg && (sentMsg as Message).conversation_id === conv.id) {
-        mergeMessageIntoCache(qc, spaceSlug, conv.id, sentMsg);
-      }
-      onSent();
-      if (!mobile) textRef.current?.focus();
-    } else if (tempID && sentMsg) {
-      replaceMessageInCache(qc, spaceSlug, conv.id, tempID, sentMsg);
     }
     void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, conv.id] });
     void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
@@ -846,7 +806,7 @@ function MessageComposer({
     try {
       for (const item of pending) {
         try {
-          const res = await api.sendMessage(item.spaceSlug, item.convID, item.bodyMarkdown, item.replyToMessageID, item.attachmentIDs, item.refs);
+          const res = await api.sendMessage(item.spaceSlug, item.convID, item.bodyMarkdown, item.replyToMessageID, item.attachmentIDs, item.refs, item.idempotencyKey ?? item.id);
           removeOutboxMessage(item.id);
           if (!item.replyToMessageID && res.message.conversation_id === item.convID) {
             mergeMessageIntoCache(qc, item.spaceSlug, item.convID, res.message);
@@ -854,8 +814,8 @@ function MessageComposer({
           sentAny = true;
         } catch (err) {
           if (isRetryableSendError(err)) break;
-          removeOutboxMessage(item.id);
           toast(err instanceof Error ? err.message : "Failed to send queued message", "error");
+          break;
         }
       }
       if (sentAny) {
@@ -1000,6 +960,7 @@ function MessageComposer({
         data-dragging={draft.dragging || undefined}
       >
         <MentionPopup picker={mentions} />
+        {send.status}
         {queued.length > 0 && (
           <div className="mx-2 mt-2 px-3 py-2 rounded-chip bg-subtle border border-line flex items-center gap-2 text-footnote animate-fade-in">
             <Clock className="size-3.5 text-fg-3 shrink-0" />
@@ -1265,6 +1226,8 @@ const MessageRow = memo(function MessageRow({
   return (
     <div
       data-message-id={m.id}
+      data-stream-id={m.id}
+      data-stream-seq={m.seq}
       className={animateArrival ? "animate-rise-in" : undefined}
     >
       {showDay && <DayDivider iso={m.created_at} />}
@@ -1624,7 +1587,7 @@ export function ConversationView({
   spaceSlug,
   boot,
   conv,
-  focusMessageID,
+  focus,
   composerFocusNonce,
   activeDetail,
   covered = false,
@@ -1640,7 +1603,7 @@ export function ConversationView({
   spaceSlug: string;
   boot: BootstrapData;
   conv: Conversation;
-  focusMessageID?: string;
+  focus?: MessageFocus;
   composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
   covered?: boolean;
@@ -1660,11 +1623,8 @@ export function ConversationView({
   const taskInputSpellCheck = useSpellCheckAttr();
   const [reactionPickerMsgID, setReactionPickerMsgID] = useState<string | null>(null);
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
-  const [highlightedMsgID, setHighlightedMsgID] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocusNonce, setSearchFocusNonce] = useState(0);
-  const [localJump, setLocalJump] = useState<{ id: string; nonce: number } | null>(null);
-  const lastScrolledJumpRef = useRef<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [webhooksOpen, setWebhooksOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
@@ -1725,6 +1685,10 @@ export function ConversationView({
     onAdjustScroll: syncScrollTop,
   });
   const messages = history.messages;
+  const { jump, highlighted: highlightedMsgID, clear: clearJump } = useMessagePosition({
+    scrollRef, messages, focus, ensureSeqLoaded: history.ensureSeqLoaded, failed: msgsQ.isError,
+    sync: syncScrollTop, remember: `${boot.current_member.id}:${conv.id}`,
+  });
   const agentReadMap = useMemo(
     () => buildAgentReadMap(messages, msgsQ.data?.agent_reads, boot.members),
     [messages, msgsQ.data?.agent_reads, boot.members],
@@ -1742,8 +1706,6 @@ export function ConversationView({
     setCreatingTaskOnMsg(null);
     setReactionPickerMsgID(null);
     setSearchOpen(false);
-    setLocalJump(null);
-    lastScrolledJumpRef.current = null;
   }, [conv.id]);
 
   useEffect(() => {
@@ -1755,47 +1717,14 @@ export function ConversationView({
     return () => window.removeEventListener("sumi:open-conv-search", onOpenConvSearch);
   }, []);
 
-  const handleJumpToSearchHit = useCallback(
-    (hit: SearchHit) => {
-      void (async () => {
-        if (hit.seq > 0) {
-          await history.ensureSeqLoaded(hit.seq);
-        }
-        setLocalJump((prev) => ({ id: hit.message_id, nonce: (prev?.nonce ?? 0) + 1 }));
-      })();
-    },
-    [history.ensureSeqLoaded],
-  );
-
-  const handleJumpToRef = useCallback(
-    (ref: MessageRef) => {
-      if (ref.conversation_id && ref.conversation_id !== conv.id) {
-        onOpenConversation?.(ref.conversation_id, ref.id);
-        return;
-      }
-      void (async () => {
-        if (ref.seq && ref.seq > 0) await history.ensureSeqLoaded(ref.seq);
-        setLocalJump((prev) => ({ id: ref.id, nonce: (prev?.nonce ?? 0) + 1 }));
-      })();
-    },
-    [conv.id, onOpenConversation, history.ensureSeqLoaded],
-  );
-
-  const activeJumpID = localJump?.id ?? focusMessageID;
-  const activeJumpNonce = localJump?.nonce ?? 0;
-
-  useEffect(() => {
-    if (!activeJumpID || !messages) return;
-    const jumpKey = `${conv.id}:${activeJumpID}:${activeJumpNonce}`;
-    if (lastScrolledJumpRef.current === jumpKey) return;
-    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${activeJumpID}"]`);
-    if (!el) return;
-    lastScrolledJumpRef.current = jumpKey;
-    el.scrollIntoView?.({ block: "center", behavior: "auto" });
-    setHighlightedMsgID(activeJumpID);
-    const timer = window.setTimeout(() => setHighlightedMsgID((cur) => (cur === activeJumpID ? null : cur)), 2000);
-    return () => window.clearTimeout(timer);
-  }, [conv.id, activeJumpID, activeJumpNonce, messages, scrollRef]);
+  const handleJumpToSearchHit = useCallback((hit: SearchHit) => jump(hit.message_id, hit.seq), [jump]);
+  const handleJumpToRef = useCallback((ref: MessageRef) => {
+    if (ref.conversation_id && ref.conversation_id !== conv.id) {
+      onOpenConversation?.(ref.conversation_id, ref.id);
+    } else {
+      jump(ref.id, ref.seq);
+    }
+  }, [conv.id, onOpenConversation, jump]);
 
   const peer = conv.kind === "dm" ? boot.members.find((m) => m.id === conv.peer_member_id) : undefined;
   const title = conv.kind === "dm" ? conv.peer_display_name ?? "Direct message" : conv.slug ?? "";
@@ -2047,10 +1976,22 @@ export function ConversationView({
   );
 
   const compactMobileChannelHeader = isMobile && isChannel;
+  const headerRef = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setNarrow(el.clientWidth > 0 && el.clientWidth < 570);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const compactActions = isChannel && (isMobile || narrow);
 
   return (
     <section className="flex flex-col h-full min-h-0 bg-panel">
-      <header className={`h-[52px] ${onMobileBack ? "px-3 gap-2" : "px-5 gap-4"} border-b border-line flex items-center justify-between shrink-0 titlebar-drag`}>
+      <header ref={headerRef} className={`h-[52px] ${onMobileBack ? "px-3 gap-2" : "px-5 gap-4"} border-b border-line flex items-center justify-between shrink-0 titlebar-drag`}>
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {onMobileBack && (
             <IconButton label="Back" onClick={onMobileBack}>
@@ -2150,7 +2091,7 @@ export function ConversationView({
               <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
                 <h1
                   title={conv.kind === "dm" && peer ? undefined : title}
-                  className="text-headline font-semibold text-fg tracking-[-0.01em] min-w-0 truncate"
+                  className="text-headline font-semibold text-fg tracking-[-0.01em] min-w-0 max-w-full truncate"
                 >
                   {conv.kind === "dm" && peer ? (
                     <button
@@ -2171,7 +2112,7 @@ export function ConversationView({
                     Archived
                   </Badge>
                 )}
-                {!onMobileBack && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
+                {!onMobileBack && !narrow && (conv.topic || (conv.kind === "dm" && peer?.agent?.role_text?.trim())) && (() => {
                   const sub = conv.topic || peer!.agent!.role_text.replace(/\s+/g, " ").trim();
                   return (
                     <span className="min-w-0 flex-1 text-caption text-fg-4 truncate" title={sub}>{sub}</span>
@@ -2197,7 +2138,7 @@ export function ConversationView({
               <Search />
             </IconButton>
           )}
-          {!compactMobileChannelHeader && isChannel && !isArchived && (
+          {!compactActions && isChannel && !isArchived && (
             <IconButton
               label={conv.pinned ? "Unpin channel" : "Pin channel"}
               active={Boolean(conv.pinned)}
@@ -2207,7 +2148,7 @@ export function ConversationView({
               <Pin />
             </IconButton>
           )}
-          {!compactMobileChannelHeader && conv.kind !== "dm" && !isArchived && (
+          {!compactActions && conv.kind !== "dm" && !isArchived && (
             <Menu
               width={176}
               trigger={(open, toggle) => {
@@ -2242,7 +2183,7 @@ export function ConversationView({
               }
             </Menu>
           )}
-          {!compactMobileChannelHeader && isChannel && (
+          {!compactActions && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "channel_threads", convID: conv.id })}
               aria-label="Channel threads"
@@ -2263,7 +2204,7 @@ export function ConversationView({
               ) : null}
             </button>
           )}
-          {!compactMobileChannelHeader && isChannel && (
+          {!compactActions && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "channel_artifacts", convID: conv.id })}
               aria-label="Channel artifacts"
@@ -2279,7 +2220,7 @@ export function ConversationView({
               {channelArtifactsCount > 0 && <span className="tabular leading-none min-w-[1ch] text-center">{channelArtifactsCount}</span>}
             </button>
           )}
-          {!compactMobileChannelHeader && isChannel && (
+          {!compactActions && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "channel_tasks", convID: conv.id })}
               aria-label="Channel tasks"
@@ -2295,7 +2236,7 @@ export function ConversationView({
               {activeChannelTasks > 0 && <span className="tabular leading-none min-w-[1ch] text-center">{activeChannelTasks}</span>}
             </button>
           )}
-          {!compactMobileChannelHeader && isChannel && (
+          {!compactActions && isChannel && (
             <button
               onClick={() => onOpenDetail({ kind: "members", convID: conv.id })}
               aria-label="Members"
@@ -2311,7 +2252,7 @@ export function ConversationView({
               <span className="tabular leading-none min-w-[1ch] text-center">{memberCount ?? "·"}</span>
             </button>
           )}
-          {isChannel && (compactMobileChannelHeader || (!isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0))) && (
+          {isChannel && (compactActions || (!isArchived && (canGovern || (boot.channel_groups?.length ?? 0) > 0))) && (
             <Menu
               width={216}
               trigger={(open, toggle) => (
@@ -2348,20 +2289,22 @@ export function ConversationView({
                 const hasManageSection = !isArchived && (canGovern || groups.length > 0);
                 return (
                   <>
-                    {compactMobileChannelHeader && (
+                    {compactActions && (
                       <>
-                        <MenuItem
-                          icon={<Search />}
-                          onSelect={() => {
-                            close();
-                            setSearchOpen((v) => {
-                              if (!v) setSearchFocusNonce((n) => n + 1);
-                              return !v;
-                            });
-                          }}
-                        >
-                          Search in channel
-                        </MenuItem>
+                        {compactMobileChannelHeader && (
+                          <MenuItem
+                            icon={<Search />}
+                            onSelect={() => {
+                              close();
+                              setSearchOpen((v) => {
+                                if (!v) setSearchFocusNonce((n) => n + 1);
+                                return !v;
+                              });
+                            }}
+                          >
+                            Search in channel
+                          </MenuItem>
+                        )}
                         <MenuItem
                           icon={<MessageSquare />}
                           onSelect={() => {
@@ -2370,7 +2313,10 @@ export function ConversationView({
                           }}
                         >
                           <span className="flex items-center justify-between gap-2">
-                            <span>Threads</span>
+                            <span className="flex items-center gap-1.5">Threads
+                              {channelThreadsSummary.hasWorking ? <span aria-label="Working" className="size-1.5 rounded-full bg-dot-busy" />
+                                : channelThreadsSummary.hasUnread && <span aria-label="Unread" className="size-1.5 rounded-full bg-accent" />}
+                            </span>
                             <span className="font-mono text-label text-fg-3 tabular">{channelThreadsSummary.activeCount}</span>
                           </span>
                         </MenuItem>
@@ -2564,15 +2510,13 @@ export function ConversationView({
         compact={Boolean(onMobileBack)}
         onClose={() => {
           setSearchOpen(false);
-          setLocalJump(null);
-          setHighlightedMsgID(null);
+          clearJump();
           if (shouldAutoFocusComposer()) {
             composerFocusRef.current?.();
           }
         }}
         onClear={() => {
-          setLocalJump(null);
-          setHighlightedMsgID(null);
+          clearJump();
         }}
         onJumpToHit={handleJumpToSearchHit}
       />

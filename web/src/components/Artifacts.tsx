@@ -40,7 +40,8 @@ import { SelectionQuotePopover, type SelectionCapture } from "./SelectionQuote";
 import { DetailSkeleton, RowListSkeleton } from "./Skeletons";
 import { Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Menu, MenuItem, Modal, Select, TextArea, useAction, useToast, type SelectOption } from "./ui";
 import { ViewHeader } from "./Views";
-import { mergeMessageIntoCache } from "./scroll";
+import { mergeMessageIntoCache, useOlderMessages, LoadEarlierButton } from "./scroll";
+import { useMessagePosition, type MessageFocus } from "./useMessagePosition";
 
 export type ArtifactFilter = "all" | "pinned" | "trash";
 
@@ -922,6 +923,7 @@ export function NewArtifactModal({
 export function ArtifactDetail({
   spaceSlug,
   artifactID,
+  focus,
   boot,
   mode = "pane",
   backLabel = "Artifacts",
@@ -934,6 +936,7 @@ export function ArtifactDetail({
 }: {
   spaceSlug: string;
   artifactID: string;
+  focus?: MessageFocus;
   boot: BootstrapData;
   mode?: "pane" | "expanded";
   backLabel?: string;
@@ -1150,16 +1153,15 @@ export function ArtifactDetail({
     }
   }
 
-  async function handleSendComment(body: string, attachmentIDs: string[]) {
-    if (!art) return;
-    if (pendingAnnotation) {
+  async function handleSendComment(body: string, attachmentIDs: string[], id: string, annotation?: SelectionCapture) {
+    if (!art) throw new Error("Document unavailable");
+    if (annotation) {
       const res = await api.createArtifactAnnotation(spaceSlug, art.id, {
-        quote: pendingAnnotation.text,
-        prefix: pendingAnnotation.prefix,
-        suffix: pendingAnnotation.suffix,
+        quote: annotation.text,
+        prefix: annotation.prefix,
+        suffix: annotation.suffix,
         body_markdown: body,
       });
-      setPendingAnnotation(null);
       if (res.message) {
         const cid = res.message.conversation_id || art.conversation_id;
         if (cid) mergeMessageIntoCache(qc, spaceSlug, cid, res.message);
@@ -1178,8 +1180,8 @@ export function ArtifactDetail({
       void qc.invalidateQueries({ queryKey: ["artifacts", spaceSlug] });
       void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
     }
-    if (!cid) return;
-    const res = await api.sendMessage(spaceSlug, cid, body, undefined, attachmentIDs);
+    if (!cid) throw new Error("Discussion unavailable");
+    const res = await api.sendMessage(spaceSlug, cid, body, undefined, attachmentIDs, undefined, id);
     if (res.message) {
       mergeMessageIntoCache(qc, spaceSlug, cid, res.message);
     }
@@ -1285,7 +1287,18 @@ export function ArtifactDetail({
   const displayTitle = activeRev?.title ?? art?.title ?? "";
   const displayBody = activeRev?.body_markdown ?? art?.body_markdown ?? "";
   const isLatestVersion = !art || activeVersion === art.current_version;
-  const comments = useMemo(() => msgsQ.data?.messages ?? [], [msgsQ.data?.messages]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const history = useOlderMessages({
+    spaceSlug, convID, latest: msgsQ.data?.messages, latestHasMore: msgsQ.data?.has_more, scrollRef: scroller,
+  });
+  const comments = useMemo(() => history.messages ?? [], [history.messages]);
+  useEffect(() => {
+    if (focus) setCommentFilter("all");
+  }, [focus]);
+  const position = useMessagePosition({
+    scrollRef: scroller, messages: commentFilter === "all" ? history.messages : undefined,
+    focus, ensureSeqLoaded: history.ensureSeqLoaded, failed: msgsQ.isError,
+  });
 
   const annotationEntries = useMemo(() => {
     const out: Array<{ msg: Message; payload: ArtifactAnnotationPayload }> = [];
@@ -1491,7 +1504,7 @@ export function ArtifactDetail({
         />
       ) : (
         <>
-          <div className="flex-1 overflow-y-auto scroll-thin">
+          <div ref={scroller} className="flex-1 overflow-y-auto scroll-thin">
             <div className={mode === "expanded" ? "max-w-[740px] mx-auto px-6 py-6" : "px-4 py-4"}>
               {editing ? (
                 <form onSubmit={(e) => void saveEdit(e)} className="space-y-3">
@@ -1730,6 +1743,7 @@ export function ArtifactDetail({
                     </div>
                   )}
                 </div>
+                <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
                 {visibleComments.length === 0 ? (
                   <p className="text-footnote text-fg-4 pb-2">
                     {comments.length === 0
@@ -1742,26 +1756,30 @@ export function ArtifactDetail({
                       const ann = m.action_kind === "artifact_annotation" ? parseArtifactAnnotationPayload(m.payload_json) : null;
                       if (!ann) {
                         return (
-                          <CompactMessage
-                            key={m.id}
-                            m={m}
-                            spaceSlug={spaceSlug}
-                            boot={boot}
-                            onSelectTarget={onSelectTarget}
-                            onReviewAgentProposal={onReviewAgentProposal}
-                            pickerOpen={pickerMsgID === m.id}
-                            onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
-                            onToggleReaction={reaction.toggle}
-                          />
+                          <div key={m.id} data-stream-id={m.id} data-stream-seq={m.seq}
+                            className={position.highlighted === m.id ? "rounded-container bg-accent-soft" : undefined}>
+                            <CompactMessage
+                              m={m}
+                              spaceSlug={spaceSlug}
+                              boot={boot}
+                              onSelectTarget={onSelectTarget}
+                              onReviewAgentProposal={onReviewAgentProposal}
+                              pickerOpen={pickerMsgID === m.id}
+                              onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                              onToggleReaction={reaction.toggle}
+                            />
+                          </div>
                         );
                       }
-                      const isActive = activeAnnotationID === m.id;
+                      const isActive = activeAnnotationID === m.id || position.highlighted === m.id;
                       const isAnchored = !ann.resolved && anchoredAnnotationIDs.has(m.id);
                       const isOutdated = !ann.resolved && isLatestVersion && !diffMode && !editing && !isAnchored;
                       return (
                         <div
                           key={m.id}
                           data-annotation-card={m.id}
+                          data-stream-id={m.id}
+                          data-stream-seq={m.seq}
                           className={`rounded-container border px-3 py-2.5 transition-colors ${
                             isActive
                               ? "border-accent/60 bg-accent-soft/40"
@@ -1871,6 +1889,8 @@ export function ArtifactDetail({
                   members={boot.members}
                   selfID={boot.current_member.id}
                   quoteRef={quoteRef}
+                  annotation={pendingAnnotation}
+                  onSubmitAnnotation={() => setPendingAnnotation(null)}
                   focusNonce={replyFocusNonce}
                   onSend={handleSendComment}
                 />
