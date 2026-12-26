@@ -529,9 +529,6 @@ function MessageComposer({
   boot,
   conv,
   title,
-  replyingTo,
-  replyTarget,
-  onCancelReply,
   onSent,
   focusRef,
   quoteRef,
@@ -541,9 +538,6 @@ function MessageComposer({
   boot: BootstrapData;
   conv: Conversation;
   title: string;
-  replyingTo: string | null;
-  replyTarget?: Message;
-  onCancelReply: () => void;
   onSent: () => void;
   focusRef: React.MutableRefObject<(() => void) | null>;
   quoteRef: React.MutableRefObject<((selectedText: string) => void) | null>;
@@ -560,8 +554,6 @@ function MessageComposer({
   const composingRef = useRef(false);
   const composerRef = useRef(composer);
   composerRef.current = composer;
-  const replyingToRef = useRef(replyingTo);
-  replyingToRef.current = replyingTo;
 
   const setComposerValue = useCallback((next: string) => {
     composerRef.current = next;
@@ -608,7 +600,7 @@ function MessageComposer({
       flushBeforeRestart: async () => {
         writeDraft(conv.id, {
           text: composerRef.current,
-          replyTo: replyingToRef.current,
+          replyTo: null,
           attachments: pendingAttachmentsRef.current,
         });
       },
@@ -654,8 +646,8 @@ function MessageComposer({
   }, [conv.id, focusNonce]);
 
   useEffect(() => {
-    writeDraft(conv.id, { text: composer, replyTo: replyingTo, attachments: draft.pending });
-  }, [conv.id, composer, replyingTo, draft.pending]);
+    writeDraft(conv.id, { text: composer, replyTo: null, attachments: draft.pending });
+  }, [conv.id, composer, draft.pending]);
 
   useLayoutEffect(() => {
     if (composingRef.current) return;
@@ -693,10 +685,9 @@ function MessageComposer({
     const rawBody = textRef.current?.value ?? composer;
     const body = rawBody.trim();
     if ((!body && draft.ids.length === 0) || draft.uploading || send.busy) return;
-    const replyID = replyingTo ?? undefined;
     const attachmentIDs = draft.ids;
     const payloadBody = body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`;
-    const canOptimistic = !replyID && attachmentIDs.length === 0;
+    const canOptimistic = attachmentIDs.length === 0;
     let tempID: string | null = null;
 
     if (canOptimistic) {
@@ -731,7 +722,7 @@ function MessageComposer({
     let sendErr: unknown = null;
     const ok = await send.run(async () => {
       try {
-        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, replyID, attachmentIDs);
+        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, undefined, attachmentIDs);
         sentMsg = res.message;
       } catch (err) {
         sendErr = err;
@@ -749,12 +740,10 @@ function MessageComposer({
         spaceSlug,
         convID: conv.id,
         bodyMarkdown: payloadBody,
-        replyToMessageID: replyID,
         attachmentIDs,
       });
       if (!canOptimistic) {
         setComposerValue("");
-        onCancelReply();
         draft.clear();
         mentions.close();
       }
@@ -770,10 +759,9 @@ function MessageComposer({
     }
     if (!canOptimistic) {
       setComposerValue("");
-      onCancelReply();
       draft.clear();
       mentions.close();
-      if (sentMsg && !replyID && (sentMsg as Message).conversation_id === conv.id) {
+      if (sentMsg && (sentMsg as Message).conversation_id === conv.id) {
         mergeMessageIntoCache(qc, spaceSlug, conv.id, sentMsg);
       }
       onSent();
@@ -1036,24 +1024,6 @@ function MessageComposer({
             )}
           </div>
         )}
-        {replyTarget && (
-          <div className="mx-2 mt-2 px-3 py-1.5 rounded-chip bg-subtle border border-line flex items-center gap-2 text-footnote animate-fade-in">
-            <CornerUpLeft className="size-3.5 text-fg-3 shrink-0" />
-            <span className="text-fg-3 shrink-0">Replying in thread to</span>
-            <span className="font-semibold text-fg shrink-0">{replyTarget.author_display_name}</span>
-            <span className="truncate text-fg-3">{stripMarkdownPreview(replyTarget.body_markdown).slice(0, 140)}</span>
-            <span className="flex-1" />
-            <button
-              type="button"
-              onClick={onCancelReply}
-              title="Cancel thread reply (Esc)"
-              aria-label="Cancel thread reply"
-              className="size-6 rounded-chip hover:bg-hover text-fg-3 flex items-center justify-center shrink-0"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
         <textarea
           ref={textRef}
           rows={1}
@@ -1090,10 +1060,9 @@ function MessageComposer({
               e.preventDefault();
               void handleSend();
             }
-            if (e.key === "Escape" && replyingTo) onCancelReply();
           }}
-          placeholder={replyingTo ? "Reply in thread…" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
-          aria-label={replyingTo ? "Reply in thread" : `Message ${conv.kind === "dm" ? title : "#" + title}`}
+          placeholder={`Message ${conv.kind === "dm" ? title : "#" + title}`}
+          aria-label={`Message ${conv.kind === "dm" ? title : "#" + title}`}
           className={`block w-full px-3.5 pt-3 pb-1.5 min-h-[44px] ${mobile ? "text-[16px] leading-6" : "text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)]"} bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin`}
         />
         <AttachmentDraftRow draft={draft} />
@@ -1658,7 +1627,6 @@ export function ConversationView({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [replyingTo, setReplyingTo] = useState<string | null>(() => readDraft(conv.id)?.replyTo ?? null);
   const [creatingTaskOnMsg, setCreatingTaskOnMsg] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const taskInputSpellCheck = useSpellCheckAttr();
@@ -1802,7 +1770,6 @@ export function ConversationView({
 
   const peer = conv.kind === "dm" ? boot.members.find((m) => m.id === conv.peer_member_id) : undefined;
   const title = conv.kind === "dm" ? conv.peer_display_name ?? "Direct message" : conv.slug ?? "";
-  const replyTarget = useMemo(() => messages?.find((m) => m.id === replyingTo), [messages, replyingTo]);
   const level = conv.notify_level ?? "all";
   const readSeq = msgsQ.data?.read_seq ?? 0;
   // The unread boundary of this visit: later fetches advance the watermark, the divider stays put.
@@ -1930,16 +1897,26 @@ export function ConversationView({
     }
     return { activeCount, hasUnread, hasWorking };
   }, [channelThreadsQ.data, workingByThread]);
-  const clearReply = useCallback(() => setReplyingTo(null), []);
   const quickEmoji = useQuickReactionEmoji();
   const memberByID = useMemo(() => new Map(boot.members.map((m) => [m.id, m])), [boot.members]);
   const newSeq = useMemo(() => (messages ? firstUnreadSeq(messages, boundary, boot.current_member.id) : 0), [messages, boundary, boot.current_member.id]);
   const streamEntries = useMemo(() => (messages ? buildStreamEntries(messages, newSeq) : []), [messages, newSeq]);
 
-  const handleReplyToMessage = useCallback((messageID: string) => {
-    setReplyingTo(messageID);
-    composerFocusRef.current?.();
-  }, []);
+  const handleReplyToMessage = useCallback(
+    (messageID: string) => {
+      const m = messages?.find((x) => x.id === messageID);
+      if (!m) return;
+      onOpenDetail({
+        kind: "thread",
+        threadConvID: m.thread_conversation_id ?? "",
+        rootMessageID: m.id,
+        parentSlug: conv.slug ?? "dm",
+        fromChannelID: m.conversation_id,
+        pendingRoot: m.thread_conversation_id ? undefined : m,
+      });
+    },
+    [messages, onOpenDetail, conv.slug],
+  );
   const handleStartTask = useCallback((messageID: string) => {
     setNewTaskTitle("");
     setCreatingTaskOnMsg(messageID);
@@ -2647,7 +2624,7 @@ export function ConversationView({
                     animateArrival={isNew(m.id)}
                     showDay={showDay}
                     showNew={showNew}
-                    highlighted={replyingTo === m.id || highlightedMsgID === m.id}
+                    highlighted={highlightedMsgID === m.id}
                     isArchived={isArchived}
                     isMobile={isMobile}
                     canGovern={canGovern}
@@ -2736,9 +2713,6 @@ export function ConversationView({
           boot={boot}
           conv={conv}
           title={title}
-          replyingTo={replyingTo}
-          replyTarget={replyTarget}
-          onCancelReply={clearReply}
           onSent={jumpToEnd}
           focusRef={composerFocusRef}
           quoteRef={composerQuoteRef}

@@ -195,7 +195,7 @@ function detailKey(d: DetailTarget) {
     : d.kind === "artifact"
       ? `art:${d.artifactID}`
       : d.kind === "thread"
-        ? `th:${d.threadConvID}`
+        ? `th:${d.rootMessageID || d.threadConvID}`
         : d.kind === "agent"
           ? `a:${d.memberID}`
           : d.kind === "human"

@@ -40,7 +40,11 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, MenuItem, Segm
 export type DetailTarget =
   | { kind: "task"; taskID: string }
   | { kind: "artifact"; artifactID: string; fromChannelID?: string }
-  | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string; fromChannelID?: string }
+  /**
+   * `threadConvID` is empty when replying to a message that has no thread yet: the pane shows
+   * `pendingRoot` and the first reply creates the thread.
+   */
+  | { kind: "thread"; threadConvID: string; rootMessageID: string; parentSlug: string; fromChannelID?: string; pendingRoot?: Message }
   | { kind: "agent"; memberID: string; tab?: "overview" | "workspace" | "memory" | "extensions"; filePath?: string; openNonce?: number }
   | { kind: "human"; memberID: string }
   | { kind: "members"; convID: string }
@@ -649,6 +653,8 @@ export function DetailPane({
           spaceSlug={spaceSlug}
           boot={boot}
           threadConvID={target.threadConvID}
+          rootMessageID={target.rootMessageID}
+          pendingRoot={target.pendingRoot}
           parentSlug={target.parentSlug}
           fromChannelID={target.fromChannelID}
           onBack={
@@ -1986,6 +1992,8 @@ function ThreadDetail({
   spaceSlug,
   boot,
   threadConvID,
+  rootMessageID,
+  pendingRoot,
   parentSlug,
   fromChannelID,
   onBack,
@@ -1997,6 +2005,8 @@ function ThreadDetail({
   spaceSlug: string;
   boot: BootstrapData;
   threadConvID: string;
+  rootMessageID: string;
+  pendingRoot?: Message;
   parentSlug: string;
   fromChannelID?: string;
   onBack?: () => void;
@@ -2012,13 +2022,14 @@ function ThreadDetail({
     queryKey: ["messages", spaceSlug, threadConvID],
     queryFn: () => api.listMessages(spaceSlug, threadConvID, true),
     refetchOnMount: "always",
+    enabled: Boolean(threadConvID),
   });
   const reactions = useReactionToggle(spaceSlug, threadConvID, undefined, boot.current_member.id);
   const following = msgsQ.data?.following;
   const done = msgsQ.data?.done;
   const threadMsgs = msgsQ.data?.messages;
   // The root lives in the parent conversation.
-  const rootMsg = msgsQ.data?.root;
+  const rootMsg = msgsQ.data?.root ?? (threadConvID ? undefined : pendingRoot);
   const rootReactions = useReactionToggle(
     spaceSlug,
     rootMsg?.conversation_id,
@@ -2058,7 +2069,8 @@ function ThreadDetail({
     lastSeq: lastThreadMsg?.seq,
     lastId: lastThreadMsg?.id,
   });
-  const members = useMentionMembers(spaceSlug, boot, threadConvID);
+  const members = useMentionMembers(spaceSlug, boot, threadConvID || pendingRoot?.conversation_id);
+  const draftKey = threadConvID ? `thread:${threadConvID}` : `thread-new:${rootMessageID}`;
 
   function jumpToThreadMessage(messageID: string) {
     const el = stream.ref.current?.querySelector<HTMLElement>(`[data-thread-msg-id="${messageID}"]`);
@@ -2217,15 +2229,24 @@ function ThreadDetail({
         <NewMessagesPill count={stream.newCount} farFromEnd={stream.farFromEnd} onClick={stream.jumpToEnd} />
       </div>
       <ReplyBox
-        key={`thread:${threadConvID}`}
+        key={draftKey}
         spaceSlug={spaceSlug}
-        draftKey={`thread:${threadConvID}`}
+        draftKey={draftKey}
         placeholder="Reply in thread…"
         members={members}
         selfID={boot.current_member.id}
         autoFocus
         onEscapeEmpty={onClose}
         onSend={async (body, ids) => {
+          if (!threadConvID) {
+            if (!pendingRoot) return;
+            // Replying to the root creates the thread; then show it like any other thread.
+            const res = await api.sendMessage(spaceSlug, pendingRoot.conversation_id, body, pendingRoot.id, ids);
+            void qc.invalidateQueries({ queryKey: ["messages", spaceSlug, pendingRoot.conversation_id] });
+            void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
+            onSelectTarget({ kind: "thread", threadConvID: res.message.conversation_id, rootMessageID: pendingRoot.id, parentSlug, fromChannelID });
+            return;
+          }
           const res = await api.sendMessage(spaceSlug, threadConvID, body, undefined, ids);
           if (res.message) mergeMessageIntoCache(qc, spaceSlug, threadConvID, res.message);
           stream.jumpToEnd();

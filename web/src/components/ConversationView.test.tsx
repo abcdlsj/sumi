@@ -288,15 +288,16 @@ describe("composer", () => {
     );
   });
 
-  it("cancels a reply with Escape", async () => {
-    const { container } = renderView();
+  it("opens the thread pane on reply instead of a composer reply bar", async () => {
+    const { onOpenDetail } = renderView();
     await screen.findByText("message 2");
     const row = screen.getByText("message 2").closest("article")!;
     fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Reply" }));
-    expect(screen.getByText("Replying in thread to")).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Reply in thread" }), { key: "Escape" });
+    expect(onOpenDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "thread", threadConvID: "", pendingRoot: expect.objectContaining({ body_markdown: "message 2" }) }),
+    );
     expect(screen.queryByText("Replying in thread to")).toBeNull();
-    expect(container).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Message #engineering" })).toBeTruthy();
   });
 });
 
