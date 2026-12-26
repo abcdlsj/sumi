@@ -69,11 +69,11 @@ import { MessageBody } from "./MessageBody";
 import { appendQuoteToDraft, SelectionQuotePopover } from "./SelectionQuote";
 import { MessageReactions, QuickReactionButton, ReactionPickerButton, useQuickReactionEmoji, useReactionToggle } from "./Reactions";
 import type { ReactionEmoji } from "../emojis";
-import { MessageRefs } from "./MessageRefs";
+import { MessageRefs, MessageTaskLinks } from "./MessageRefs";
 import { ThreadReplySummary } from "./ThreadReplies";
 import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, removeMessageFromCache, replaceMessageInCache, useOlderMessages, useStickToBottom, type MessagePage } from "./scroll";
 import { MessageListSkeleton } from "./Skeletons";
-import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, TaskStatusIcon, useAction, useToast } from "./ui";
+import { Badge, Button, EmptyState, ErrorState, Field, IconButton, Menu, MenuItem, Modal, useAction, useToast } from "./ui";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 /** Set once the browser refuses its speech service, so the mic stays hidden for this page load. */
@@ -1341,7 +1341,6 @@ const MessageRow = memo(function MessageRow({
             <MessageRefs
               refs={m.refs}
               onOpenMessage={onJumpToRef}
-              onOpenTask={(taskID) => onOpenDetail({ kind: "task", taskID })}
               onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
             />
             {m.body_markdown.trim() !== "" && (
@@ -1411,35 +1410,13 @@ const MessageRow = memo(function MessageRow({
               openAttachmentRef={openAttachmentRef}
             />
 
+            <MessageTaskLinks message={m} onOpenTask={(taskID) => onOpenDetail({ kind: "task", taskID })} />
+
             <MessageReactions
               reactions={m.reactions}
               members={boot.members}
               onToggle={(emoji, reacted) => onToggleReaction(m.id, emoji, reacted)}
             />
-
-            {m.attached_tasks && m.attached_tasks.length > 0 && (
-              <div className="mt-2 rounded-container border border-line-strong bg-card divide-y divide-line overflow-hidden max-w-[580px]">
-                {m.attached_tasks.map((tk) => (
-                  <button
-                    key={tk.id}
-                    onClick={() => onOpenDetail({ kind: "task", taskID: tk.id })}
-                    className="w-full h-10 px-3 hover:bg-subtle flex items-center gap-2.5 text-left"
-                  >
-                    <TaskStatusIcon status={tk.status} />
-                    <span className="tabular text-footnote text-fg-3 shrink-0">#{tk.number}</span>
-                    <span className="text-callout font-medium text-fg min-w-0 truncate flex-1">{tk.title}</span>
-                    {tk.assignee_member_id ? (
-                      <span className="flex items-center gap-1.5 text-footnote text-fg-2 shrink-0">
-                        <MemberAvatar id={tk.assignee_member_id} name={tk.assignee_display_name ?? "?"} kind={tk.assignee_kind ?? "human"} size="xs" />
-                        {tk.assignee_display_name}
-                      </span>
-                    ) : (
-                      <span className="text-footnote text-fg-4 shrink-0">Unassigned</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {creatingTask && (
               <form onSubmit={(e) => onSubmitTask(e, m.id)} className="mt-2.5 flex items-center gap-2 max-w-[560px] animate-rise-in">

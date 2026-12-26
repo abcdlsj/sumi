@@ -569,7 +569,7 @@ func Run(args []string, stdout io.Writer) int {
 	sendCmd.Flags().StringVar(&sendBodyFile, "body-file", "", "read message markdown from file path (or - for stdin)")
 	sendCmd.Flags().StringVar(&sendReplyTo, "reply-to", "", "root message id for thread reply")
 	sendCmd.Flags().StringArrayVar(&sendAttach, "attach", nil, "local file to upload and attach (repeatable)")
-	sendCmd.Flags().StringArrayVar(&sendRefs, "ref", nil, "reference shown above the body: msg:<seq> (this conversation), task:#<n>, artifact:<slug> (repeatable, max 8)")
+	sendCmd.Flags().StringArrayVar(&sendRefs, "ref", nil, "link a message, task, or artifact: msg:<seq> (this conversation), task:#<n>, artifact:<slug> (repeatable, max 8)")
 	sendCmd.Flags().BoolVar(&sendDraft, "draft", false, "resend the draft saved when the last send was held")
 	sendCmd.Flags().BoolVar(&sendDiscard, "discard-draft", false, "delete the saved draft for this conversation without sending")
 	root.AddCommand(sendCmd)

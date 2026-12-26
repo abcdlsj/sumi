@@ -583,7 +583,7 @@ export interface Message {
   created_at: string;
 }
 
-/** A structured reference shown above a message body; display fields are current as of the read. */
+/** A structured reference on a message; display fields are current as of the read. */
 export interface MessageRef {
   kind: "message" | "task" | "artifact";
   id: string;

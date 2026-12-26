@@ -231,6 +231,10 @@ func TestThreadPageCarriesRootMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	task, err := svc.CreateTask(ctx, owner, CreateTaskInput{ChannelID: conv.ID, SourceMessageID: root.Message.ID, Title: "Ship"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: conv.ID, ReplyToMessageID: root.Message.ID, BodyMarkdown: "first reply"}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +246,9 @@ func TestThreadPageCarriesRootMessage(t *testing.T) {
 	}
 	if page.Root == nil || page.Root.ID != root.Message.ID || page.Root.BodyMarkdown != "ship it" || page.Root.ConversationID != conv.ID {
 		t.Fatalf("thread page root = %+v, want the channel message", page.Root)
+	}
+	if len(page.Root.AttachedTasks) != 1 || page.Root.AttachedTasks[0].ID != task.ID {
+		t.Fatal("thread root must retain the task created from the channel message")
 	}
 	if len(page.Messages) != 1 || page.Messages[0].BodyMarkdown != "first reply" {
 		t.Fatalf("thread messages = %+v, want only the reply", page.Messages)

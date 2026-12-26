@@ -30,7 +30,7 @@ import { useAgentUsage } from "./AgentUsage";
 import { describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
-import { MessageRefs } from "./MessageRefs";
+import { MessageRefs, MessageTaskLinks } from "./MessageRefs";
 import { LocalFilePreviewModal } from "./LocalFilePreviewModal";
 import { MessageReactions, ReactionPickerButton, useReactionToggle } from "./Reactions";
 import { mergeMessageIntoCache, NewMessagesPill, useStickToBottom } from "./scroll";
@@ -256,16 +256,11 @@ export const CompactMessage = memo(function CompactMessage({
             {formatClock(m.created_at)}
           </span>
         </div>
-        {m.refs && m.refs.length > 0 && (
-          <div className="mt-1">
-            <MessageRefs
-              refs={m.refs}
-              onOpenMessage={onJumpToRef}
-              onOpenTask={(taskID) => onSelectTarget({ kind: "task", taskID })}
-              onOpenArtifact={(artifactID) => onSelectTarget({ kind: "artifact", artifactID })}
-            />
-          </div>
-        )}
+        <MessageRefs
+          refs={m.refs}
+          onOpenMessage={onJumpToRef}
+          onOpenArtifact={(artifactID) => onSelectTarget({ kind: "artifact", artifactID })}
+        />
         <div className="mt-0.5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
           <MessageBody
             body={m.body_markdown}
@@ -320,6 +315,7 @@ export const CompactMessage = memo(function CompactMessage({
           showIndexBadges={hasAttachmentPlaceholder(m.body_markdown)}
           openAttachmentRef={openAttachmentRef}
         />
+        <MessageTaskLinks message={m} onOpenTask={(taskID) => onSelectTarget({ kind: "task", taskID })} />
         <MessageReactions
           reactions={m.reactions}
           members={boot.members}

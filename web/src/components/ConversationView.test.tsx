@@ -113,6 +113,21 @@ afterEach(() => {
 });
 
 describe("message stream", () => {
+  it("places the quoted message before the reply and the task link after it", async () => {
+    messages[1].refs = [
+      { kind: "task", id: "t-7", number: 7, title: "Review", status: "done" },
+      { kind: "message", id: "msg-1", author_display_name: "Sam", excerpt: "Earlier message" },
+    ];
+    const { onOpenDetail } = renderView();
+    const body = await screen.findByText("message 2");
+    const quote = screen.getByText("Earlier message");
+    const link = screen.getByRole("button", { name: /Task #7/ });
+    expect(quote.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(body.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(link);
+    expect(onOpenDetail).toHaveBeenCalledWith({ kind: "task", taskID: "t-7" });
+  });
+
   it("opens at the end and follows new messages", async () => {
     const { box, qc } = renderView();
     sizeStream(box, 600);

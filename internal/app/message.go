@@ -57,7 +57,7 @@ type SendMessageInput struct {
 	ReplyToMessageID string // If set on a channel/dm message, routes into (or lazily creates) that message's thread conversation.
 	BodyMarkdown     string
 	AttachmentIDs    []string // Previously uploaded attachments owned by the actor; bound in the same write transaction.
-	// Refs are structured references shown above the body: msg:<seq>, task:#<n>, artifact:<slug>.
+	// Refs are structured message references: msg:<seq>, task:#<n>, artifact:<slug>.
 	Refs             []string
 	EnforceFreshness bool // True for Agent writes: refuses if unread messages from others exist after read_seq.
 	// IdempotencyKey makes a retried send return the original message instead of posting twice.
@@ -868,7 +868,7 @@ func (s *Service) ListMessages(ctx context.Context, viewer domain.Member, in Lis
 	return MessagePage{Messages: msgs, ReadSeq: currentReadSeq, Following: following, Done: done, HasMore: hasMore, AgentReads: agentReads, Task: taskSummary, Root: root}, nil
 }
 
-// loadThreadRoot loads a thread's root message with its attachments, reactions and refs.
+// loadThreadRoot loads a thread's root message with its attachments, reactions, refs and tasks.
 func (s *Service) loadThreadRoot(ctx context.Context, viewer domain.Member, messageID string) *domain.Message {
 	var msg domain.Message
 	var authorKind, kind, actionKind, createdAt string
@@ -896,6 +896,7 @@ func (s *Service) loadThreadRoot(ctx context.Context, viewer domain.Member, mess
 	s.loadMessageAttachments(ctx, one)
 	s.loadMessageReactions(ctx, viewer.ID, one)
 	s.loadMessageRefs(ctx, viewer, one)
+	s.loadAttachedTasks(ctx, one)
 	return &one[0]
 }
 

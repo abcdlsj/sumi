@@ -499,7 +499,7 @@ const (
 // MaxRefsPerMessage bounds the references one message may carry.
 const MaxRefsPerMessage = 8
 
-// MessageRef is a reference shown above a message body. ID is the stable target id; the
+// MessageRef is a structured reference on a message. ID is the stable target id; the
 // remaining fields are a display snapshot refreshed when messages are read.
 type MessageRef struct {
 	Kind MessageRefKind `json:"kind"`
