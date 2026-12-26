@@ -101,7 +101,9 @@ export const CollapsibleMessage = memo(function CollapsibleMessage({
         className={collapsed ? "relative overflow-clip mask-fade-b" : ""}
         style={collapsed ? { maxHeight: COLLAPSE_HEIGHT_PX } : undefined}
       >
-        <div ref={measureRef}>{children}</div>
+        <div ref={measureRef} className="md-flow">
+          {children}
+        </div>
       </div>
       {overflows && (
         <button
