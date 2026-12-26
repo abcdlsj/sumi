@@ -592,6 +592,7 @@ export interface MessageRef {
   author_member_id?: string;
   author_display_name?: string;
   author_kind?: MemberKind;
+  quote_range?: [number, number];
   excerpt?: string;
   number?: number;
   status?: TaskStatus;
@@ -922,10 +923,11 @@ export const api = {
     body_markdown: string,
     reply_to_message_id?: string,
     attachment_ids?: string[],
+    refs?: string[],
   ) =>
     request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/conversations/${convID}/messages`, {
       method: "POST",
-      body: JSON.stringify({ body_markdown, reply_to_message_id, attachment_ids }),
+      body: JSON.stringify({ body_markdown, reply_to_message_id, attachment_ids, refs }),
     }),
   addReaction: (spaceSlug: string, messageID: string, emoji: ReactionEmoji) =>
     request<{ reactions: ReactionGroup[] }>(

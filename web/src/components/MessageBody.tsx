@@ -7,6 +7,7 @@ import type { Artifact, Attachment, BootstrapData, Member, ResolvedAgentFile, Ta
 import { useResolvedAgentFiles, type FileResolveContext } from "../fileResolve";
 import { MemberHoverCard } from "./AgentVisibility";
 import { CodeBlock } from "./CodeHighlight";
+import { taskStatusLabel } from "./ui";
 
 const EMPTY_ARTIFACTS: Artifact[] = [];
 const ARTIFACT_REF_EXACT_RE = /^artifact:([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])$/i;
@@ -1250,7 +1251,7 @@ export const MessageBody = memo(function MessageBody({
 
   // Key by names and task numbers only so agent state ticks never re-parse markdown.
   const memberSig = useMemo(() => members.map((m) => `${m.id}:${m.display_name}:${m.kind}`).join("\0"), [members]);
-  const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.title}`).join("\0"), [tasks]);
+  const taskSig = useMemo(() => tasks.map((t) => `${t.id}:${t.number}:${t.status}:${t.title}`).join("\0"), [tasks]);
   const artifactSig = useMemo(() => effectiveArtifacts.map((a) => `${a.id}:${a.slug}:${a.title}:${a.current_version}`).join("\0"), [effectiveArtifacts]);
   const attachmentSig = useMemo(() => attachments.map((a, i) => `${a.id}:${a.index ?? i + 1}:${a.name}`).join("\0"), [attachments]);
   const clickableFile = Boolean(onOpenWorkspaceFile);
@@ -1573,23 +1574,11 @@ export const MessageBody = memo(function MessageBody({
         if (typeof taskKey === "string") {
           const task = taskByNum.get(taskKey);
           if (!task) return <span {...props}>{children}</span>;
-          const cls =
-            "inline-flex items-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-chip font-mono text-[0.88em] font-medium bg-subtle text-fg border border-line transition-colors";
-          if (!clickableTask) {
-            return (
-              <span data-task-ref={task.number} className={cls}>
-                {children}
-              </span>
-            );
-          }
+          const label = `#${task.number} ${task.title} · ${taskStatusLabel(task.status)}`;
+          const mark = { "data-task-ref": task.number, "data-status": task.status, className: "task-mark", title: label };
+          if (!clickableTask) return <span {...mark}>{children}</span>;
           return (
-            <button
-              type="button"
-              data-task-ref={task.number}
-              title={`#${task.number} ${task.title}`}
-              onClick={() => onSelectTaskRef.current?.(task)}
-              className={`${cls} hover:border-accent hover:text-accent-text`}
-            >
+            <button type="button" {...mark} onClick={() => onSelectTaskRef.current?.(task)}>
               {children}
             </button>
           );

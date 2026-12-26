@@ -20,7 +20,7 @@ export function MobileMessageActionSheet({
   onClose: () => void;
   onToggleReaction: (messageID: string, emoji: ReactionEmoji, reacted: boolean) => void;
   onReply: (messageID: string) => void;
-  onQuote: (body: string) => void;
+  onQuote: (message: Message) => void;
   onStartTask: (messageID: string) => void;
   onCopyText: (body: string) => void;
   onCopyLink: (messageID: string) => void;
@@ -112,7 +112,7 @@ export function MobileMessageActionSheet({
               label="Quote in reply"
               onClick={() => {
                 onClose();
-                onQuote(message.body_markdown);
+                onQuote(message);
               }}
             />
           )}

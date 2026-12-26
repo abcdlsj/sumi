@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, formatClock, type BootstrapData, type Conversation, type Member, type Message } from "../api";
-import { clearAllDraftsForTests } from "../drafts";
+import { clearAllDraftsForTests, readAllDrafts, restoreDrafts } from "../drafts";
+import { clearOutboxForTests, listOutboxMessages } from "../outbox";
 import { applySpellCheck, clearPreferencesForTests, writeSpellCheck } from "../preferences";
 import { ConversationView } from "./ConversationView";
 
@@ -97,6 +98,7 @@ async function arrive(qc: QueryClient, el: HTMLElement, next: Message[], height:
 
 beforeEach(() => {
   clearAllDraftsForTests();
+  clearOutboxForTests();
   messages = [msg(1), msg(2)];
   readSeq = 0;
   vi.spyOn(api, "listMessages").mockImplementation(async () => ({ messages, read_seq: readSeq, following: false }));
@@ -303,6 +305,54 @@ describe("composer", () => {
     );
   });
 
+  it("quotes a selected passage across a restart and retries the same reference offline", async () => {
+    messages[0] = msg(1, sam, "一🌊二三四");
+    const view = renderView();
+    const text = (await screen.findByText("一🌊二三四")).firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 3);
+    range.setEnd(text, 5);
+    range.getBoundingClientRect = () => new DOMRect(80, 80, 20, 20);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.mouseUp(document);
+    fireEvent.click(await screen.findByRole("button", { name: "Quote selection" }));
+    expect(await screen.findByText("…二三")).toBeTruthy();
+    const drafts = readAllDrafts();
+    expect(drafts[conv.id].quotes?.[0].quote_range).toEqual([2, 4]);
+    expect(drafts[conv.id].text).toBe("");
+    view.unmount();
+    clearAllDraftsForTests();
+    restoreDrafts(drafts);
+    renderView();
+    expect(await screen.findByText("…二三")).toBeTruthy();
+    vi.mocked(api.sendMessage).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message #engineering" }), { target: { value: "reply" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText(/will send on reconnect/);
+    expect(listOutboxMessages("studio", conv.id)[0].refs).toEqual(["msg:1@2:4"]);
+    expect(screen.queryByLabelText("Remove quote from Sam")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(listOutboxMessages("studio", conv.id)).toHaveLength(0));
+    expect(api.sendMessage).toHaveBeenLastCalledWith("studio", conv.id, "reply", undefined, [], ["msg:1@2:4"]);
+  });
+
+  it("quotes a whole message from the menu and removes it without changing the draft", async () => {
+    renderView();
+    const row = (await screen.findByText("message 1")).closest("article")!;
+    const box = screen.getByRole("textbox", { name: "Message #engineering" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "my draft" } });
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(within(row).getByRole("button", { name: "More message actions" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Quote in reply" }));
+    }
+    expect(readAllDrafts()[conv.id].quotes).toHaveLength(1);
+    expect(box.value).toBe("my draft");
+    fireEvent.click(screen.getByLabelText("Remove quote from Sam"));
+    expect(box.value).toBe("my draft");
+    expect(readAllDrafts()[conv.id].quotes).toBeUndefined();
+  });
+
   it("opens the thread pane on reply instead of a composer reply bar", async () => {
     const { onOpenDetail } = renderView();
     await screen.findByText("message 2");
@@ -372,7 +422,7 @@ describe("@mention autocomplete", () => {
     expect(box.value).toBe("有时候");
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("studio", conv.id, "有时候", undefined, []));
+    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("studio", conv.id, "有时候", undefined, [], undefined));
   });
 });
 
@@ -680,7 +730,7 @@ describe("live agent status and DM header details", () => {
       const blurSpy = vi.spyOn(box, "blur");
       fireEvent.click(sendBtn);
 
-      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("studio", "conv-eng", "Hello mobile", undefined, []));
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("studio", "conv-eng", "Hello mobile", undefined, [], undefined));
       expect(blurSpy).toHaveBeenCalledTimes(1);
     } finally {
       window.matchMedia = origMatchMedia;

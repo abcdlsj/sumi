@@ -9,7 +9,7 @@ export function MessageListSkeleton({ rows = 6, compact = false }: { rows?: numb
     <div className={compact ? "px-4 py-4 space-y-5" : "px-6 py-5 space-y-6"} aria-label="Loading messages">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex items-start gap-3">
-          <Skeleton className={`size-7 rounded-container shrink-0`} />
+          <Skeleton className="size-[35px] rounded-[4px] shrink-0" />
           <div className="flex-1 space-y-2 pt-0.5">
             <div className="flex items-center gap-2">
               <Skeleton className="h-3.5 w-24" />

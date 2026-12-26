@@ -27,7 +27,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 border-[1.5px] border-sticker-ink font-semibold",
+  primary: "bg-[var(--action-fill)] text-[color:var(--action-ink)] hover:brightness-95 active:brightness-90 border-[1.5px] border-sticker-ink font-semibold",
   secondary: "bg-card text-fg border border-line-strong hover:bg-hover active:bg-press",
   soft: "bg-accent-soft text-accent-text hover:brightness-95 active:brightness-90 border border-transparent",
   ghost: "text-fg-2 hover:bg-hover hover:text-fg active:bg-press border border-transparent",
@@ -978,16 +978,11 @@ export function Menu({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpenState] = useState(false);
-  const setOpen = useCallback(
-    (next: boolean | ((prev: boolean) => boolean)) => {
-      setOpenState((prev) => {
-        const value = typeof next === "function" ? next(prev) : next;
-        if (value !== prev) onOpenChange?.(value);
-        return value;
-      });
-    },
-    [onOpenChange],
-  );
+  const setOpen = useCallback((next: boolean) => {
+    if (open === next) return;
+    setOpenState(next);
+    onOpenChange?.(next);
+  }, [open, onOpenChange]);
   const triggerWrapRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const floatingStyle = useFloatingPosition(open, triggerWrapRef, menuRef, { align, width, maxHeight: 360 });
@@ -1012,11 +1007,11 @@ export function Menu({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <div ref={triggerWrapRef} className={`relative ${className}`.trim()}>
-      {trigger(open, () => setOpen((v) => !v))}
+      {trigger(open, () => setOpen(!open))}
       {open &&
         createPortal(
           <div
@@ -1112,7 +1107,7 @@ const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   todo: { label: "To do", color: "var(--text-3)" },
   in_progress: { label: "In progress", color: "var(--work)" },
   in_review: { label: "In review", color: "var(--review)" },
-  done: { label: "Done", color: "var(--accent)" },
+  done: { label: "Done", color: "var(--online)" },
   closed: { label: "Closed", color: "var(--text-4)" },
 };
 
@@ -1145,7 +1140,7 @@ export function TaskStatusIcon({ status, size = 16 }: { status: TaskStatus; size
       {status === "done" && (
         <>
           <circle cx="8" cy="8" r="7.25" fill={c} />
-          <path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--accent-fg)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--card)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
       {status === "closed" && (

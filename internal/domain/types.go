@@ -511,6 +511,7 @@ type MessageRef struct {
 	AuthorName     string     `json:"author_display_name,omitempty"`
 	AuthorKind     MemberKind `json:"author_kind,omitempty"`
 	Excerpt        string     `json:"excerpt,omitempty"`
+	QuoteRange     *[2]int    `json:"quote_range,omitempty"` // Half-open rune offsets in the source message.
 	// Task refs.
 	Number int64      `json:"number,omitempty"`
 	Status TaskStatus `json:"status,omitempty"`

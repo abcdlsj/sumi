@@ -50,6 +50,8 @@ describe("Message references", () => {
     render(<MessageTaskLinks message={{ attached_tasks: [task], refs: [refs[1]] }} onOpenTask={open} />);
     const link = screen.getByRole("button");
     expect(link.textContent).toContain("小刷接口");
+    expect(screen.getByText("Kitt")).toBeTruthy();
+    expect(screen.getByText("Done").dataset.status).toBe("done");
     expect(link.title).toContain("Done · Kitt");
     fireEvent.click(link);
     expect(open).toHaveBeenCalledWith(task.id);

@@ -1,4 +1,4 @@
-import { restoreDrafts, type ComposerDraft } from "./drafts";
+import { normalizeDraft, restoreDrafts, type ComposerDraft } from "./drafts";
 import { writeLastSpace, writeLastSpaceView, type SavedMainView } from "./preferences";
 import { consumeDesktopUpdateHandoff, getDesktopBridge } from "./shell";
 import type { DetailTarget } from "./components/DetailPane";
@@ -191,10 +191,7 @@ export function applyStartupHandoffState(raw: Record<string, unknown>): SumiHand
       if (val && typeof val === "object") {
         const entry = val as Record<string, unknown>;
         if (typeof entry.text === "string") {
-          drafts[convID] = {
-            text: entry.text,
-            replyTo: typeof entry.replyTo === "string" ? entry.replyTo : null,
-          };
+          drafts[convID] = normalizeDraft(convID, val as ComposerDraft);
         }
       }
     }

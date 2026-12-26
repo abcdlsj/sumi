@@ -1,6 +1,44 @@
-import { ChevronRight, CircleDot, FileText } from "lucide-react";
+import { ChevronRight, FileText, X } from "lucide-react";
 import type { Message, MessageRef, Task } from "../api";
-import { TaskStatusIcon, taskStatusLabel } from "./ui";
+import { MemberAvatar } from "./Avatar";
+import { taskStatusLabel } from "./ui";
+
+export function MessageQuote({ quote, onOpen, onRemove }: {
+  quote: MessageRef;
+  onOpen?: (quote: MessageRef) => void;
+  onRemove?: () => void;
+}) {
+  const content = quote.missing ? (
+    <span className="truncate">Message no longer available</span>
+  ) : (
+    <>
+      {quote.author_member_id && (
+        <span aria-hidden className="flex shrink-0">
+          <MemberAvatar id={quote.author_member_id} name={quote.author_display_name ?? "?"} kind={quote.author_kind ?? "human"} size="xxs" />
+        </span>
+      )}
+      <span className="max-w-[min(144px,45%)] truncate font-semibold shrink-0">{quote.author_display_name}</span>
+      <span className="min-w-0 truncate">{quote.quote_range ? "…" : ""}{quote.excerpt}</span>
+    </>
+  );
+  const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-1.5 text-left rounded-chip";
+  return (
+    <div className="flex shrink-0 items-center bg-subtle dark:bg-hover rounded-chip text-caption text-fg-3 w-full min-w-0 h-[30px] md:pointer-fine:w-fit md:pointer-fine:max-w-[min(360px,100%)] md:pointer-fine:h-[26px]">
+      {onOpen && !quote.missing ? (
+        <button type="button" data-ref-kind="message" className={`${row} hover:bg-press hover:text-fg-2`} onClick={() => onOpen(quote)}>
+          {content}
+        </button>
+      ) : <div data-ref-kind="message" className={row}>{content}</div>}
+      {onRemove && (
+        <button type="button" aria-label={`Remove quote from ${quote.author_display_name}`}
+          className="relative shrink-0 h-full w-9 md:pointer-fine:w-6 rounded-chip grid place-items-center hover:bg-press hover:text-fg pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:inset-x-0"
+          onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
+          <X className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function MessageRefs({
   refs,
@@ -16,14 +54,23 @@ export function MessageRefs({
   const artifacts = refs.filter((ref) => ref.kind === "artifact");
   if (!quotes.length && !artifacts.length) return null;
   return (
-    <div data-message-refs="true" className="my-0.5 flex flex-col items-start gap-1">
-      {quotes.map((ref) => (
-        <RefRow key={ref.id} refItem={ref} onOpen={onOpenMessage && (() => onOpenMessage(ref))} />
-      ))}
+    <div data-message-refs="true" className="mt-0.5 mb-1.5 flex flex-col items-start gap-1">
+      {quotes.map((ref) => <MessageQuote key={ref.id} quote={ref} onOpen={onOpenMessage} />)}
       {artifacts.length > 0 && (
-        <div className="mb-1.5 w-full max-w-[580px] rounded-container border border-line/70 bg-card shadow-card divide-y divide-line/60 overflow-hidden">
+        <div className="w-full max-w-[580px] rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
           {artifacts.map((ref) => (
-            <RefRow key={ref.id} refItem={ref} onOpen={onOpenArtifact && (() => onOpenArtifact(ref.id))} />
+            <button key={ref.id} type="button" data-ref-kind="artifact" disabled={ref.missing || !onOpenArtifact}
+              className="group/ref min-w-0 flex items-center gap-2 text-left text-footnote w-full min-h-8 px-3 py-1.5 enabled:hover:bg-hover enabled:active:bg-press"
+              onClick={() => onOpenArtifact?.(ref.id)}>
+              {ref.missing ? <span className="truncate text-fg-4">Artifact no longer available</span> : (
+                <>
+                  <FileText className="size-3.5 text-fg-3 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{ref.title}</span>
+                  {ref.version ? <span className="shrink-0 font-mono text-caption text-fg-4">v{ref.version}</span> : null}
+                  {onOpenArtifact && <ChevronRight className="size-3.5 text-fg-4 shrink-0 -mr-1 opacity-0 group-hover/ref:opacity-100" />}
+                </>
+              )}
+            </button>
           ))}
         </div>
       )}
@@ -31,35 +78,11 @@ export function MessageRefs({
   );
 }
 
-function RefRow({ refItem: ref, onOpen }: { refItem: MessageRef; onOpen?: () => void }) {
-  const isMessage = ref.kind === "message";
-  const base = "group/ref min-w-0 flex items-center gap-2 text-left text-footnote transition-colors";
-  const style = isMessage
-    ? "max-w-full min-h-[24px] before:h-4 before:w-0.5 before:shrink-0 before:rounded-full before:bg-line-strong text-fg-3 enabled:hover:text-fg-2 enabled:hover:before:bg-accent"
-    : "w-full min-h-[32px] px-3 py-1.5 enabled:hover:bg-hover enabled:active:bg-press";
-  const content = ref.missing ? (
-    <span className="truncate text-fg-4">{isMessage ? "Message" : "Artifact"} no longer available</span>
-  ) : isMessage ? (
-    <>
-      <span className="max-w-[132px] shrink-0 truncate font-medium text-fg-2">{ref.author_display_name}</span>
-      <span className="truncate">{ref.excerpt}</span>
-    </>
-  ) : (
-    <>
-      <FileText className="size-3.5 text-fg-3 shrink-0" />
-      <span className="min-w-0 flex-1 truncate font-medium text-fg">{ref.title}</span>
-      {ref.version ? <span className="shrink-0 font-mono text-caption text-fg-4">v{ref.version}</span> : null}
-      {onOpen && <ChevronRight className="size-3.5 text-fg-4 shrink-0 -mr-1 opacity-0 group-hover/ref:opacity-100 transition-opacity" />}
-    </>
-  );
-  if (ref.missing || !onOpen) {
-    return <div data-ref-kind={ref.kind} className={`${base} ${style}`}>{content}</div>;
-  }
-  return (
-    <button type="button" data-ref-kind={ref.kind} onClick={onOpen} className={`${base} ${style}`}>
-      {content}
-    </button>
-  );
+function taskLabel(task: Task | MessageRef) {
+  return [
+    `Task #${task.number}`, task.title, task.status && taskStatusLabel(task.status),
+    !("kind" in task) && (task.assignee_display_name || "Unassigned"),
+  ].filter(Boolean).join(" · ");
 }
 
 export function MessageTaskLinks({
@@ -73,36 +96,40 @@ export function MessageTaskLinks({
   const mentions = refs?.filter((ref) => ref.kind === "task" && !created?.some((task) => task.id === ref.id));
   if (!created?.length && !mentions?.length) return null;
   return (
-    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-      {created?.map((task) => <TaskLink key={task.id} task={task} onOpen={onOpenTask} />)}
-      {mentions?.map((ref) => <TaskLink key={ref.id} task={ref} onOpen={onOpenTask} />)}
-    </div>
-  );
-}
-
-function TaskLink({ task, onOpen }: { task: Task | MessageRef; onOpen: (id: string) => void }) {
-  const mentioned = "kind" in task;
-  if (mentioned && task.missing) {
-    return <span data-ref-kind="task" className="text-caption text-fg-4">Task no longer available</span>;
-  }
-  const label = [
-    `Task #${task.number}`,
-    task.title,
-    task.status && taskStatusLabel(task.status),
-    !mentioned && (task.assignee_display_name || "Unassigned"),
-  ].filter(Boolean).join(" · ");
-  return (
-    <button
-      type="button"
-      data-ref-kind="task"
-      title={label}
-      aria-label={label}
-      onClick={() => onOpen(task.id)}
-      className="inline-flex items-center min-w-0 max-w-full min-h-8 md:min-h-[24px] gap-1.5 text-fg-2 hover:text-fg hover:underline underline-offset-2 transition-colors"
-    >
-      {task.status ? <TaskStatusIcon status={task.status} size={14} /> : <CircleDot className="size-3.5 shrink-0" />}
-      <span className="shrink-0 font-mono text-caption">#{task.number}</span>
-      {!mentioned && <span className="truncate text-footnote">{task.title}</span>}
-    </button>
+    <>
+      {!!created?.length && (
+        <div className="mt-1.5 w-fit min-w-[min(320px,100%)] max-w-full rounded-container border border-line overflow-hidden divide-y divide-line">
+          {created.map((task) => {
+            const label = taskLabel(task);
+            return (
+              <button type="button" key={task.id} data-ref-kind="task" title={label} aria-label={label} onClick={() => onOpenTask(task.id)}
+                className="w-full min-h-11 md:pointer-fine:min-h-[34px] flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-left bg-card hover:bg-hover active:bg-press">
+                <span className="shrink-0 font-mono text-caption text-fg-3">#{task.number}</span>
+                <span className="min-w-0 flex-1 basis-[min(10rem,70%)] truncate text-callout text-fg">{task.title}</span>
+                <span className="ml-auto inline-flex items-center min-w-0 max-w-full gap-2">
+                  {task.assignee_display_name && (
+                    <span className="flex min-w-0 items-center gap-1.5 text-caption text-fg-3 font-medium">
+                      {task.assignee_member_id && <MemberAvatar id={task.assignee_member_id} name={task.assignee_display_name} kind={task.assignee_kind ?? "human"} size="xs" />}
+                      <span className="max-w-32 truncate">{task.assignee_display_name}</span>
+                    </span>
+                  )}
+                  <span className="task-mark" data-status={task.status}>{taskStatusLabel(task.status)}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!!mentions?.length && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {mentions.map((ref) => ref.missing ? (
+            <span key={ref.id} data-ref-kind="task" className="text-caption text-fg-4">Task no longer available</span>
+          ) : (
+            <button type="button" key={ref.id} className="task-mark" data-ref-kind="task" data-status={ref.status} title={taskLabel(ref)}
+              aria-label={taskLabel(ref)} onClick={() => onOpenTask(ref.id)}>#{ref.number}</button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

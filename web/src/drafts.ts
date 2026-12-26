@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { maxQuotes, type DraftQuote } from "./messageQuote";
 import type { Attachment } from "./api";
 
 export interface ComposerDraft {
   text: string;
   replyTo: string | null;
   attachments?: Attachment[];
+  quotes?: DraftQuote[];
 }
 
 function sanitizeAttachments(raw: unknown): Attachment[] | undefined {
@@ -29,12 +31,26 @@ function sanitizeAttachments(raw: unknown): Attachment[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+export function normalizeDraft(convID: string, d: ComposerDraft): ComposerDraft {
+  const draft: ComposerDraft = { text: d.text, replyTo: typeof d.replyTo === "string" ? d.replyTo : null };
+  const attachments = sanitizeAttachments(d.attachments);
+  if (attachments) draft.attachments = attachments;
+  if (Array.isArray(d.quotes)) {
+    const quotes = d.quotes.filter((q) => q?.kind === "message" && q.conversation_id === convID &&
+      typeof q.id === "string" && Number.isSafeInteger(q.seq) && q.seq > 0 &&
+      typeof q.excerpt === "string" && (!q.quote_range || (Array.isArray(q.quote_range) &&
+        q.quote_range.length === 2 && q.quote_range.every(Number.isSafeInteger)))).slice(0, maxQuotes);
+    if (quotes.length) draft.quotes = quotes;
+  }
+  return draft;
+}
+
 function hasDraftContent(d?: ComposerDraft | null): boolean {
-  return Boolean(d && (d.text.trim() || d.replyTo || (d.attachments && d.attachments.length > 0)));
+  return Boolean(d && (d.text.trim() || d.quotes?.length || d.replyTo || (d.attachments && d.attachments.length > 0)));
 }
 
 function hasDraftBadgeContent(d?: ComposerDraft | null): boolean {
-  return Boolean(d && (d.text.trim() || (d.attachments && d.attachments.length > 0)));
+  return Boolean(d && (d.text.trim() || d.quotes?.length || (d.attachments && d.attachments.length > 0)));
 }
 
 const STORAGE_KEY = "sumi.drafts.v1";
@@ -69,17 +85,15 @@ export function readDraft(convID: string): ComposerDraft | undefined {
   if (mem) return mem;
   const stored = loadAll()[convID];
   if (stored) {
-    memory.set(convID, stored);
-    return stored;
+    const draft = normalizeDraft(convID, stored);
+    memory.set(convID, draft);
+    return draft;
   }
   return undefined;
 }
 
 export function writeDraft(convID: string, draft: ComposerDraft) {
-  const attachments = sanitizeAttachments(draft.attachments);
-  const normalized: ComposerDraft = attachments
-    ? { text: draft.text, replyTo: draft.replyTo, attachments }
-    : { text: draft.text, replyTo: draft.replyTo };
+  const normalized = normalizeDraft(convID, draft);
   const empty = !hasDraftContent(normalized);
   const prev = memory.get(convID);
   const hadDraft = hasDraftContent(prev);
@@ -122,12 +136,9 @@ export function readAllDrafts(): Record<string, ComposerDraft> {
   }
   const out: Record<string, ComposerDraft> = {};
   for (const [id, d] of Object.entries(merged)) {
-    const attachments = sanitizeAttachments(d?.attachments);
-    if (d && (d.text.trim() || d.replyTo || attachments)) {
-      out[id] = attachments
-        ? { text: d.text, replyTo: d.replyTo ?? null, attachments }
-        : { text: d.text, replyTo: d.replyTo ?? null };
-    }
+    if (!d || typeof d.text !== "string") continue;
+    const draft = normalizeDraft(id, d);
+    if (hasDraftContent(draft)) out[id] = draft;
   }
   return out;
 }
@@ -140,12 +151,8 @@ export function restoreDrafts(drafts: Record<string, ComposerDraft>): void {
   let changed = false;
   for (const [convID, d] of entries) {
     if (!convID || !d || typeof d.text !== "string") continue;
-    const replyTo = typeof d.replyTo === "string" ? d.replyTo : null;
-    const attachments = sanitizeAttachments(d.attachments);
-    if (!d.text.trim() && !replyTo && !attachments) continue;
-    const existing = memory.get(convID) ?? all[convID];
-    if (hasDraftContent(existing)) continue;
-    const restored: ComposerDraft = attachments ? { text: d.text, replyTo, attachments } : { text: d.text, replyTo };
+    const restored = normalizeDraft(convID, d);
+    if (!hasDraftContent(restored) || hasDraftContent(memory.get(convID) ?? all[convID])) continue;
     memory.set(convID, restored);
     all[convID] = restored;
     changed = true;

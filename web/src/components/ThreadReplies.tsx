@@ -1,4 +1,3 @@
-import { ChevronRight, MessageSquare } from "lucide-react";
 import { formatClock, formatTimestamp, type ThreadReplyPreview } from "../api";
 import { MemberAvatar } from "./Avatar";
 
@@ -23,35 +22,33 @@ export function ThreadReplySummary({
   return (
     <button
       type="button"
+      data-thread-summary=""
       onClick={onOpen}
-      className="group/thread mt-2.5 w-full max-w-[580px] text-left rounded-container bg-card shadow-card hover:bg-hover active:bg-press border border-line/70 px-3 py-2.5 flex flex-col gap-1.5 transition-colors"
+      className="mt-2 w-full max-w-[560px] text-left rounded-container bg-subtle hover:bg-hover active:bg-press px-2.5 py-2 flex flex-col gap-1.5 transition-colors"
     >
-      <span className="flex items-center gap-2 h-5">
-        <MessageSquare className="size-3.5 text-fg-3 shrink-0" />
-        <span className="text-footnote font-semibold text-fg-2">
+      <span className="flex items-center gap-2">
+        <span className="text-footnote font-semibold text-fg-3">
           {replyCount} {replyCount === 1 ? "reply" : "replies"}
         </span>
         {showHeaderTime && lastReplyAt ? (
-          <span className="ml-auto font-mono text-caption text-fg-4" title={formatTimestamp(lastReplyAt)}>
+          <span className="ml-auto font-mono text-caption text-fg-3" title={formatTimestamp(lastReplyAt)}>
             Last {formatClock(lastReplyAt)}
           </span>
-        ) : (
-          <ChevronRight className="ml-auto size-3.5 text-fg-4 opacity-0 group-hover/thread:opacity-100 transition-opacity shrink-0" />
-        )}
+        ) : null}
       </span>
       {replies.length > 0 && (
         <span className="flex flex-col gap-1">
           {replies.map((reply) => (
-            <span key={reply.message_id} className="flex items-center gap-2 min-w-0 min-h-[22px]">
+            <span key={reply.message_id} className="flex items-center gap-1.5 min-w-0 min-h-[19px]">
               <MemberAvatar
                 id={reply.author_member_id}
                 name={reply.author_display_name ?? "?"}
                 kind={reply.author_kind ?? "human"}
                 size="xs"
               />
-              <span className="shrink-0 max-w-[132px] truncate text-footnote font-medium text-fg-2">{reply.author_display_name}</span>
+              <span className="shrink-0 max-w-[32%] truncate text-footnote font-semibold text-fg-3">{reply.author_display_name}</span>
               <span className="min-w-0 flex-1 truncate text-footnote text-fg-3">{reply.preview}</span>
-              <span className="shrink-0 font-mono text-caption text-fg-4" title={formatTimestamp(reply.created_at)}>
+              <span className="shrink-0 font-mono text-caption text-fg-3" title={formatTimestamp(reply.created_at)}>
                 {formatClock(reply.created_at)}
               </span>
             </span>

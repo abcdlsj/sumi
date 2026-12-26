@@ -56,6 +56,7 @@ function extractSelectionContext(source: HTMLElement, range: Range, contextLen =
 
 interface QuoteAnchor {
   capture: SelectionCapture;
+  messageID?: string;
   x: number;
   y: number;
   below: boolean;
@@ -73,7 +74,7 @@ export function SelectionQuotePopover({
   disabled = false,
 }: {
   containerRef: RefObject<HTMLElement | null>;
-  onQuote: (selectedText: string) => void;
+  onQuote: (selectedText: string, messageID?: string) => void;
   onAnnotate?: (selection: SelectionCapture) => void;
   onEdit?: (selection: SelectionCapture) => void;
   disabled?: boolean;
@@ -113,7 +114,8 @@ export function SelectionQuotePopover({
     const x = Math.max(88, Math.min(vw - 88, rect.left + rect.width / 2));
     const below = rect.top < 56;
     const y = below ? rect.bottom + 8 : rect.top - 8;
-    setAnchor({ capture: { text, prefix: ctx.prefix, suffix: ctx.suffix }, x, y, below });
+    const messageID = startSource === endSource ? startSource.closest<HTMLElement>("[data-message-id]")?.dataset.messageId : undefined;
+    setAnchor({ capture: { text, prefix: ctx.prefix, suffix: ctx.suffix }, messageID, x, y, below });
   }, [containerRef, disabled]);
 
   useEffect(() => {
@@ -201,7 +203,7 @@ export function SelectionQuotePopover({
           type="button"
           aria-label="Quote selection"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => trigger((cap) => onQuote(cap.text))}
+          onClick={() => trigger((cap) => anchor.messageID ? onQuote(cap.text, anchor.messageID) : onQuote(cap.text))}
           className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
         >
           <Quote className={`size-3.5 ${hasExtras ? "text-fg-3" : "text-accent-text"}`} />

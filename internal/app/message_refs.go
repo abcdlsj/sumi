@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/abcdlsj/sumi/internal/domain"
 )
 
 // parseRefSpec turns one `--ref` value into an unresolved reference:
 //
-//	msg:<seq>            a message in the conversation being posted to
+//	msg:<seq>[@start:end] a message or a selected passage in this conversation
 //	task:#<n> | task:<n> a task by number
 //	artifact:<slug|id>   an artifact
 func parseRefSpec(raw string) (kind domain.MessageRefKind, key string, err error) {
@@ -26,7 +27,8 @@ func parseRefSpec(raw string) (kind domain.MessageRefKind, key string, err error
 	}
 	switch strings.ToLower(prefix) {
 	case "msg", "message":
-		if n, err := strconv.ParseInt(strings.TrimPrefix(rest, "#"), 10, 64); err != nil || n <= 0 {
+		seq, _, _ := strings.Cut(rest, "@")
+		if n, err := strconv.ParseInt(strings.TrimPrefix(seq, "#"), 10, 64); err != nil || n <= 0 {
 			return "", "", fmt.Errorf("ref %q: message seq must be a positive number", raw)
 		}
 		return domain.MessageRefMessage, strings.TrimPrefix(rest, "#"), nil
@@ -62,8 +64,19 @@ func resolveRefsTx(ctx context.Context, q queryer, actor domain.Member, conv con
 		var ref domain.MessageRef
 		switch kind {
 		case domain.MessageRefMessage:
-			seq, _ := strconv.ParseInt(key, 10, 64)
-			ref, err = resolveMessageRefTx(ctx, q, conv, seq)
+			seqStr, selection, partial := strings.Cut(key, "@")
+			seq, _ := strconv.ParseInt(seqStr, 10, 64)
+			var span *[2]int
+			if partial {
+				left, right, ok := strings.Cut(selection, ":")
+				start, e1 := strconv.Atoi(left)
+				end, e2 := strconv.Atoi(right)
+				if !ok || e1 != nil || e2 != nil || start < 0 || end <= start {
+					return nil, domain.NewError(domain.CodeInvalidArgument, "invalid message quote range")
+				}
+				span = &[2]int{start, end}
+			}
+			ref, err = resolveMessageRefTx(ctx, q, conv, seq, span)
 		case domain.MessageRefTask:
 			n, _ := strconv.ParseInt(key, 10, 64)
 			ref, err = resolveTaskRefTx(ctx, q, actor, n)
@@ -83,23 +96,26 @@ func resolveRefsTx(ctx context.Context, q queryer, actor domain.Member, conv con
 	return refs, nil
 }
 
-func resolveMessageRefTx(ctx context.Context, q queryer, conv convMeta, seq int64) (domain.MessageRef, error) {
+func resolveMessageRefTx(ctx context.Context, q queryer, conv convMeta, seq int64, span *[2]int) (domain.MessageRef, error) {
 	convIDs := []string{conv.ID}
 	if conv.Kind == domain.ConversationThread && conv.ParentConversationID != "" {
 		convIDs = append(convIDs, conv.ParentConversationID)
 	}
 	for _, cid := range convIDs {
-		var id string
+		var id, body string
 		err := q.QueryRowContext(ctx,
-			`SELECT id FROM messages WHERE conversation_id = ? AND seq = ? AND deleted_at IS NULL`, cid, seq,
-		).Scan(&id)
+			`SELECT id, body_markdown FROM messages WHERE conversation_id = ? AND seq = ? AND deleted_at IS NULL`, cid, seq,
+		).Scan(&id, &body)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return domain.MessageRef{}, domain.WrapError(domain.CodeInternal, "resolve message ref", err)
 		}
-		return domain.MessageRef{Kind: domain.MessageRefMessage, ID: id, ConversationID: cid, Seq: seq}, nil
+		if span != nil && span[1] > utf8.RuneCountInString(body) {
+			return domain.MessageRef{}, domain.NewError(domain.CodeInvalidArgument, "message quote range exceeds source")
+		}
+		return domain.MessageRef{Kind: domain.MessageRefMessage, ID: id, ConversationID: cid, Seq: seq, QuoteRange: span}, nil
 	}
 	return domain.MessageRef{}, domain.NewError(domain.CodeNotFound, fmt.Sprintf("ref msg:%d: no message with that seq in this conversation", seq))
 }
@@ -132,7 +148,7 @@ func resolveArtifactRefTx(ctx context.Context, q queryer, actor domain.Member, s
 	return domain.MessageRef{Kind: domain.MessageRefArtifact, ID: art.ID, Slug: art.Slug}, nil
 }
 
-// encodeRefs stores only the stable identity of each ref; display fields are filled on read.
+// encodeRefs stores only the stable identity and optional source range; display fields are filled on read.
 func encodeRefs(refs []domain.MessageRef) string {
 	if len(refs) == 0 {
 		return ""
@@ -141,10 +157,11 @@ func encodeRefs(refs []domain.MessageRef) string {
 		Kind           domain.MessageRefKind `json:"kind"`
 		ID             string                `json:"id"`
 		ConversationID string                `json:"conversation_id,omitempty"`
+		QuoteRange     *[2]int               `json:"quote_range,omitempty"`
 	}
 	out := make([]stored, len(refs))
 	for i, r := range refs {
-		out[i] = stored{Kind: r.Kind, ID: r.ID, ConversationID: r.ConversationID}
+		out[i] = stored{Kind: r.Kind, ID: r.ID, ConversationID: r.ConversationID, QuoteRange: r.QuoteRange}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)
@@ -222,6 +239,14 @@ func hydrateRef(ctx context.Context, q queryer, viewer domain.Member, ref *domai
 		}
 		ref.ConversationID, ref.Seq = convID, seq
 		ref.AuthorMemberID, ref.AuthorName, ref.AuthorKind = authorID, authorName, domain.MemberKind(authorKind)
+		if span := ref.QuoteRange; span != nil {
+			runes := []rune(body)
+			if span[0] < 0 || span[1] > len(runes) || span[1] <= span[0] {
+				ref.Missing = true
+				return
+			}
+			body = string(runes[span[0]:span[1]])
+		}
 		ref.Excerpt = previewText(body)
 	case domain.MessageRefTask:
 		t, err := loadTaskTx(ctx, q, viewer.SpaceID, ref.ID)

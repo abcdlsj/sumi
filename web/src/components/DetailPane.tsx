@@ -1,6 +1,6 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
 import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, resumeLabel, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
@@ -172,7 +172,7 @@ export const CompactMessage = memo(function CompactMessage({
   if (isActionCardMessage(m)) {
     const author = boot.members.find((x) => x.id === m.author_member_id);
     return (
-      <article className="flex items-start gap-2.5">
+      <article className="flex items-start gap-3">
         <button
           type="button"
           onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
@@ -183,7 +183,7 @@ export const CompactMessage = memo(function CompactMessage({
             id={m.author_member_id}
             name={m.author_display_name ?? "?"}
             kind={m.author_kind ?? "human"}
-            size="sm"
+            size="md"
             state={author?.agent?.runtime_state}
           />
         </button>
@@ -227,7 +227,7 @@ export const CompactMessage = memo(function CompactMessage({
   const author = boot.members.find((x) => x.id === m.author_member_id);
   const retiredAuthor = !author ? boot.retired_members?.find((x) => x.id === m.author_member_id) : undefined;
   return (
-    <article className="msg-row relative group flex items-start gap-2.5">
+    <article className="msg-row relative group flex items-start gap-3">
       <button
         type="button"
         onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
@@ -238,7 +238,7 @@ export const CompactMessage = memo(function CompactMessage({
           id={m.author_member_id}
           name={m.author_display_name ?? "?"}
           kind={m.author_kind ?? "human"}
-          size="sm"
+          size="md"
           state={author?.agent?.runtime_state}
         />
       </button>
@@ -247,7 +247,7 @@ export const CompactMessage = memo(function CompactMessage({
           <button
             type="button"
             onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className={`text-callout font-semibold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline underline-offset-2 min-w-0 truncate`}
+            className={`text-callout font-bold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline underline-offset-2 min-w-0 truncate`}
           >
             {m.author_display_name}
           </button>
@@ -500,9 +500,8 @@ export function ReplyBox({
     <form onSubmit={submit} className="p-3 focus-within:pb-1.5 md:focus-within:pb-3 border-t border-line shrink-0">
       <div
         {...draft.dropProps}
-        className={`relative rounded-container border bg-card focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
-          draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
-        }`}
+        className="relative chat-composer"
+        data-dragging={draft.dragging || undefined}
       >
         <MentionPopup picker={mentions} />
         <AttachmentDraftRow draft={draft} />
@@ -561,7 +560,7 @@ export function ReplyBox({
               onClick={() => textRef.current?.blur()}
               aria-label="Hide keyboard"
               title="Hide keyboard"
-              className="size-8 rounded-chip bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 hover:bg-accent-soft active:brightness-95 flex items-center justify-center transition-colors shrink-0"
+              className="size-9 rounded-control bg-accent-soft text-accent-text active:brightness-95 grid place-items-center shrink-0"
             >
               <ChevronDown className="size-[18px]" strokeWidth={2.25} />
             </button>
@@ -572,9 +571,9 @@ export function ReplyBox({
             aria-label="Send"
             title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
             disabled={busy || (!reply.trim() && draft.ids.length === 0) || draft.uploading}
-            className="size-8 rounded-chip bg-accent text-accent-fg hover:bg-accent-hover active:brightness-95 disabled:bg-subtle disabled:text-fg-4 flex items-center justify-center transition-colors shrink-0"
+            className="chat-send"
           >
-            <ArrowUp className="size-4" />
+            <Send className="size-4" />
           </button>
         </div>
       </div>

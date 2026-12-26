@@ -21,13 +21,14 @@ import {
   ListPlus,
   Lock,
   MessageSquare,
+  MessageSquareQuote,
   MoreHorizontal,
   PanelRight,
   Pencil,
   Pin,
   RefreshCw,
   Search,
-  SendHorizontal,
+  Send,
   Sparkles,
   Square,
   Trash2,
@@ -69,7 +70,8 @@ import { MessageBody } from "./MessageBody";
 import { appendQuoteToDraft, SelectionQuotePopover } from "./SelectionQuote";
 import { MessageReactions, QuickReactionButton, ReactionPickerButton, useQuickReactionEmoji, useReactionToggle } from "./Reactions";
 import type { ReactionEmoji } from "../emojis";
-import { MessageRefs, MessageTaskLinks } from "./MessageRefs";
+import { maxQuotes, messageQuote, quoteSpec, type DraftQuote } from "../messageQuote";
+import { MessageQuote, MessageRefs, MessageTaskLinks } from "./MessageRefs";
 import { ThreadReplySummary } from "./ThreadReplies";
 import { LoadEarlierButton, mergeMessageIntoCache, NewMessagesPill, removeMessageFromCache, replaceMessageInCache, useOlderMessages, useStickToBottom, type MessagePage } from "./scroll";
 import { MessageListSkeleton } from "./Skeletons";
@@ -523,6 +525,8 @@ function UnreadDivider() {
   );
 }
 
+type InsertQuote = (message: Message | undefined, text?: string) => void;
+
 /** Isolated composer so typing never re-renders the message list above it. */
 function MessageComposer({
   spaceSlug,
@@ -532,6 +536,7 @@ function MessageComposer({
   onSent,
   focusRef,
   quoteRef,
+  onJumpToRef,
   focusNonce,
 }: {
   spaceSlug: string;
@@ -540,12 +545,16 @@ function MessageComposer({
   title: string;
   onSent: () => void;
   focusRef: React.MutableRefObject<(() => void) | null>;
-  quoteRef: React.MutableRefObject<((selectedText: string) => void) | null>;
+  quoteRef: React.MutableRefObject<InsertQuote | null>;
+  onJumpToRef: (ref: MessageRef) => void;
   focusNonce?: number;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [composer, setComposer] = useState(() => readDraft(conv.id)?.text ?? "");
+  const [quotes, setQuotes] = useState<DraftQuote[]>(() => readDraft(conv.id)?.quotes ?? []);
+  const quotesRef = useRef(quotes);
+  quotesRef.current = quotes;
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
   const send = useAction();
@@ -600,6 +609,7 @@ function MessageComposer({
       flushBeforeRestart: async () => {
         writeDraft(conv.id, {
           text: composerRef.current,
+          quotes: quotesRef.current,
           replyTo: null,
           attachments: pendingAttachmentsRef.current,
         });
@@ -610,9 +620,10 @@ function MessageComposer({
   // Hydrate an update-handoff draft if it arrives asynchronously after mount while composer is empty.
   useEffect(() => {
     const sync = () => {
-      if (composerRef.current || composingRef.current || pendingAttachmentsRef.current.length > 0) return;
+      if (composerRef.current || quotesRef.current.length || composingRef.current || pendingAttachmentsRef.current.length > 0) return;
       const saved = readDraft(conv.id);
       if (saved?.text) setComposerValue(saved.text);
+      if (saved?.quotes?.length) setQuotes(saved.quotes);
       if (saved?.attachments?.length) draft.replacePending(saved.attachments);
     };
     window.addEventListener("sumi:drafts", sync);
@@ -621,21 +632,26 @@ function MessageComposer({
 
   useEffect(() => {
     focusRef.current = () => textRef.current?.focus();
-    quoteRef.current = (selectedText: string) => {
-      const next = appendQuoteToDraft(composerRef.current, selectedText);
-      setComposerValue(next);
-      requestAnimationFrame(() => {
-        const el = textRef.current;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(next.length, next.length);
-      });
+    quoteRef.current = (message, text) => {
+      const quote = message && messageQuote(message, text);
+      if (quote) {
+        const previous = quotesRef.current;
+        const index = previous.findIndex((q) => q.id === quote.id);
+        if (index === -1 && previous.length >= maxQuotes) {
+          toast(`You can quote up to ${maxQuotes} messages.`, "error");
+          return;
+        }
+        setQuotes(index < 0 ? [...previous, quote] : previous.map((q, i) => i === index ? quote : q));
+      } else {
+        setComposerValue(appendQuoteToDraft(composerRef.current, text ?? message?.body_markdown ?? ""));
+      }
+      textRef.current?.focus();
     };
     return () => {
       focusRef.current = null;
       quoteRef.current = null;
     };
-  }, [conv.id, focusRef, quoteRef, setComposerValue]);
+  }, [conv.id, focusRef, quoteRef, setComposerValue, toast]);
 
   useEffect(() => {
     if (!shouldAutoFocusComposer()) return;
@@ -646,8 +662,8 @@ function MessageComposer({
   }, [conv.id, focusNonce]);
 
   useEffect(() => {
-    writeDraft(conv.id, { text: composer, replyTo: null, attachments: draft.pending });
-  }, [conv.id, composer, draft.pending]);
+    writeDraft(conv.id, { text: composer, quotes, replyTo: null, attachments: draft.pending });
+  }, [conv.id, composer, quotes, draft.pending]);
 
   useLayoutEffect(() => {
     if (composingRef.current) return;
@@ -657,7 +673,7 @@ function MessageComposer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
     if (el.scrollHeight > 220) el.scrollTop = prevScroll;
-  }, [composer]);
+  }, [composer, quotes.length]);
 
   const mentionMembers = useMentionMembers(spaceSlug, boot, conv.id, conv.kind === "dm" ? conv.peer_member_id : undefined);
   const isChannel = conv.kind === "public" || conv.kind === "private";
@@ -687,6 +703,7 @@ function MessageComposer({
     if ((!body && draft.ids.length === 0) || draft.uploading || send.busy) return;
     const attachmentIDs = draft.ids;
     const payloadBody = body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`;
+    const refs = quotes.length ? quotes.map(quoteSpec) : undefined;
     const canOptimistic = attachmentIDs.length === 0;
     let tempID: string | null = null;
 
@@ -704,9 +721,11 @@ function MessageComposer({
         author_kind: boot.current_member.kind,
         kind: "text",
         body_markdown: payloadBody,
+        refs: quotes,
         created_at: new Date().toISOString(),
       });
       setComposerValue("");
+      setQuotes([]);
       mentions.close();
       onSent();
       if (mobile) {
@@ -722,7 +741,7 @@ function MessageComposer({
     let sendErr: unknown = null;
     const ok = await send.run(async () => {
       try {
-        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, undefined, attachmentIDs);
+        const res = await api.sendMessage(spaceSlug, conv.id, payloadBody, undefined, attachmentIDs, refs);
         sentMsg = res.message;
       } catch (err) {
         sendErr = err;
@@ -740,10 +759,12 @@ function MessageComposer({
         spaceSlug,
         convID: conv.id,
         bodyMarkdown: payloadBody,
+        refs,
         attachmentIDs,
       });
       if (!canOptimistic) {
         setComposerValue("");
+        setQuotes([]);
         draft.clear();
         mentions.close();
       }
@@ -754,11 +775,13 @@ function MessageComposer({
       if (tempID) {
         removeMessageFromCache(qc, spaceSlug, conv.id, tempID);
         if (!composerRef.current) setComposerValue(body);
+        if (quotes.length && !quotesRef.current.length) setQuotes(quotes);
       }
       return;
     }
     if (!canOptimistic) {
       setComposerValue("");
+      setQuotes([]);
       draft.clear();
       mentions.close();
       if (sentMsg && (sentMsg as Message).conversation_id === conv.id) {
@@ -816,7 +839,7 @@ function MessageComposer({
     try {
       for (const item of pending) {
         try {
-          const res = await api.sendMessage(item.spaceSlug, item.convID, item.bodyMarkdown, item.replyToMessageID, item.attachmentIDs);
+          const res = await api.sendMessage(item.spaceSlug, item.convID, item.bodyMarkdown, item.replyToMessageID, item.attachmentIDs, item.refs);
           removeOutboxMessage(item.id);
           if (!item.replyToMessageID && res.message.conversation_id === item.convID) {
             mergeMessageIntoCache(qc, item.spaceSlug, item.convID, res.message);
@@ -966,9 +989,8 @@ function MessageComposer({
     >
       <div
         {...draft.dropProps}
-        className={`relative bg-card shadow-card border rounded-container focus-within:border-accent focus-within:shadow-[var(--ring)] transition-[border-color,box-shadow,background-color] ${
-          draft.dragging ? "border-accent bg-accent-soft/40" : "border-line-strong"
-        }`}
+        className="relative chat-composer"
+        data-dragging={draft.dragging || undefined}
       >
         <MentionPopup picker={mentions} />
         {queued.length > 0 && (
@@ -1024,6 +1046,16 @@ function MessageComposer({
             )}
           </div>
         )}
+        {quotes.length > 0 && (
+          <div className="px-3 pt-3 flex flex-col items-start gap-1 max-h-[30dvh] overflow-y-auto">
+            {quotes.map((q) => (
+              <MessageQuote key={q.id} quote={q} onOpen={onJumpToRef} onRemove={() => {
+                setQuotes((prev) => prev.filter((v) => v.id !== q.id));
+                textRef.current?.focus();
+              }} />
+            ))}
+          </div>
+        )}
         <textarea
           ref={textRef}
           rows={1}
@@ -1063,10 +1095,10 @@ function MessageComposer({
           }}
           placeholder={`Message ${conv.kind === "dm" ? title : "#" + title}`}
           aria-label={`Message ${conv.kind === "dm" ? title : "#" + title}`}
-          className={`block w-full px-3.5 pt-3 pb-1.5 min-h-[44px] ${mobile ? "text-[16px] leading-6" : "text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)]"} bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin`}
+          className={`block w-full px-3 pb-1.5 ${quotes.length ? "pt-1.5 min-h-9" : "pt-3 min-h-[44px]"} ${mobile ? "text-[16px] leading-6" : "text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)]"} bg-transparent outline-none resize-none placeholder:text-fg-4 scroll-thin`}
         />
         <AttachmentDraftRow draft={draft} />
-        <div className="px-1.5 pt-0.5 pb-1.5 flex items-center justify-between gap-2">
+        <div className="px-2 pt-0.5 pb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-0.5">
             <AttachmentPicker draft={draft} />
             <button
@@ -1119,7 +1151,7 @@ function MessageComposer({
                 onClick={() => textRef.current?.blur()}
                 title="Hide keyboard"
                 aria-label="Hide keyboard"
-                className="size-[30px] rounded-control bg-accent-soft text-accent-text ring-1 ring-inset ring-accent/25 hover:bg-accent-soft active:brightness-95 flex items-center justify-center transition-colors"
+                className="size-9 rounded-control bg-accent-soft text-accent-text active:brightness-95 grid place-items-center"
               >
                 <ChevronDown className="size-[18px]" strokeWidth={2.25} />
               </button>
@@ -1130,10 +1162,9 @@ function MessageComposer({
               aria-label="Send"
               title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
               disabled={(!composer.trim() && draft.ids.length === 0) || draft.uploading || send.busy}
-              className="h-[30px] px-3 rounded-control border-[1.5px] border-sticker-ink bg-accent text-accent-fg shadow-sticker hover:bg-accent-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:border-line disabled:bg-subtle disabled:text-fg-4 disabled:shadow-none flex items-center justify-center gap-1.5 text-footnote font-semibold transition-[background-color,transform,box-shadow]"
+              className="chat-send"
             >
-              <span>Send</span>
-              <SendHorizontal className="size-3.5" />
+              <Send className="size-4" />
             </button>
           </div>
         </div>
@@ -1169,6 +1200,7 @@ const MessageRow = memo(function MessageRow({
   onOpenDM,
   onReviewAgentProposal,
   onReply,
+  onQuote,
   onStartTask,
   onChangeTaskTitle,
   onCancelTask,
@@ -1206,6 +1238,7 @@ const MessageRow = memo(function MessageRow({
   onOpenDM?: (memberID: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
   onReply: (messageID: string) => void;
+  onQuote: (message: Message) => void;
   onStartTask: (messageID: string) => void;
   onChangeTaskTitle: (title: string) => void;
   onCancelTask: () => void;
@@ -1230,8 +1263,8 @@ const MessageRow = memo(function MessageRow({
       {showDay && <DayDivider iso={m.created_at} />}
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
-        <article className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-start gap-2.5 md:gap-3">
-          <div className="w-[27px] shrink-0">
+        <article className="msg-row px-2 md:px-5 pt-3 pb-1 flex items-start gap-3">
+          <div className="w-[35px] shrink-0">
             <button
               type="button"
               onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
@@ -1242,22 +1275,22 @@ const MessageRow = memo(function MessageRow({
                 id={m.author_member_id}
                 name={m.author_display_name ?? "?"}
                 kind={m.author_kind ?? "human"}
-                size="sm"
+                size="md"
                 state={author?.agent?.runtime_state}
               />
             </button>
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
-            <div className="flex items-baseline gap-2 h-[22px] min-w-0">
+            <div className="flex items-baseline gap-1.5 min-h-[21px] min-w-0">
               <button
                 type="button"
                 onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
+                className={`text-[length:var(--msg-font-size)] leading-[1.4] font-bold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
               >
                 {m.author_display_name}
               </button>
               {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
-              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
+              <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-3 shrink-0 whitespace-nowrap">
                 {formatClock(m.created_at)}
               </span>
             </div>
@@ -1271,7 +1304,7 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
+        <div className="msg-row px-2 md:px-5 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
           <span className="flex-1 min-w-3 h-px bg-line" />
           <span className="min-w-0 truncate">
             {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
@@ -1290,11 +1323,11 @@ const MessageRow = memo(function MessageRow({
             if (window.getSelection?.()?.toString().trim()) return;
             onOpenMobileSheet(m);
           }}
-          className={`msg-row relative px-3.5 md:px-6 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-2.5 md:gap-3 group transition-colors duration-150 ${
+          className={`msg-row relative px-2 md:px-5 ${grouped ? "pt-1" : "pt-3"} pb-1 flex items-start gap-3 group transition-colors duration-150 ${
             highlighted ? "bg-accent-soft" : toolbarPinned ? "bg-hover/60" : "hover:bg-hover/60"
           }`}
         >
-          <div className="w-[27px] shrink-0">
+          <div className="w-[35px] shrink-0">
             {grouped ? (
               <span title={formatTimestamp(m.created_at)} className="block text-right font-mono text-label leading-[var(--msg-line-height)] text-fg-4 opacity-0 group-hover:opacity-100 transition-opacity">
                 {formatClock(m.created_at)}
@@ -1309,7 +1342,7 @@ const MessageRow = memo(function MessageRow({
                   id={m.author_member_id}
                   name={m.author_display_name ?? "?"}
                   kind={m.author_kind ?? "human"}
-                  size="sm"
+                  size="md"
                   state={author?.agent?.runtime_state}
                 />
               </button>
@@ -1317,7 +1350,7 @@ const MessageRow = memo(function MessageRow({
           </div>
           <div className="min-w-0 flex-1 max-w-[920px]">
             {!grouped && (
-              <div className="flex items-baseline gap-2 h-[22px] min-w-0">
+              <div className="flex items-baseline gap-1.5 min-h-[21px] min-w-0">
                 <MemberHoverCard
                   boot={boot}
                   member={author}
@@ -1327,13 +1360,13 @@ const MessageRow = memo(function MessageRow({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-                    className={`text-subhead font-medium ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
+                    className={`text-[length:var(--msg-font-size)] leading-[1.4] font-bold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline decoration-[1.5px] underline-offset-[3px] min-w-0 truncate`}
                   >
                     {m.author_display_name}
                   </button>
                 </MemberHoverCard>
                 {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
-                <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
+                <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-3 shrink-0 whitespace-nowrap">
                   {formatClock(m.created_at)}
                 </span>
               </div>
@@ -1521,6 +1554,15 @@ const MessageRow = memo(function MessageRow({
                 {(close) => (
                   <>
                     <MenuItem
+                      icon={<MessageSquareQuote />}
+                      onSelect={() => {
+                        close();
+                        onQuote(m);
+                      }}
+                    >
+                      Quote in reply
+                    </MenuItem>
+                    <MenuItem
                       icon={<Copy />}
                       onSelect={() => {
                         close();
@@ -1628,7 +1670,8 @@ export function ConversationView({
   const archiveAct = useAction();
   const channelEditAct = useAction();
   const composerFocusRef = useRef<(() => void) | null>(null);
-  const composerQuoteRef = useRef<((selectedText: string) => void) | null>(null);
+  const composerQuoteRef = useRef<InsertQuote | null>(null);
+  const quoteMessage = useCallback((message: Message) => composerQuoteRef.current?.(message), []);
   const isArchived = Boolean(conv.archived_at);
   const canGovern = boot.current_member.access_level !== "member";
   const isChannel = conv.kind === "public" || conv.kind === "private";
@@ -2530,7 +2573,7 @@ export function ConversationView({
           <SelectionQuotePopover
             containerRef={scrollRef}
             disabled={isArchived}
-            onQuote={(selectedText) => composerQuoteRef.current?.(selectedText)}
+            onQuote={(text, messageID) => composerQuoteRef.current?.(messages?.find((m) => m.id === messageID), text)}
           />
           {msgsQ.isLoading ? (
             <MessageListSkeleton />
@@ -2617,6 +2660,7 @@ export function ConversationView({
                     onOpenDM={onOpenDM}
                     onReviewAgentProposal={onReviewAgentProposal}
                     onReply={handleReplyToMessage}
+                    onQuote={quoteMessage}
                     onStartTask={handleStartTask}
                     onChangeTaskTitle={setNewTaskTitle}
                     onCancelTask={handleCancelTask}
@@ -2692,7 +2736,9 @@ export function ConversationView({
           title={title}
           onSent={jumpToEnd}
           focusRef={composerFocusRef}
+          key={conv.id}
           quoteRef={composerQuoteRef}
+          onJumpToRef={handleJumpToRef}
           focusNonce={composerFocusNonce}
         />
       </div>
@@ -2825,7 +2871,7 @@ export function ConversationView({
           onClose={() => setMobileSheetMsg(null)}
           onToggleReaction={handleToggleReaction}
           onReply={handleReplyToMessage}
-          onQuote={(body) => composerQuoteRef.current?.(body)}
+          onQuote={quoteMessage}
           onStartTask={handleStartTask}
           onCopyText={handleCopyText}
           onCopyLink={handleCopyLink}

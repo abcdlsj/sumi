@@ -8,6 +8,7 @@ export interface QueuedMessage {
   bodyMarkdown: string;
   replyToMessageID?: string;
   attachmentIDs?: string[];
+  refs?: string[];
   createdAt: string;
 }
 

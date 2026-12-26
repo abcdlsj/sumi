@@ -436,7 +436,7 @@ export function agentSprite(seed: string): { cells: SpriteCell[][]; hue: number 
 }
 
 /** Whole-pixel sizes: 8n plus two 1.5px edges, so every sprite cell lands on an integer grid. */
-const SIZES = { xs: 19, sm: 27, md: 35, lg: 43, xl: 59 } as const;
+const SIZES = { xxs: 15, xs: 19, sm: 27, md: 35, lg: 43, xl: 59 } as const;
 export type AvatarSize = keyof typeof SIZES;
 
 const SPRITE_TONES: { cell: SpriteCell; fill: string }[] = [
@@ -577,6 +577,7 @@ export function StatusDot({ state, ring = "var(--panel)", size = 8 }: { state?: 
 
 /** Dot size and corner offset per avatar step; one corner holds one badge. */
 const DOT_PLACEMENT: Record<AvatarSize, [number, number]> = {
+  xxs: [6, -1],
   xs: [7, -2],
   sm: [9, -3],
   md: [11, -4],

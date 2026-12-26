@@ -95,3 +95,47 @@ func TestSendMessageRefs(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestMessageQuoteSelection(t *testing.T) {
+	svc, _, _, owner, _ := setupTestService(t)
+	ctx := context.Background()
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatal("missing test channel")
+	}
+	send := func(body string, refs ...string) (SendMessageResult, error) {
+		return svc.SendMessage(ctx, owner, SendMessageInput{ConversationID: convs[0].ID, BodyMarkdown: body, Refs: refs})
+	}
+	source, err := send("前🌊**后**尾")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := "msg:" + itoa(source.Message.Seq) + "@"
+	for _, bad := range []string{"", "-1:2", "1:1", "1:", "2:1", "0:9", "1:2:3", "0:999999999999999999999999"} {
+		if _, err := send("reply", prefix+bad); err == nil {
+			t.Fatal("accepted invalid range")
+		}
+	}
+	res, err := send("reply", prefix+"1:7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(refs []domain.MessageRef) {
+		t.Helper()
+		if len(refs) != 1 || refs[0].ID != source.Message.ID || refs[0].Excerpt != "🌊后" || refs[0].QuoteRange == nil || *refs[0].QuoteRange != [2]int{1, 7} {
+			t.Fatal("wrong selection")
+		}
+	}
+	check(res.Message.Refs)
+	page, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: convs[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range page.Messages {
+		if m.ID == res.Message.ID {
+			check(m.Refs)
+			return
+		}
+	}
+	t.Fatal("missing quoted reply")
+}

@@ -2,24 +2,22 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Theme tokens. Components only use these variables, never raw colors.
-   Text and lines are one warm ink at several alphas; fills stay opaque so they stack.
-   Surfaces step up in lightness as they rise, in both themes: page paper, then white cards. */
+/* A white reading surface with neutral fills and a warm navigation rail. */
 :root {
   --ink: #171515;
-  --bg: #f0eee8;
-  --panel: #f7f6f2;
+  --bg: #ffffff;
+  --panel: #ffffff;
   --card: #ffffff;
-  --subtle: #f0efea;
-  --hover: #ebe9e4;
-  --press: #e2e0da;
+  --subtle: #f3f3f3;
+  --hover: #ededed;
+  --press: #e4e4e4;
   --line: rgba(23, 21, 21, 0.13);
   --line-seam: rgba(23, 21, 21, 0.24);
   --line-strong: rgba(23, 21, 21, 0.36);
   --text: #171515;
   --text-2: rgba(23, 21, 21, 0.8);
-  --text-3: rgba(23, 21, 21, 0.62);
-  --text-4: rgba(23, 21, 21, 0.46);
+  --text-3: rgba(23, 21, 21, 0.66);
+  --text-4: rgba(23, 21, 21, 0.55);
   --link: #2257b5;
   --accent: #f0602f;
   --accent-hover: #dc5323;
@@ -46,9 +44,9 @@
   --dot-error: #f2784b;
   --dot-offline: #d3d1cc;
 
-  /* Cream sidebar next to the paper canvas. */
-  --nav: #f3efe4;
-  --nav-rail: #e9e4d6;
+  /* Navigation */
+  --nav: #fffaef;
+  --nav-rail: #f8f2e6;
   --nav-text-strong: #171515;
   --nav-text: rgba(23, 21, 21, 0.86);
   --nav-text-2: rgba(23, 21, 21, 0.72);
@@ -57,7 +55,14 @@
   --nav-press: rgba(23, 21, 21, 0.078);
   --nav-active: var(--accent-soft);
   /* Selected sidebar row: a bright tint of the Space accent under ink text, in both themes. */
-  --selected: #ffc2a3;
+  --selected: #ffd440;
+  --action-fill: #ff99c4;
+  --action-ink: var(--sticker-ink);
+  --task-open: #f0eff4;
+  --task-active: #ccf4ff;
+  --task-review: #fff0b9;
+  --task-done: #dbfac4;
+  --task-closed: #e9e9e9;
   --nav-fill: rgba(23, 21, 21, 0.04);
   --nav-fill-2: rgba(23, 21, 21, 0.08);
   --nav-line: rgba(23, 21, 21, 0.1);
@@ -70,12 +75,11 @@
   /* Sticker accents: a solid ink edge with a hard offset shadow, used sparingly. */
   --sticker-ink: #171515;
   --shadow-sticker: 2px 2px 0 var(--sticker-ink);
-  /* Light shadows keep a 1px bottom edge so a white card has weight on the paper. */
+  /* Elevation for popovers and panels. */
   --shadow-xs: 0 1px 0 rgba(23, 21, 21, 0.05);
   --shadow-sm: 0 1px 2px rgba(23, 21, 21, 0.07), 0 1px 0 rgba(23, 21, 21, 0.04);
   --shadow-md: 0 2px 6px rgba(23, 21, 21, 0.08), 0 1px 0 rgba(23, 21, 21, 0.05), 0 0 0 1px rgba(23, 21, 21, 0.04);
-  /* Cards in the message list: a lift in light; dark already lifts them by lightness. */
-  --shadow-card: 0 1px 2px rgba(23, 21, 21, 0.05), 0 1px 0 rgba(23, 21, 21, 0.04);
+  --shadow-card: none;
   --shadow-lg: 0 12px 32px rgba(23, 21, 21, 0.14), 0 0 0 1px rgba(23, 21, 21, 0.06);
   --ring: 0 0 0 2px var(--accent-ring);
   --avatar-edge: var(--ink);
@@ -124,6 +128,13 @@
   --danger-soft: rgba(255, 138, 102, 0.13);
   --dot-offline: #6b6a66;
 
+  --action-fill: #f28bb7;
+  --selected: #e6bb42;
+  --task-open: #373642;
+  --task-active: #16404e;
+  --task-review: #483b1b;
+  --task-done: #294325;
+  --task-closed: #353535;
   --nav: #121211;
   --nav-rail: #0c0c0b;
   --nav-text-strong: #f2f2ee;
@@ -157,6 +168,10 @@
 }
 
 /* Space accents; html[data-accent] is set from the active Space. Flame is the :root default. */
+[data-accent] {
+  --action-fill: var(--accent);
+  --action-ink: var(--accent-fg);
+}
 [data-accent="gold"] {
   --selected: #ffd440;
   --accent: #e8b42d;
@@ -300,9 +315,9 @@
   --text-display: 24px;
   --text-display--line-height: 32px;
 
-  --radius-chip: 5px;
+  --radius-chip: 6px;
   --radius-control: 7px;
-  --radius-container: 9px;
+  --radius-container: 10px;
   --radius-dialog: 12px;
 }
 
@@ -390,7 +405,7 @@
   --font-kbd: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --base-font-size: 14px;
   --msg-font-size: 14px;
-  --msg-line-height: 22px;
+  --msg-line-height: 23px;
   --code-font-size: 13px;
   --code-line-height: 20px;
   --titlebar: 0px;
@@ -594,6 +609,67 @@ kbd,
     linear-gradient(-45deg, transparent 75%, var(--line) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.chat-composer {
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-container);
+  transition: border-color 120ms;
+}
+.chat-composer:focus-within { border-color: var(--ink); }
+.chat-composer[data-dragging] { border-color: var(--accent); background: var(--accent-soft); }
+.chat-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-chip);
+  color: var(--action-ink);
+  background: var(--action-fill);
+  box-shadow: inset 0 0 0 1.5px var(--sticker-ink);
+}
+.chat-send:enabled:hover { filter: brightness(.95); }
+.chat-send:enabled:active { transform: translateY(1px); }
+.chat-send:disabled { background: var(--subtle); color: var(--text-4); box-shadow: none; }
+@media (pointer: coarse) {
+  .chat-send { width: 36px; height: 36px; }
+}
+
+.task-mark {
+  --pixel: #bbb9d2;
+  --tint: var(--task-open);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--tint);
+  color: var(--text);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--text-caption--line-height);
+  vertical-align: baseline;
+}
+.task-mark::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px solid var(--sticker-ink);
+  border-radius: 2px;
+  background: var(--pixel);
+}
+.task-mark[data-status="in_progress"] { --pixel: #18d1f4; --tint: var(--task-active); }
+.task-mark[data-status="in_review"] { --pixel: #ffcd36; --tint: var(--task-review); }
+.task-mark[data-status="done"] { --pixel: #abe167; --tint: var(--task-done); }
+.task-mark[data-status="closed"] { --pixel: #aba9a8; --tint: var(--task-closed); }
+button.task-mark:hover { background: color-mix(in srgb, var(--tint) 92%, var(--ink)); }
+@media (pointer: coarse) {
+  .task-mark { position: relative; }
+  button.task-mark::after { content: ""; position: absolute; inset: -5px 0; }
 }
 
 /* Avatar tiles: a 1.5px ink edge around a whole-pixel square, like a small sticker. */
@@ -1078,7 +1154,7 @@ kbd,
   color: var(--nav-text-3);
 }
 .side-row[data-tone="unread"] .side-row-title {
-  font-weight: 600;
+  font-weight: 700;
 }
 .side-row-icon {
   display: flex;
@@ -1137,10 +1213,10 @@ kbd,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--accent);
-  color: var(--accent-fg);
-  box-shadow: inset 0 0 0 1.5px var(--sticker-ink);
-  font-family: var(--font-mono);
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: inset 0 0 0 1px var(--sticker-ink);
+  font-family: var(--font-ui);
   font-size: 12px;
   line-height: 1;
   font-weight: 700;
@@ -1215,7 +1291,7 @@ kbd,
   :root {
     --base-font-size: 15.5px;
     --msg-font-size: 16px;
-    --msg-line-height: 25px;
+    --msg-line-height: 24px;
     --code-font-size: 14px;
     --code-line-height: 22px;
     --text-label: 12.5px;
