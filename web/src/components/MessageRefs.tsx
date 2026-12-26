@@ -17,15 +17,15 @@ export function MessageQuote({ quote, onOpen, onRemove }: {
           <MemberAvatar id={quote.author_member_id} name={quote.author_display_name ?? "?"} kind={quote.author_kind ?? "human"} size="xxs" />
         </span>
       )}
-      <span className="max-w-[min(144px,45%)] truncate font-semibold shrink-0">{quote.author_display_name}</span>
+      <span className="max-w-[min(144px,45%)] truncate font-semibold text-fg shrink-0">{quote.author_display_name}</span>
       <span className="min-w-0 truncate">{quote.quote_range ? "…" : ""}{quote.excerpt}</span>
     </>
   );
-  const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-1.5 text-left rounded-chip";
+  const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-2 text-left rounded-chip";
   return (
-    <div className="flex shrink-0 items-center bg-subtle dark:bg-hover rounded-chip text-caption text-fg-3 w-full min-w-0 h-[30px] md:pointer-fine:w-fit md:pointer-fine:max-w-[min(360px,100%)] md:pointer-fine:h-[26px]">
+    <div className="flex shrink-0 items-center quote-surface rounded-chip text-footnote text-fg-2 w-full min-w-0 h-[30px] md:pointer-fine:w-fit md:pointer-fine:max-w-[min(560px,100%)] md:pointer-fine:h-7">
       {onOpen && !quote.missing ? (
-        <button type="button" data-ref-kind="message" className={`${row} hover:bg-press hover:text-fg-2`} onClick={() => onOpen(quote)}>
+        <button type="button" data-ref-kind="message" title={quote.excerpt} className={`${row} hover:text-fg`} onClick={() => onOpen(quote)}>
           {content}
         </button>
       ) : <div data-ref-kind="message" className={row}>{content}</div>}

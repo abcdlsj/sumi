@@ -47,7 +47,7 @@ import {
   X,
 } from "lucide-react";
 import { activityLabel, api, ownComputers, type AgentCreateProposal, type BootstrapData, type ChannelGroup, type Conversation, type Member, type NotifyLevel, type SearchHit, type Space } from "../api";
-import { accentForeground, accentSwatch, applyAccent } from "../accent";
+import { applyAccent, spaceTileColors } from "../accent";
 import { recordAgentActivityCache } from "../activityCache";
 import { readAllDrafts, useDraftConvIDs } from "../drafts";
 import { isMacPlatform, readLastSpaceView, useChannelSort, useSidebarCollapsed, writeLastSpaceView, type ChannelSortPref, type SavedMainView } from "../preferences";
@@ -67,7 +67,7 @@ import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, detailFitsView, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
 import { MobileHomeView } from "./MobileHome";
 import { ConnectComputerModal } from "./Setup";
-import { DETAIL_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
+import { DETAIL_MIN, THREAD_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
 import { WorkbenchSkeleton } from "./Skeletons";
 import { Button, ErrorBoundary, ErrorState, Menu, MenuItem, Modal, useAction, useToast } from "./ui";
 import { UpdatePill, useAutoUpdate } from "./UpdatePill";
@@ -362,7 +362,7 @@ export function Workbench({
   const landed = useRef(false);
   const historyRef = useRef<{ stack: MainView[]; index: number }>({ stack: [initialViewRef.current], index: 0 });
   const boot = bootQ.data;
-  const panes = usePaneWidths(sidebarCollapsed);
+  const panes = usePaneWidths(sidebarCollapsed, detailExpanded);
 
   useEffect(() => {
     setUngroupedCollapsed(readUngroupedCollapsed(spaceSlug));
@@ -417,6 +417,7 @@ export function Workbench({
     onToast: (msg) => toast(msg, "error"),
   });
   const accent = boot?.space.accent;
+  const tiles = useMemo(() => spaceTileColors(spaces, boot?.space), [spaces, boot?.space]);
   useEffect(() => applyAccent(accent), [accent]);
   useEffect(() => setRecentConvIDs(readRecentConvs(spaceSlug)), [spaceSlug]);
 
@@ -1475,19 +1476,19 @@ export function Workbench({
   };
 
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
-  const detailWidth = detail
-    ? detailIsCompact
-      ? panes.compactDetail
-      : detailExpanded
-        ? panes.detailExpanded
-        : panes.detail
-    : 0;
+  const isThread = detail?.kind === "thread";
+  const threadCoversMain = isThread && panes.thread.single;
+  const detailWidth = !detail ? 0
+    : isThread ? panes.thread.width
+    : detailIsCompact ? panes.compactDetail
+    : detailExpanded ? panes.detailExpanded
+    : panes.detail;
 
   return (
     <AvatarSeedProvider members={boot.members} retiredMembers={boot.retired_members}>
     <div
       className={mobile ? "h-full relative flex flex-col bg-panel min-w-0 min-h-0 overflow-hidden" : "h-full grid bg-bg"}
-      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailWidth}px` }}
+      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${threadCoversMain ? 0 : detailWidth}px` }}
     >
       {mobile ? (
         <>
@@ -1661,6 +1662,7 @@ export function Workbench({
                   conv={activeConv}
                   focusMessageID={mainView.focusMessageID}
                   activeDetail={detail}
+                  covered={Boolean(detail)}
                   onOpenDetail={setDetail}
                   onOpenConversation={handleOpenConversation}
                   onOpenDM={handleOpenDM}
@@ -1688,9 +1690,9 @@ export function Workbench({
                   target={detail}
                   onClose={closeDetail}
                   onSelectTarget={setDetail}
-                  onOpenConversation={(id) => {
+                  onOpenConversation={(id, messageID) => {
                     setDetail(null);
-                    handleOpenConversation(id);
+                    handleOpenConversation(id, messageID);
                   }}
                   onOpenDM={(memberID) => {
                     setDetail(null);
@@ -1741,7 +1743,6 @@ export function Workbench({
             <div className="flex flex-col items-center gap-2 pt-3">
               {(spaces.length > 0 ? spaces : [boot.space]).map((sp, idx) => {
                 const active = sp.slug === spaceSlug;
-                const spAccent = sp.slug === spaceSlug ? boot.space.accent : sp.accent;
                 const spaceHint = spaces.length > 1 && idx < 9 ? `${sp.name} (${isMacPlatform() ? "⌘" : "Ctrl+"}${idx + 1})` : sp.name;
                 return (
                   <button
@@ -1756,9 +1757,9 @@ export function Workbench({
                     />
                     <span
                       className={`size-9 rounded-control border-[1.5px] border-[var(--avatar-edge)] text-callout font-semibold flex items-center justify-center transition-[opacity,transform] active:scale-95 ${
-                        active ? "" : "opacity-55 hover:opacity-95"
+                        active ? "" : "opacity-80 hover:opacity-100"
                       }`}
-                      style={{ background: accentSwatch(spAccent), color: accentForeground(spAccent) }}
+                      style={tiles.get(sp.id)}
                     >
                       {(sp.name[0] ?? "S").toUpperCase()}
                     </span>
@@ -1873,18 +1874,15 @@ export function Workbench({
                 <SpaceHeaderButton name={boot.space.name} onClick={() => setMainView({ kind: "admin", tab: "settings" })} />
               </div>
             )}
-            <div className="px-2 pt-3 pb-2 shrink-0">
-          <button
-            onClick={() => setDialog("jump")}
-            className="w-full h-8 px-2.5 rounded-control bg-panel dark:bg-nav-fill border border-nav-line hover:border-nav-line-strong text-nav-fg-3 flex items-center gap-2 text-footnote transition-colors"
-          >
-            <Search className="size-3.5 shrink-0" />
-            <span className="flex-1 min-w-0 truncate text-left">Jump to…</span>
-            <kbd className="text-label font-kbd font-medium tracking-[0.04em] px-1.5 h-[18px] rounded-[4px] bg-nav-fill-2 inline-flex items-center leading-none shrink-0">
-              {isMacPlatform() ? "⌘K" : "Ctrl+K"}
-            </kbd>
-          </button>
-        </div>
+            <div className="px-2 pt-2 pb-0.5 shrink-0">
+              <button type="button" onClick={() => setDialog("jump")} className="side-row" aria-label="Jump to…">
+                <span className="side-row-icon"><Search className="size-4" /></span>
+                <span className="side-row-title text-nav-fg-2">Jump to…</span>
+                <kbd className="ml-auto font-kbd text-caption text-nav-fg-3 shrink-0">
+                  {isMacPlatform() ? "⌘K" : "Ctrl+K"}
+                </kbd>
+              </button>
+            </div>
 
         <div className="relative flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 px-2 pb-3 overflow-y-auto scroll-nav">
@@ -2218,6 +2216,8 @@ export function Workbench({
 
       {/* Main */}
       <main
+        inert={threadCoversMain || undefined}
+        style={threadCoversMain ? { gridArea: "1 / 2", visibility: "hidden" } : undefined}
         data-collapsed-main-offset={desktop && sidebarCollapsed ? "true" : undefined}
         className="bg-panel flex flex-col min-w-0 min-h-0"
       >
@@ -2258,6 +2258,7 @@ export function Workbench({
                 focusMessageID={deferredMainView.focusMessageID}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
+                covered={threadCoversMain}
                 onOpenDetail={setDetail}
                 onOpenConversation={handleOpenConversation}
                 onOpenDM={handleOpenDM}
@@ -2322,15 +2323,15 @@ export function Workbench({
         </div>
       </main>
 
-      {/* Detail */}
-      <div className="relative min-w-0 min-h-0 bg-panel">
-        {detail && (
+      {/* Keep the covered conversation mounted so closing a narrow thread restores its exact scroll position. */}
+      <div className="relative min-w-0 min-h-0 bg-panel" style={threadCoversMain ? { gridArea: "1 / 2" } : undefined}>
+        {detail && !threadCoversMain && (
           <ResizeHandle
             label="Resize panel"
             edge="left"
             value={detailWidth}
-            min={DETAIL_MIN}
-            max={detailIsCompact ? panes.compactDetailMax : panes.detailMax}
+            min={isThread ? THREAD_MIN : DETAIL_MIN}
+            max={isThread ? panes.thread.max : detailIsCompact ? panes.compactDetailMax : panes.detailMax}
             onResize={(w) => {
               if (detailIsCompact) {
                 panes.setCompactDetail(w);
@@ -2340,7 +2341,8 @@ export function Workbench({
                 setDetailExpanded(false);
                 sidebarCollapsedBeforeExpandRef.current = null;
               }
-              panes.setDetail(w);
+              if (isThread) panes.setThread(w);
+              else panes.setDetail(w);
             }}
             onReset={() => {
               if (detailIsCompact) {
@@ -2354,7 +2356,8 @@ export function Workbench({
                   sidebarCollapsedBeforeExpandRef.current = null;
                 }
               }
-              panes.resetDetail();
+              if (isThread) panes.resetThread();
+              else panes.resetDetail();
             }}
           />
         )}
@@ -2367,10 +2370,13 @@ export function Workbench({
                 boot={boot}
                 target={detail}
                 expanded={detailIsCompact ? false : detailExpanded}
-                onToggleExpand={detailIsCompact ? undefined : toggleDetailExpanded}
+                onToggleExpand={detailIsCompact || (threadCoversMain && !detailExpanded) ? undefined : toggleDetailExpanded}
                 onClose={closeDetail}
                 onSelectTarget={setDetail}
-                onOpenConversation={handleOpenConversation}
+                onOpenConversation={(id, messageID) => {
+                  if (threadCoversMain) setDetail(null);
+                  handleOpenConversation(id, messageID);
+                }}
                 onOpenDM={handleOpenDM}
                 onCopyAgent={canGovern ? openNewAgentDialog : undefined}
                 onReviewAgentProposal={canGovern ? openAgentProposalDialog : undefined}

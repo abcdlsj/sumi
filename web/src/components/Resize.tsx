@@ -7,6 +7,15 @@ export const SIDEBAR_MAX = 420;
 const SIDEBAR_DEFAULT = 260;
 export const DETAIL_MIN = 340;
 const DETAIL_DEFAULT = 440;
+export const THREAD_MIN = 360;
+const THREAD_DEFAULT = 400;
+
+export function threadLayout(available: number, saved?: number, expanded = false) {
+  const single = available < THREAD_MIN * 2;
+  const max = Math.max(THREAD_MIN, available - THREAD_MIN);
+  const desired = expanded ? Math.max(680, Math.round(available * 0.62)) : saved ?? THREAD_DEFAULT;
+  return { single, max, width: single ? available : clamp(desired, THREAD_MIN, max) };
+}
 const DETAIL_CAP = 960;
 const DETAIL_EXPANDED_CAP = 1120;
 const DETAIL_COMPACT_DEFAULT = 360;
@@ -14,7 +23,7 @@ export const DETAIL_COMPACT_MAX = 480;
 const MAIN_MIN = 440;
 const MAIN_MIN_EXPANDED = 320;
 
-type Saved = { sidebar?: number; detail?: number; compactDetail?: number };
+type Saved = { sidebar?: number; detail?: number; thread?: number; compactDetail?: number };
 
 function load(): Saved {
   try {
@@ -53,11 +62,12 @@ function useViewportWidth() {
  * Sidebar and detail-pane widths. The detail pane opens at a calm default width so opening it
  * doesn't violently reflow the main conversation; any dragged width is remembered.
  */
-export function usePaneWidths(sidebarCollapsed = false) {
+export function usePaneWidths(sidebarCollapsed = false, expanded = false) {
   const vw = useViewportWidth();
   const [saved, setSaved] = useState<Saved>(load);
   const sidebar = clamp(saved.sidebar ?? SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX);
   const effectiveSidebar = sidebarCollapsed ? 0 : sidebar;
+  const thread = threadLayout(vw - RAIL - effectiveSidebar, saved.thread, expanded);
   const detailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_CAP, vw - RAIL - effectiveSidebar - MAIN_MIN));
   const detail = clamp(saved.detail ?? DETAIL_DEFAULT, DETAIL_MIN, detailMax);
   const compactDetailMax = Math.max(DETAIL_MIN, Math.min(DETAIL_COMPACT_MAX, detailMax));
@@ -80,6 +90,9 @@ export function usePaneWidths(sidebarCollapsed = false) {
     sidebar,
     detail,
     detailMax,
+    thread,
+    setThread: (w: number) => update({ thread: clamp(Math.round(w), THREAD_MIN, thread.max) }),
+    resetThread: () => update({ thread: undefined }),
     compactDetail,
     compactDetailMax,
     detailExpanded,

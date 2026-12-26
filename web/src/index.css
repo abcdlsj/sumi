@@ -55,7 +55,7 @@
   --nav-press: rgba(23, 21, 21, 0.078);
   --nav-active: var(--accent-soft);
   /* Selected sidebar row: a bright tint of the Space accent under ink text, in both themes. */
-  --selected: #ffd440;
+  --selected: #ffc2a3;
   --action-fill: #ff99c4;
   --action-ink: var(--sticker-ink);
   --task-open: #f0eff4;
@@ -129,7 +129,7 @@
   --dot-offline: #6b6a66;
 
   --action-fill: #f28bb7;
-  --selected: #e6bb42;
+  --selected: #ffb18a;
   --task-open: #373642;
   --task-active: #16404e;
   --task-review: #483b1b;
@@ -787,10 +787,6 @@ button.task-mark:hover { background: color-mix(in srgb, var(--tint) 92%, var(--i
 .md li {
   text-wrap: pretty;
 }
-/* Chat prose stops at about 50 CJK characters a line; tables, code and cards keep the full width. */
-.md:not(.md-doc) :is(p, h1, h2, h3, h4, ul, ol, blockquote) {
-  max-width: 50ic;
-}
 .md a {
   color: var(--link);
   text-decoration: underline;
@@ -1365,3 +1361,100 @@ mark[data-artifact-annotation][data-active="true"] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Selection actions live at the viewport level, even when the text is inside a table. */
+.selection-actions {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-lg);
+  user-select: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.selection-actions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 0 9px;
+  min-height: 29px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+.selection-actions svg { width: 15px; height: 15px; color: var(--text-2); }
+.selection-actions button:hover { background: var(--hover); }
+.selection-actions button:active { background: var(--press); }
+@media (pointer: coarse) {
+  .selection-actions button { min-height: 38px; font-size: 14px; }
+}
+@media (max-width: 304px) {
+  .selection-actions button { min-width: 42px; justify-content: center; }
+  .selection-actions span { display: none; }
+}
+
+.agent-tabs { container-type: inline-size; }
+@container (max-width: 480px) {
+  .agent-tabs > button > svg { display: none; }
+}
+.agent-profile { container-type: inline-size; }
+@container (max-width: 390px) {
+  .agent-profile section { padding-inline: 14px; }
+  .agent-profile section button { max-width: 100%; }
+}
+
+.settings-layout { container: settings / inline-size; }
+.settings-nav {
+  gap: 3px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.settings-body { container: prefs / inline-size; }
+.preference-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding-block: 12px;
+}
+.preference-row > [role="tablist"] { flex: none; }
+@container prefs (max-width: 510px) {
+  .preference-row { flex-direction: column; align-items: start; }
+}
+@container settings (min-width: 810px) {
+  .settings-columns { flex-direction: row; }
+  .settings-nav {
+    width: 192px;
+    flex-direction: column;
+    padding: 20px 12px;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    overflow-y: auto;
+  }
+  .settings-nav button { min-height: 35px; font-size: var(--text-callout); }
+}
+@container (max-width: 410px) {
+  .agent-tabs > button { padding-inline: 5px; font-size: 13px; }
+  .agent-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .agent-actions button { justify-content: flex-start; min-height: 32px; }
+}
+
+/* Layer the quote on its parent so a hovered message still has a distinct excerpt. */
+.quote-surface {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  transition: background-color 100ms;
+}
+.dark .quote-surface { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.quote-surface:has(button:hover) { background: color-mix(in srgb, var(--ink) 13%, transparent); }

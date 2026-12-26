@@ -303,6 +303,11 @@ describe("MessageAttachments", () => {
     expect(screen.getByText("All checks passed.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: "Collapse preview" }));
+    expect(screen.getByText("Release Notes").closest("[hidden]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    expect(screen.getByText("Release Notes").closest("[hidden]")).toBeNull();
+
     // Clicking the preview button opens the modal and reuses the loaded content.
     fireEvent.click(screen.getByRole("button", { name: "Preview notes.md" }));
     const dialog = await screen.findByRole("dialog", { name: "notes.md" });

@@ -17,7 +17,7 @@ import {
   Sun,
   SunMoon,
 } from "lucide-react";
-import { accentForeground, accentSwatch } from "../accent";
+import { spaceTileColors } from "../accent";
 import {
   activityLabel,
   type BootstrapData,
@@ -395,6 +395,7 @@ export function MobileHomeView({
     );
   };
 
+  const tiles = useMemo(() => spaceTileColors(spaces, boot.space), [spaces, boot.space]);
   const otherSpaceNeedsAttention = spaces.some((sp) => sp.slug !== spaceSlug && sp.needs_attention);
   const otherSpaceHasUnread = spaces.some((sp) => sp.slug !== spaceSlug && sp.has_unread);
 
@@ -413,10 +414,7 @@ export function MobileHomeView({
             <span className="relative shrink-0">
               <span
                 className="size-6 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center"
-                style={{
-                  background: accentSwatch(boot.space.accent),
-                  color: accentForeground(boot.space.accent),
-                }}
+                style={tiles.get(boot.space.id)}
               >
                 {(boot.space.name[0] ?? "S").toUpperCase()}
               </span>
@@ -437,6 +435,7 @@ export function MobileHomeView({
         <MobileSpacePopover
           open={spaceSheetOpen}
           spaces={spaces}
+          tiles={tiles}
           activeSlug={spaceSlug}
           onClose={() => setSpaceSheetOpen(false)}
           onSelect={(slug) => {
@@ -768,6 +767,7 @@ function MobileSpacePopover({
   open,
   spaces,
   activeSlug,
+  tiles,
   onClose,
   onSelect,
   onNewSpace,
@@ -775,6 +775,7 @@ function MobileSpacePopover({
   open: boolean;
   spaces: Space[];
   activeSlug: string;
+  tiles: ReturnType<typeof spaceTileColors>;
   onClose: () => void;
   onSelect: (slug: string) => void;
   onNewSpace: () => void;
@@ -824,10 +825,7 @@ function MobileSpacePopover({
               >
                 <span
                   className="size-7 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center shrink-0"
-                  style={{
-                    background: accentSwatch(sp.accent),
-                    color: accentForeground(sp.accent),
-                  }}
+                  style={tiles.get(sp.id)}
                 >
                   {(sp.name[0] ?? "S").toUpperCase()}
                 </span>

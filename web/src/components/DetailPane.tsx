@@ -1,11 +1,12 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, AtSign, Bell, BellOff, Bookmark, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Copy, Dices, Eraser, FileText, FolderOpen, Hash, Lock, MessageSquare, Monitor, MoreHorizontal, Pencil, Pin, Plus, Puzzle, Quote, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, UserPlus, X } from "lucide-react";
 import { agentDriverSummary, saveAgentTemplate, templateDriverSummary, templateFromAgent, templateFromDriver, useAgentTemplates, type AgentTemplate } from "../agentTemplates";
 import { clearAgentActivityCache, mergeAgentActivitySteps, readAgentActivityCache, recordAgentActivityCache } from "../activityCache";
-import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, resumeLabel, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
+import { activityIsWarning, activityLabel, api, formatClock, formatDay, formatShortTime, formatTimestamp, nameInput, resumeLabel, stripMarkdownPreview, type AgentActivity, type AgentActivityStep, type AgentCreateProposal, type BootstrapData, type ChannelThread, type Member, type Message, type MessageRef, type NotifyLevel, type Permission, type Task, type TaskStatus } from "../api";
 import { isComposerSendEvent, isMacPlatform, useSendKey, useSpellCheckAttr, useTaskDetailsCollapsed } from "../preferences";
 import { shouldAutoFocusComposer, useIsMobile } from "../mobile";
+import { formatQuoteMarkdown } from "./SelectionQuote";
 import { readDraft, writeDraft } from "../drafts";
 import { takePendingReplyDraft, updateFlushRegistry } from "../updateHandoff";
 import { ActionCard, isActionCardMessage } from "./ActionCard";
@@ -27,7 +28,7 @@ import { ApplyDriverDialog } from "./AgentPresets";
 import { AgentExtensionsTab } from "./AgentExtensions";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { useAgentUsage } from "./AgentUsage";
-import { describeAction } from "./ConversationView";
+import { continuesMessageGroup, describeAction } from "./ConversationView";
 import { MentionPopup, useMentionMembers, useMentionPicker } from "./MentionPicker";
 import { MessageBody } from "./MessageBody";
 import { MessageRefs, MessageTaskLinks } from "./MessageRefs";
@@ -154,8 +155,10 @@ export const CompactMessage = memo(function CompactMessage({
   onPickerOpenChange,
   onToggleReaction,
   onJumpToRef,
+  grouped = false,
 }: {
   m: Message;
+  grouped?: boolean;
   spaceSlug: string;
   boot: BootstrapData;
   onSelectTarget: (t: DetailTarget) => void;
@@ -228,34 +231,41 @@ export const CompactMessage = memo(function CompactMessage({
   const retiredAuthor = !author ? boot.retired_members?.find((x) => x.id === m.author_member_id) : undefined;
   return (
     <article className="msg-row relative group flex items-start gap-3">
-      <button
-        type="button"
-        onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-        aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
-        className="shrink-0"
-      >
-        <MemberAvatar
-          id={m.author_member_id}
-          name={m.author_display_name ?? "?"}
-          kind={m.author_kind ?? "human"}
-          size="md"
-          state={author?.agent?.runtime_state}
-        />
-      </button>
+      {grouped ? (
+        <span className="w-[35px] shrink-0 text-label text-fg-3 text-right leading-[var(--msg-line-height)] opacity-0 group-hover:opacity-100"
+          title={formatTimestamp(m.created_at)}>{formatClock(m.created_at)}</span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
+          aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
+          className="shrink-0"
+        >
+          <MemberAvatar
+            id={m.author_member_id}
+            name={m.author_display_name ?? "?"}
+            kind={m.author_kind ?? "human"}
+            size="md"
+            state={author?.agent?.runtime_state}
+          />
+        </button>
+      )}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 h-5 min-w-0">
-          <button
-            type="button"
-            onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
-            className={`text-callout font-bold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline underline-offset-2 min-w-0 truncate`}
-          >
-            {m.author_display_name}
-          </button>
-          {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
-          <span className="tabular text-caption text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(m.created_at)}>
-            {formatClock(m.created_at)}
-          </span>
-        </div>
+        {grouped ? <span className="sr-only">{m.author_display_name}</span> : (
+          <div className="flex items-center gap-2 h-5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
+              className={`text-callout font-bold ${retiredAuthor ? "text-fg-3" : "text-fg"} hover:underline underline-offset-2 min-w-0 truncate`}
+            >
+              {m.author_display_name}
+            </button>
+            {retiredAuthor && <span className="font-mono text-label text-fg-4 shrink-0">retired</span>}
+            <span className="tabular text-caption text-fg-4 shrink-0 whitespace-nowrap" title={formatTimestamp(m.created_at)}>
+              {formatClock(m.created_at)}
+            </span>
+          </div>
+        )}
         <MessageRefs
           refs={m.refs}
           onOpenMessage={onJumpToRef}
@@ -356,7 +366,7 @@ export function ReplyBox({
   placeholder,
   members,
   selfID,
-  quoteInsert,
+  quoteRef,
   focusNonce,
   autoFocus = false,
   onEscapeEmpty,
@@ -367,7 +377,7 @@ export function ReplyBox({
   placeholder: string;
   members: Member[];
   selfID: string;
-  quoteInsert?: { text: string; nonce: number } | null;
+  quoteRef?: React.MutableRefObject<((text: string) => void) | null>;
   focusNonce?: number;
   autoFocus?: boolean;
   onEscapeEmpty?: () => void;
@@ -377,6 +387,9 @@ export function ReplyBox({
     if (!draftKey) return "";
     return takePendingReplyDraft(draftKey) ?? readDraft(draftKey)?.text ?? "";
   });
+  const [passages, setPassages] = useState<string[]>(() => draftKey && quoteRef ? readDraft(draftKey)?.passages ?? [] : []);
+  const passagesRef = useRef(passages);
+  passagesRef.current = passages;
   const [sendKey] = useSendKey();
   const spellCheck = useSpellCheckAttr();
   const { busy, run } = useAction();
@@ -432,8 +445,8 @@ export function ReplyBox({
 
   useEffect(() => {
     if (!draftKey) return;
-    writeDraft(draftKey, { text: reply, replyTo: null, attachments: draft.pending });
-  }, [draftKey, reply, draft.pending]);
+    writeDraft(draftKey, { text: reply, passages, replyTo: null, attachments: draft.pending });
+  }, [draftKey, reply, passages, draft.pending]);
 
   useEffect(() => {
     if (!focusNonce) return;
@@ -441,18 +454,13 @@ export function ReplyBox({
   }, [focusNonce]);
 
   useEffect(() => {
-    if (!quoteInsert?.text) return;
-    const prev = replyRef.current;
-    const next = prev.trim() ? `${prev.replace(/\s+$/, "")}\n\n${quoteInsert.text}` : quoteInsert.text;
-    setReplyValue(next);
-    requestAnimationFrame(() => {
-      const el = textRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(next.length, next.length);
-      }
-    });
-  }, [quoteInsert, setReplyValue]);
+    if (!quoteRef) return;
+    quoteRef.current = (text) => {
+      setPassages((prev) => prev.includes(text) ? prev : [...prev, text]);
+      textRef.current?.focus();
+    };
+    return () => { quoteRef.current = null; };
+  }, [quoteRef]);
 
   useEffect(() => {
     if (!draftKey) return;
@@ -462,6 +470,7 @@ export function ReplyBox({
       flushBeforeRestart: async () => {
         writeDraft(draftKey, {
           text: replyRef.current,
+          passages: passagesRef.current,
           replyTo: null,
           attachments: pendingAttachmentsRef.current,
         });
@@ -482,10 +491,12 @@ export function ReplyBox({
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     const rawBody = textRef.current?.value ?? reply;
-    if ((!rawBody.trim() && draft.ids.length === 0) || draft.uploading || busy) return;
+    if ((!rawBody.trim() && !passages.length && draft.ids.length === 0) || draft.uploading || busy) return;
     if (mobile) textRef.current?.blur();
-    const ok = await run(() => onSend(rawBody.trim() || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
+    const body = (passages.map(formatQuoteMarkdown).join("") + rawBody.trim()).trim();
+    const ok = await run(() => onSend(body || `Attached ${draft.pending.map((a) => a.name).join(", ")}`, draft.ids));
     if (ok) {
+      setPassages([]);
       setReplyValue("");
       draft.clear();
       mentions.close();
@@ -504,6 +515,25 @@ export function ReplyBox({
         data-dragging={draft.dragging || undefined}
       >
         <MentionPopup picker={mentions} />
+        {passages.length > 0 && (
+          <div className="flex flex-col items-start gap-1 px-2 pt-2 max-h-[30dvh] overflow-y-auto">
+            {passages.map((text, i) => (
+              <div key={i} className="flex shrink-0 items-start quote-surface rounded-chip min-w-0 max-w-full text-footnote text-fg-2">
+                <details className="min-w-0 group">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 min-h-[30px] md:pointer-fine:min-h-[26px] pl-2 pr-1 [&::-webkit-details-marker]:hidden">
+                    <Quote className="size-3.5 shrink-0" />
+                    <span className="truncate group-open:whitespace-normal group-open:py-1.5 group-open:[overflow-wrap:anywhere]">{text}</span>
+                  </summary>
+                </details>
+                <button type="button" aria-label={`Remove passage ${i + 1}`} onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => { setPassages((prev) => prev.filter((_, j) => j !== i)); textRef.current?.focus(); }}
+                  className="size-[30px] md:pointer-fine:size-[26px] shrink-0 grid place-items-center hover:bg-press rounded-chip">
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <AttachmentDraftRow draft={draft} />
         <div className="p-1.5 flex items-end gap-1">
           <AttachmentPicker draft={draft} />
@@ -539,7 +569,7 @@ export function ReplyBox({
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.nativeEvent.keyCode === 229) return;
               if (mentions.handleKeyDown(e)) return;
-              if (e.key === "Escape" && onEscapeEmpty && !(textRef.current?.value ?? reply).trim() && draft.pending.length === 0) {
+              if (e.key === "Escape" && onEscapeEmpty && !passages.length && !(textRef.current?.value ?? reply).trim() && draft.pending.length === 0) {
                 e.preventDefault();
                 onEscapeEmpty();
                 return;
@@ -570,7 +600,7 @@ export function ReplyBox({
             onMouseDown={(e) => e.preventDefault()}
             aria-label="Send"
             title={sendKey === "mod_enter" ? `Send (${isMacPlatform() ? "⌘" : "Ctrl"}+Enter)` : "Send (Enter)"}
-            disabled={busy || (!reply.trim() && draft.ids.length === 0) || draft.uploading}
+            disabled={busy || (!reply.trim() && !passages.length && draft.ids.length === 0) || draft.uploading}
             className="chat-send"
           >
             <Send className="size-4" />
@@ -1596,7 +1626,8 @@ function TaskDetail({
     refetchOnMount: "always",
   });
   const reactions = useReactionToggle(spaceSlug, task?.conversation_id, undefined, boot.current_member.id);
-  const taskMsgs = msgsQ.data?.messages;
+  const taskHistory = msgsQ.data?.messages.filter((m) => m.action_kind === "task_event");
+  const taskMsgs = msgsQ.data?.messages.filter((m) => m.action_kind !== "task_event");
   const taskConvID = task?.conversation_id;
   const taskInInbox = Boolean(taskConvID && boot.inbox.some((i) => i.conversation_id === taskConvID));
   useEffect(() => {
@@ -1706,9 +1737,9 @@ function TaskDetail({
           ) : undefined
         }
       >
-        <TaskStatusIcon status={task.status} />
+        <CheckCircle2 className="size-4 text-fg-3 shrink-0" />
         <span className="tabular font-semibold text-fg shrink-0">#{task.number}</span>
-        <span className="text-fg-4 shrink-0">in</span>
+        <span aria-hidden className="text-fg-4">/</span>
         {task.channel_slug && task.channel_id && onOpenConversation ? (
           <button
             type="button"
@@ -1738,8 +1769,7 @@ function TaskDetail({
               <div className="text-subhead font-semibold text-fg truncate leading-snug">{task.title}</div>
               <div className="mt-1 flex items-center gap-2 text-footnote text-fg-3 min-w-0 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-fg-2 font-medium shrink-0">
-                  <TaskStatusIcon status={task.status} size={13} />
-                  {taskStatusLabel(task.status)}
+                  <span className="task-mark" data-status={task.status}>{taskStatusLabel(task.status)}</span>
                 </span>
                 <span className="text-fg-4">·</span>
                 {task.assignee_member_id ? (
@@ -1767,7 +1797,7 @@ function TaskDetail({
           </button>
         </section>
       ) : (
-        <section className="px-5 py-3.5 border-b border-line space-y-2.5 shrink-0">
+        <section className="px-5 pt-4 pb-3 space-y-2 shrink-0 max-h-[52%] overflow-y-auto scroll-thin">
           {editing ? (
             <form onSubmit={(e) => void saveEdit(e)} className="space-y-2.5 animate-fade-in">
               <input
@@ -1800,31 +1830,32 @@ function TaskDetail({
           ) : (
             <>
               <div className="flex items-start justify-between gap-2">
-                <h2 className="font-display text-title font-semibold text-fg leading-snug min-w-0 flex-1">{task.title}</h2>
+                <h2 className="font-display text-title font-bold text-fg leading-snug min-w-0 flex-1 [overflow-wrap:anywhere] text-balance">{task.title}</h2>
                 <button
                   type="button"
                   aria-expanded={true}
                   aria-label="Collapse task details"
                   title="Collapse task details"
                   onClick={() => setDetailsCollapsed(true)}
-                  className="h-7 px-2 -mr-1.5 rounded-control text-footnote text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
+                  className="size-7 justify-center -mr-1.5 rounded-control text-footnote text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center gap-1 shrink-0 transition-colors"
                 >
                   <ChevronUp className="size-3.5" />
-                  <span>Hide</span>
                 </button>
               </div>
               {task.description && (
-                <p className="text-callout text-fg-2 leading-relaxed whitespace-pre-wrap max-h-[168px] overflow-y-auto scroll-thin pr-1">
+                <p className="text-callout text-fg-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {task.description}
                 </p>
               )}
             </>
           )}
-          <div className="grid grid-cols-[84px_1fr] gap-x-3 gap-y-2 pt-0.5">
-            <KV label="Status">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-footnote">
+            <div className="flex items-center gap-2">
+              <span className="text-fg-3">Status</span>
               <Select
                 size="sm"
                 ariaLabel="Task status"
+                inlineValue={<span className="task-mark" data-status={task.status}>{taskStatusLabel(task.status)}</span>}
                 value={task.status}
                 options={statusOptions}
                 onChange={(next) => {
@@ -1851,14 +1882,21 @@ function TaskDetail({
                 menuWidth={196}
                 className="w-fit min-w-[132px] max-w-full"
               />
-            </KV>
-            <KV label="Assignee">
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 min-w-0">
+              <span className="text-fg-3">Assignee</span>
+              <div className="flex flex-wrap items-center gap-x-1 min-w-0">
                 <Select
                   size="sm"
                   searchable
                   searchPlaceholder="Search channel members…"
                   ariaLabel="Task assignee"
+                  inlineValue={
+                    <span className="flex items-center gap-1.5 min-w-0 font-medium">
+                      {assigneeMember && <MemberAvatar id={assigneeMember.id} kind={assigneeMember.kind} name={assigneeMember.display_name} size="xs" />}
+                      <span className="truncate">{task.assignee_display_name || "Unassigned"}</span>
+                    </span>
+                  }
                   value={task.assignee_member_id ?? ""}
                   options={assigneeOptions}
                   disabled={!open}
@@ -1890,35 +1928,61 @@ function TaskDetail({
                     });
                   }}
                   menuWidth={240}
-                  className="w-fit min-w-[132px] max-w-[220px]"
+                  className="w-fit min-w-[132px] max-w-[min(210px,100%)]"
                 />
                 {canClaim && (
-                  <Button size="md" variant="soft" loading={act.busy} onClick={() => void act.run(() => api.claimTask(spaceSlug, task.id)).then(refresh)}>
+                  <Button size="sm" variant="ghost" className="text-accent-text" loading={act.busy} onClick={() => void act.run(() => api.claimTask(spaceSlug, task.id)).then(refresh)}>
                     Claim
                   </Button>
                 )}
                 {canUnclaim && (
-                  <Button size="md" variant="ghost" loading={act.busy} onClick={() => void act.run(() => api.unclaimTask(spaceSlug, task.id)).then(refresh)}>
+                  <Button size="sm" variant="ghost" loading={act.busy} onClick={() => void act.run(() => api.unclaimTask(spaceSlug, task.id)).then(refresh)}>
                     Unclaim
                   </Button>
                 )}
               </div>
-            </KV>
-            <KV label="Revision">
-              <span className="tabular text-footnote text-fg-3">{task.revision}</span>
-            </KV>
+            </div>
           </div>
+          <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-caption text-fg-3">
+            {task.source_message_id && onOpenConversation && (
+              <button type="button" onClick={() => onOpenConversation(task.channel_id, task.source_message_id)}
+                className="inline-flex items-center gap-1.5 hover:underline hover:text-fg underline-offset-2">
+                <MessageSquare className="size-3.5" />Source message
+              </button>
+            )}
+            <time className="ml-auto" dateTime={task.updated_at} title={formatTimestamp(task.updated_at)}>Updated {formatShortTime(task.updated_at)}</time>
+            <span aria-hidden>·</span>
+            <span className="font-mono">rev {task.revision}</span>
+          </div>
+          {!!taskHistory?.length && (
+            <details className="group/history text-footnote text-fg-3">
+              <summary className="flex w-fit items-center gap-1.5 cursor-pointer hover:text-fg [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-3.5 group-open/history:rotate-90" />History
+                <span className="font-mono text-caption">{taskHistory.length}</span>
+              </summary>
+              <div className="mt-2 space-y-1.5">
+                {taskHistory.map((m) => (
+                  <div key={m.id} className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <span className="font-medium text-fg-2">{m.author_display_name}</span> {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
+                    </span>
+                    <time title={formatTimestamp(m.created_at)} className="text-caption shrink-0">{formatClock(m.created_at)}</time>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
         </section>
       )}
 
-      <div className="h-9 px-5 flex items-center gap-2 text-footnote border-b border-line shrink-0">
-        <MessageSquare className="size-4 text-fg-3" />
+      <div className="mx-5 py-2 flex items-center gap-2 text-footnote shrink-0">
         <span className="font-semibold text-fg-2">Discussion</span>
-        <span className="tabular text-fg-4">{msgsQ.data?.messages.length ?? task.message_count}</span>
+        <span className="tabular text-fg-4">{taskMsgs?.length ?? task.message_count}</span>
+        <span className="h-px bg-line flex-1" />
       </div>
 
       <div className="relative flex-1 min-h-0">
-        <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin px-5 py-4 space-y-4">
+        <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin px-5 pt-2 pb-4 space-y-4">
           {task.conversation_id && msgsQ.isLoading ? (
             <MessageListSkeleton rows={3} compact />
           ) : task.conversation_id && msgsQ.isError && !msgsQ.data ? (
@@ -1928,10 +1992,10 @@ function TaskDetail({
               message={msgsQ.error instanceof Error ? msgsQ.error.message : undefined}
               onRetry={() => void msgsQ.refetch()}
             />
-          ) : !task.conversation_id || (msgsQ.data?.messages.length ?? 0) === 0 ? (
-            <div className="py-12 text-center text-callout text-fg-3">No discussion yet. Replying starts the thread for #{task.number}.</div>
+          ) : !task.conversation_id || !taskMsgs?.length ? (
+            <p className="pt-1 text-footnote text-fg-3">No replies yet. Add a note or mention someone below.</p>
           ) : (
-            msgsQ.data!.messages.map((m) => (
+            taskMsgs.map((m) => (
               <div key={m.id} data-task-msg-id={m.id}>
                 <CompactMessage
                   m={m}
@@ -2010,6 +2074,7 @@ function ThreadDetail({
   onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
 }) {
+  const mobile = useIsMobile();
   const qc = useQueryClient();
   const act = useAction();
   const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
@@ -2066,6 +2131,19 @@ function ThreadDetail({
   });
   const members = useMentionMembers(spaceSlug, boot, threadConvID || pendingRoot?.conversation_id);
   const draftKey = threadConvID ? `thread:${threadConvID}` : `thread-new:${rootMessageID}`;
+
+  const originalRef = useRef<HTMLDivElement>(null);
+  const [originalHidden, setOriginalHidden] = useState(false);
+  useEffect(() => {
+    setOriginalHidden(false);
+    const original = originalRef.current;
+    if (!original || !stream.ref.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setOriginalHidden(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
+    }, { root: stream.ref.current });
+    observer.observe(original);
+    return () => observer.disconnect();
+  }, [rootMsg?.id, stream.ref]);
 
   function jumpToThreadMessage(messageID: string) {
     const el = stream.ref.current?.querySelector<HTMLElement>(`[data-thread-msg-id="${messageID}"]`);
@@ -2153,20 +2231,33 @@ function ThreadDetail({
       >
         {onBack && (
           <IconButton label="Back to threads" onClick={onBack}>
-            <ArrowLeft />
+            {mobile ? <MessageSquare /> : <ArrowLeft />}
           </IconButton>
         )}
-        <MessageSquare className="size-4 text-fg-3 shrink-0" />
-        <span className="font-semibold text-fg shrink-0">Thread</span>
-        {parentSlug && (
-          <span className="text-fg-3 min-w-0 flex items-center gap-1" title={`#${parentSlug}`}>
-            <Hash className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{parentSlug}</span>
-          </span>
+        {originalHidden && rootMsg ? (
+          <button type="button" aria-label="Jump to original message" onClick={() => jumpToThreadMessage(rootMsg.id)}
+            className="flex items-center gap-2 min-w-0 flex-1 h-10 px-1 -ml-1 text-left rounded-control hover:bg-hover">
+            <MemberAvatar id={rootMsg.author_member_id} name={rootMsg.author_display_name || "?"} kind={rootMsg.author_kind ?? "human"} size="sm" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-footnote">{stripMarkdownPreview(rootMsg.body_markdown) || "Original message"}</span>
+              <span className="block truncate text-caption text-fg-3">{rootMsg.author_display_name}{parentSlug && ` · #${parentSlug}`}</span>
+            </span>
+            <ChevronUp className="size-4 shrink-0 text-fg-3" />
+          </button>
+        ) : (
+          <>
+            {(!mobile || !onBack) && <MessageSquare className="size-4 text-fg-3 shrink-0" />}
+            <span className="font-semibold text-fg shrink-0">Thread</span>
+            {parentSlug && (
+              <button type="button" disabled={!onOpenConversation || !rootMsg}
+                className="text-fg-3 truncate min-w-0 enabled:hover:underline underline-offset-2" title={`#${parentSlug}`}
+                onClick={() => rootMsg && onOpenConversation?.(rootMsg.conversation_id, rootMsg.id)}>#{parentSlug}</button>
+            )}
+          </>
         )}
       </PaneHeader>
       <div className="relative flex-1 min-h-0">
-        <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin pl-5 pr-7 py-4 space-y-4">
+        <div ref={stream.ref} onScroll={stream.onScroll} className="h-full overflow-y-auto scroll-thin pl-5 pr-7 py-4">
           {msgsQ.isLoading ? (
             <MessageListSkeleton rows={4} compact />
           ) : msgsQ.isError && !msgsQ.data ? (
@@ -2177,47 +2268,51 @@ function ThreadDetail({
               onRetry={() => void msgsQ.refetch()}
             />
           ) : (
-            shownMsgs.map((m, i) => (
-              <div
-                key={m.id}
-                data-thread-msg-id={m.id}
-                className={`rounded-container transition-colors duration-200 ${
-                  highlightedMsgID === m.id
-                    ? "bg-accent-soft/70 -mx-2 px-2 py-1"
-                    : m === rootMsg
-                      ? "bg-subtle/45 border border-line -mx-2 px-3 py-2.5"
+            shownMsgs.map((m, i) => {
+              const grouped = shownMsgs[i - 1] !== rootMsg && continuesMessageGroup(shownMsgs[i - 1], m);
+              return (
+                <div
+                  key={m.id}
+                  ref={m === rootMsg ? originalRef : undefined}
+                  data-thread-msg-id={m.id}
+                  className={`rounded-container transition-colors duration-200 ${i === 0 ? "" : grouped ? "mt-1.5" : "mt-4"} ${
+                    highlightedMsgID === m.id
+                      ? "bg-accent-soft -mx-2 px-2"
                       : ""
-                }`}
-              >
-                <CompactMessage
-                  m={m}
-                  spaceSlug={spaceSlug}
-                  boot={boot}
-                  onSelectTarget={onSelectTarget}
-                  onReviewAgentProposal={onReviewAgentProposal}
-                  pickerOpen={pickerMsgID === m.id}
-                  onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
-                  onToggleReaction={(id, emoji, reacted) =>
-                    void (m === rootMsg ? rootReactions : reactions).toggle(id, emoji, reacted)
-                  }
-                  onJumpToRef={jumpToRef}
-                />
-                {m !== rootMsg && (
-                  <AgentReadReceipts
-                    agents={agentReadMap.get(m.id)}
+                  }`}
+                >
+                  <CompactMessage
+                    m={m}
+                    grouped={grouped}
+                    spaceSlug={spaceSlug}
                     boot={boot}
-                    onSelectAgent={(memberID) => onSelectTarget({ kind: "agent", memberID })}
+                    onSelectTarget={onSelectTarget}
+                    onReviewAgentProposal={onReviewAgentProposal}
+                    pickerOpen={pickerMsgID === m.id}
+                    onPickerOpenChange={(open) => setPickerMsgID(open ? m.id : null)}
+                    onToggleReaction={(id, emoji, reacted) =>
+                      void (m === rootMsg ? rootReactions : reactions).toggle(id, emoji, reacted)
+                    }
+                    onJumpToRef={jumpToRef}
                   />
-                )}
-                {i === 0 && m === rootMsg && (threadMsgs?.length ?? 0) > 0 && (
-                  <div className="mt-3 pt-2 border-t border-line flex items-center gap-2 text-caption font-semibold text-fg-3">
-                    <span className="tabular">
-                      {threadMsgs?.length} {threadMsgs?.length === 1 ? "reply" : "replies"}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ))
+                  {m !== rootMsg && (
+                    <AgentReadReceipts
+                      agents={agentReadMap.get(m.id)}
+                      boot={boot}
+                      onSelectAgent={(memberID) => onSelectTarget({ kind: "agent", memberID })}
+                    />
+                  )}
+                  {i === 0 && m === rootMsg && (threadMsgs?.length ?? 0) > 0 && (
+                    <div className="mt-4 flex items-center gap-2.5 text-footnote font-semibold text-fg-3">
+                      <span className="tabular">
+                        {threadMsgs?.length} {threadMsgs?.length === 1 ? "reply" : "replies"}
+                      </span>
+                      <span className="flex-1 h-px bg-line" />
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
         <ThreadOutlineRail messages={shownMsgs} selfID={boot.current_member.id} onJump={jumpToThreadMessage} />
@@ -2493,9 +2588,9 @@ function DriverEditor({ spaceSlug, member, boot, onDone }: { spaceSlug: string; 
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="px-5 py-4">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h3 className="text-caption font-semibold text-fg-3 uppercase tracking-[0.06em]">{title}</h3>
+    <section className="px-5 py-3">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="text-callout font-semibold text-fg">{title}</h3>
         {action}
       </div>
       {children}
@@ -2919,6 +3014,7 @@ function AgentDetail({
   const [stoppingTurn, setStoppingTurn] = useState(false);
   const [editing, setEditing] = useState(false);
   const [applyingDriver, setApplyingDriver] = useState(false);
+  const [showAllRole, setShowAllRole] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
@@ -2943,8 +3039,8 @@ function AgentDetail({
         <PaneHeader onClose={onClose}>
           <span className="font-semibold text-fg">Agent</span>
         </PaneHeader>
-        <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
-          <div className="px-5 py-5 flex items-center gap-3.5">
+        <div className="agent-profile min-w-0 flex-1 overflow-y-auto scroll-thin divide-y divide-line">
+          <div className="px-5 py-4 flex items-start gap-4">
             <MemberAvatar
               id={retired.id}
               name={retired.display_name}
@@ -2961,7 +3057,7 @@ function AgentDetail({
             </div>
           </div>
           <Section title="Profile">
-            <div className="grid grid-cols-[96px_1fr] gap-x-3">
+            <div className="grid grid-cols-[98px_minmax(0,1fr)] gap-x-3 [overflow-wrap:anywhere]">
               <KV label="Status">
                 <span className="text-fg-3">Retired</span>
               </KV>
@@ -3068,7 +3164,7 @@ function AgentDetail({
     }
   }
 
-  const stateTone = st === "idle" ? "online" : st === "working" ? "busy" : st === "error" ? "danger" : "neutral";
+
   const stateText = st === "paused" ? resumeLabel(ag.resume_at) : stateLabel(st);
   const activeAvatarDraft = avatarDraft?.memberID === member.id ? avatarDraft.seed : null;
   const displayedAvatarSeed = activeAvatarDraft ?? ag.avatar_seed;
@@ -3152,11 +3248,12 @@ function AgentDetail({
           {member.display_name}
         </span>
       </PaneHeader>
-      <div className="h-10 px-4 border-b border-line flex items-stretch gap-1 shrink-0 bg-panel overflow-x-auto scroll-thin">
+      <div className="agent-tabs h-10 px-3 border-b border-line flex items-stretch shrink-0 bg-panel overflow-x-auto scroll-thin">
         <button
           type="button"
+          aria-pressed={tab === "overview"}
           onClick={() => setTab("overview")}
-          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
+          className={`relative px-1.5 text-footnote whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
             tab === "overview" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -3165,8 +3262,9 @@ function AgentDetail({
         </button>
         <button
           type="button"
+          aria-pressed={tab === "activity"}
           onClick={() => setTab("activity")}
-          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-1.5 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
             tab === "activity" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -3177,8 +3275,9 @@ function AgentDetail({
         {ag.driver_kind === "acp" && cfg?.provider && (
           <button
             type="button"
+            aria-pressed={tab === "extensions"}
             onClick={() => setTab("extensions")}
-            className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+            className={`relative px-1.5 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
               tab === "extensions" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
             }`}
           >
@@ -3194,8 +3293,9 @@ function AgentDetail({
         )}
         <button
           type="button"
+          aria-pressed={tab === "workspace"}
           onClick={() => setTab("workspace")}
-          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-1.5 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
             tab === "workspace" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -3205,8 +3305,9 @@ function AgentDetail({
         </button>
         <button
           type="button"
+          aria-pressed={tab === "memory"}
           onClick={() => setTab("memory")}
-          className={`relative px-2 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+          className={`relative px-1.5 text-footnote whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
             tab === "memory" ? "text-fg font-semibold" : "text-fg-3 font-medium hover:text-fg"
           }`}
         >
@@ -3269,8 +3370,8 @@ function AgentDetail({
           }}
         />
       ) : (
-        <div className="flex-1 overflow-y-auto scroll-thin divide-y divide-line">
-        <div className="px-5 py-5 flex items-center gap-3.5">
+        <div className="agent-profile min-w-0 flex-1 overflow-y-auto scroll-thin divide-y divide-line">
+        <div className="px-5 py-4 flex items-start gap-4">
           <div className="relative inline-flex shrink-0">
             <MemberAvatar
               id={member.id}
@@ -3295,23 +3396,23 @@ function AgentDetail({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <div className="font-display text-headline font-semibold text-fg truncate">{member.display_name}</div>
+            <div className="min-w-0">
+              <div title={member.display_name} className="font-display text-title font-bold text-fg truncate">{member.display_name}</div>
               <button
                 type="button"
                 title={`Copy @${member.display_name}`}
                 onClick={() => void navigator.clipboard?.writeText(`@${member.display_name}`).then(() => toast(`Copied @${member.display_name}`, "success"))}
-                className="font-mono text-caption text-fg-4 hover:text-fg-2 transition-colors truncate"
+                className="block max-w-full font-mono text-caption text-fg-3 hover:text-fg transition-colors truncate"
               >
                 @{member.display_name}
               </button>
             </div>
             <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-              <Badge tone={stateTone}>
-                <StatusDot state={st} size={7} ring="transparent" />
-                {stateText}
-              </Badge>
-              <Badge>{ag.driver_kind === "acp" ? `ACP · ${cfg?.provider ?? "?"}` : "Model API"}</Badge>
+              <span className="text-footnote font-medium text-fg-2 inline-flex items-center gap-1.5">
+                <StatusDot state={st} size={7} ring="transparent" />{stateText}
+              </span>
+              <span aria-hidden className="text-fg-4">·</span>
+              <span className="text-footnote text-fg-3">{ag.driver_kind === "acp" ? cfg?.provider || "ACP" : "Model API"}</span>
             </div>
             {canGovern && editingProfile && avatarDirty && (
               <div className="mt-2.5 flex items-center gap-1.5 flex-wrap animate-fade-in">
@@ -3395,204 +3496,6 @@ function AgentDetail({
             Quota used up, resumes on its own.
           </div>
         )}
-
-        <Section title="Runtime">
-          <div className="grid grid-cols-[96px_1fr] gap-x-3">
-            <KV label="Computer">
-              {comp ? (
-                <span className="flex items-center gap-2 min-w-0">
-                  <Monitor className="size-4 text-fg-3 shrink-0" />
-                  <span className="truncate">{comp.name}</span>
-                  <span className={`size-1.5 rounded-full shrink-0 ${comp.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
-                </span>
-              ) : (
-                <span className="text-fg-3">Unassigned</span>
-              )}
-            </KV>
-            <KV label="Session">1 active session</KV>
-            {usage && (
-              <KV label="Tokens">
-                <span className="font-mono text-footnote text-fg-2 tabular truncate" title={usage.title}>
-                  {usage.line}
-                </span>
-              </KV>
-            )}
-          </div>
-          {canGovern && (
-            <div className="mt-3">
-              {confirmAction === "restart" ? (
-                <div className="rounded-control border border-line-strong bg-subtle/60 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-footnote text-fg leading-relaxed">
-                    Restart <span className="font-semibold">@{member.display_name}</span>? Its driver process will stop and start again; the current session is preserved.
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button size="sm" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
-                      Confirm restart
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : confirmAction === "reset_session" ? (
-                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-footnote text-fg leading-relaxed">
-                    Reset <span className="font-semibold">@{member.display_name}</span>&apos;s runtime session? Conversation context starts fresh; <code className="font-mono">MEMORY.md</code> and workspace files stay intact.
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button size="sm" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
-                      Confirm reset
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : confirmAction === "reset_memory" ? (
-                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-footnote text-fg leading-relaxed">
-                    Reset runtime session and wipe <code className="font-mono">MEMORY.md</code> &amp; <code className="font-mono">notes/</code>? Workspace files stay intact.
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button size="sm" variant="danger" icon={<Eraser />} loading={pending === "reset_memory"} onClick={() => void control("reset_memory")}>
-                      Confirm fresh start
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : confirmAction === "retire" ? (
-                <div className="rounded-control border border-danger/40 bg-danger-soft/35 px-3 py-2.5 space-y-2 animate-fade-in">
-                  <div className="text-footnote text-fg leading-relaxed">
-                    Retire <span className="font-semibold">@{member.display_name}</span>? Its sidecar will stop, it will leave all channels, and the name becomes reusable.
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button size="sm" variant="danger" icon={<Trash2 />} loading={pending === "retire"} onClick={() => void retire()}>
-                      Confirm retire
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button variant="secondary" size="sm" className="w-full" icon={<RefreshCw />} onClick={() => setConfirmAction("restart")}>
-                    Restart
-                  </Button>
-                  <Button variant="secondary" size="sm" className="w-full" icon={<RotateCcw />} onClick={() => setConfirmAction("reset_session")}>
-                    Reset session
-                  </Button>
-                  <Button variant="secondary" size="sm" className="w-full" icon={<Eraser />} onClick={() => setConfirmAction("reset_memory")}>
-                    Fresh start
-                  </Button>
-                  <Button variant="secondary" size="sm" className="w-full text-danger hover:text-danger hover:border-danger/40" icon={<Trash2 />} onClick={() => setConfirmAction("retire")}>
-                    Retire
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </Section>
-
-        <Section
-          title="Driver"
-          action={
-            canGovern && !editing ? (
-              <div className="flex items-center gap-1">
-                {otherAgents.length > 0 && (
-                  <Button variant="ghost" size="sm" icon={<Copy />} onClick={() => setApplyingDriver(true)}>
-                    Apply to…
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
-                  Edit
-                </Button>
-              </div>
-            ) : null
-          }
-        >
-          {editing ? (
-            <DriverEditor spaceSlug={spaceSlug} member={member} boot={boot} onDone={() => setEditing(false)} />
-          ) : (
-            <div className="grid grid-cols-[96px_1fr] gap-x-3">
-              <KV label="Type">{ag.driver_kind === "acp" ? "Coding agent (ACP)" : "Model API"}</KV>
-              {ag.driver_kind === "acp" ? (
-                <>
-                  <KV label="Provider">
-                    <span className="font-mono text-footnote">{cfg?.provider || "—"}</span>
-                  </KV>
-                  {cfg?.command && cfg.command.length > 0 && (
-                    <KV label="Command">
-                      <span className="font-mono text-footnote break-all">{cfg.command.join(" ")}</span>
-                    </KV>
-                  )}
-                  {cfg?.context_window && (
-                    <KV label="Context window">
-                      <span className="font-mono text-footnote">{cfg.context_window.toLocaleString()} tokens</span>
-                    </KV>
-                  )}
-                  {cfg?.pi_provider && (
-                    <KV label="pi provider">
-                      <span className="font-mono text-footnote">{cfg.pi_provider}</span>
-                    </KV>
-                  )}
-                  {cfg?.pi_model && (
-                    <KV label="pi model">
-                      <span className="font-mono text-footnote">{cfg.pi_model}</span>
-                    </KV>
-                  )}
-                  {cfg?.pi_packages && cfg.pi_packages.length > 0 && (
-                    <KV label="pi packages">
-                      <span className="font-mono text-footnote break-all">{cfg.pi_packages.join(", ")}</span>
-                    </KV>
-                  )}
-                  {cfg?.agy_model && (
-                    <KV label="agy model">
-                      <span className="font-mono text-footnote">{cfg.agy_model}</span>
-                    </KV>
-                  )}
-                  {cfg?.agy_effort && (
-                    <KV label="agy effort">
-                      <span className="font-mono text-footnote">{cfg.agy_effort}</span>
-                    </KV>
-                  )}
-                  {cfg?.codex_model && (
-                    <KV label="codex model">
-                      <span className="font-mono text-footnote">{cfg.codex_model}</span>
-                    </KV>
-                  )}
-                  {cfg?.codex_effort && (
-                    <KV label="codex effort">
-                      <span className="font-mono text-footnote">{cfg.codex_effort}</span>
-                    </KV>
-                  )}
-                  {cfg?.claude_model && (
-                    <KV label="claude model">
-                      <span className="font-mono text-footnote">{cfg.claude_model}</span>
-                    </KV>
-                  )}
-                  {cfg?.claude_effort && (
-                    <KV label="claude effort">
-                      <span className="font-mono text-footnote">{cfg.claude_effort}</span>
-                    </KV>
-                  )}
-                </>
-              ) : (
-                <>
-                  <KV label="Base URL">
-                    <span className="font-mono text-footnote truncate">{cfg?.base_url || "—"}</span>
-                  </KV>
-                  <KV label="Model">
-                    <span className="font-mono text-footnote">{cfg?.model || "—"}</span>
-                  </KV>
-                  <KV label="API key">{cfg?.api_key_set ? <Badge tone="work">Saved</Badge> : <span className="text-fg-3">Not set</span>}</KV>
-                </>
-              )}
-            </div>
-          )}
-        </Section>
 
         <Section
           title="Role"
@@ -3678,20 +3581,226 @@ function AgentDetail({
               </div>
             </form>
           ) : ag.role_text ? (
-            <p className="rounded-control border border-line bg-subtle/45 px-3 py-2.5 text-callout text-fg-2 whitespace-pre-wrap leading-relaxed">
-              {ag.role_text}
-            </p>
+            <>
+              <p className="text-callout text-fg-2 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
+                {showAllRole ? ag.role_text : ag.role_text.split("\n").slice(0, 4).join("\n").slice(0, 180)}
+              </p>
+              {(ag.role_text.length > 180 || ag.role_text.split("\n").length > 4) && (
+                <button type="button" aria-expanded={showAllRole} onClick={() => setShowAllRole(!showAllRole)}
+                  className="mt-1 text-footnote font-medium text-accent-text hover:underline underline-offset-2">
+                  {showAllRole ? "Show less" : "Show full role"}
+                </button>
+              )}
+            </>
           ) : (
             <p className="text-footnote text-fg-4 italic">No role defined.</p>
           )}
         </Section>
 
+        <Section title="Runtime">
+          <div className="grid grid-cols-[98px_minmax(0,1fr)] gap-x-3 [overflow-wrap:anywhere]">
+            <KV label="Computer">
+              {comp ? (
+                <span className="flex items-center gap-2 min-w-0">
+                  <Monitor className="size-4 text-fg-3 shrink-0" />
+                  <span className="truncate">{comp.name}</span>
+                  <span className={`size-1.5 rounded-full shrink-0 ${comp.connection_status === "online" ? "bg-online" : "bg-fg-4"}`} />
+                </span>
+              ) : (
+                <span className="text-fg-3">Unassigned</span>
+              )}
+            </KV>
+            <KV label="Session">1 active session</KV>
+            {usage && (
+              <KV label="Tokens">
+                <span className="font-mono text-footnote text-fg-2 tabular truncate" title={usage.title}>
+                  {usage.line}
+                </span>
+              </KV>
+            )}
+          </div>
+          {canGovern && (
+            <div className="mt-1.5">
+              {confirmAction === "restart" ? (
+                <div className="rounded-control border border-line-strong bg-subtle/60 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Restart <span className="font-semibold">@{member.display_name}</span>? Its driver process will stop and start again; the current session is preserved.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" icon={<RefreshCw />} loading={pending === "restart"} onClick={() => void control("restart")}>
+                      Confirm restart
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "reset_session" ? (
+                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Reset <span className="font-semibold">@{member.display_name}</span>&apos;s runtime session? Conversation context starts fresh; <code className="font-mono">MEMORY.md</code> and workspace files stay intact.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" icon={<RotateCcw />} loading={pending === "reset_session"} onClick={() => void control("reset_session")}>
+                      Confirm reset
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "reset_memory" ? (
+                <div className="rounded-control border border-warm/40 bg-warm-soft/30 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Reset runtime session and wipe <code className="font-mono">MEMORY.md</code> &amp; <code className="font-mono">notes/</code>? Workspace files stay intact.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="danger" icon={<Eraser />} loading={pending === "reset_memory"} onClick={() => void control("reset_memory")}>
+                      Confirm fresh start
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : confirmAction === "retire" ? (
+                <div className="rounded-control border border-danger/40 bg-danger-soft/35 px-3 py-2.5 space-y-2 animate-fade-in">
+                  <div className="text-footnote text-fg leading-relaxed">
+                    Retire <span className="font-semibold">@{member.display_name}</span>? Its sidecar will stop, it will leave all channels, and the name becomes reusable.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="danger" icon={<Trash2 />} loading={pending === "retire"} onClick={() => void retire()}>
+                      Confirm retire
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAction(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="agent-actions flex flex-wrap items-center gap-1 -mx-2">
+                  <Button variant="ghost" size="sm" className="text-fg-2" icon={<RefreshCw />} onClick={() => setConfirmAction("restart")}>
+                    Restart
+                  </Button>
+                  <Button variant="ghost" size="sm" className="text-fg-2" icon={<RotateCcw />} onClick={() => setConfirmAction("reset_session")}>
+                    Reset session
+                  </Button>
+                  <Button variant="ghost" size="sm" className="text-fg-2" icon={<Eraser />} onClick={() => setConfirmAction("reset_memory")}>
+                    Fresh start
+                  </Button>
+                  <Button variant="ghost" size="sm" className="text-danger!" icon={<Trash2 />} onClick={() => setConfirmAction("retire")}>
+                    Retire
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </Section>
+
+        <Section
+          title="Driver"
+          action={
+            canGovern && !editing ? (
+              <div className="flex items-center gap-1">
+                {otherAgents.length > 0 && (
+                  <Button variant="ghost" size="sm" icon={<Copy />} onClick={() => setApplyingDriver(true)}>
+                    Apply to…
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              </div>
+            ) : null
+          }
+        >
+          {editing ? (
+            <DriverEditor spaceSlug={spaceSlug} member={member} boot={boot} onDone={() => setEditing(false)} />
+          ) : (
+            <div className="grid grid-cols-[98px_minmax(0,1fr)] gap-x-3 [overflow-wrap:anywhere]">
+              <KV label="Type">{ag.driver_kind === "acp" ? "Coding agent (ACP)" : "Model API"}</KV>
+              {ag.driver_kind === "acp" ? (
+                <>
+                  <KV label="Provider">
+                    <span className="font-mono text-footnote">{cfg?.provider || "—"}</span>
+                  </KV>
+                  {cfg?.command && cfg.command.length > 0 && (
+                    <KV label="Command">
+                      <span className="font-mono text-footnote break-all">{cfg.command.join(" ")}</span>
+                    </KV>
+                  )}
+                  {cfg?.context_window && (
+                    <KV label="Context window">
+                      <span className="font-mono text-footnote">{cfg.context_window.toLocaleString()} tokens</span>
+                    </KV>
+                  )}
+                  {cfg?.pi_provider && (
+                    <KV label="pi provider">
+                      <span className="font-mono text-footnote">{cfg.pi_provider}</span>
+                    </KV>
+                  )}
+                  {cfg?.pi_model && (
+                    <KV label="pi model">
+                      <span className="font-mono text-footnote">{cfg.pi_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.pi_packages && cfg.pi_packages.length > 0 && (
+                    <KV label="pi packages">
+                      <span className="font-mono text-footnote break-all">{cfg.pi_packages.join(", ")}</span>
+                    </KV>
+                  )}
+                  {cfg?.agy_model && (
+                    <KV label="agy model">
+                      <span className="font-mono text-footnote">{cfg.agy_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.agy_effort && (
+                    <KV label="agy effort">
+                      <span className="font-mono text-footnote">{cfg.agy_effort}</span>
+                    </KV>
+                  )}
+                  {cfg?.codex_model && (
+                    <KV label="codex model">
+                      <span className="font-mono text-footnote">{cfg.codex_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.codex_effort && (
+                    <KV label="codex effort">
+                      <span className="font-mono text-footnote">{cfg.codex_effort}</span>
+                    </KV>
+                  )}
+                  {cfg?.claude_model && (
+                    <KV label="claude model">
+                      <span className="font-mono text-footnote">{cfg.claude_model}</span>
+                    </KV>
+                  )}
+                  {cfg?.claude_effort && (
+                    <KV label="claude effort">
+                      <span className="font-mono text-footnote">{cfg.claude_effort}</span>
+                    </KV>
+                  )}
+                </>
+              ) : (
+                <>
+                  <KV label="Base URL">
+                    <span className="font-mono text-footnote truncate">{cfg?.base_url || "—"}</span>
+                  </KV>
+                  <KV label="Model">
+                    <span className="font-mono text-footnote">{cfg?.model || "—"}</span>
+                  </KV>
+                  <KV label="API key">{cfg?.api_key_set ? <Badge tone="work">Saved</Badge> : <span className="text-fg-3">Not set</span>}</KV>
+                </>
+              )}
+            </div>
+          )}
+        </Section>
+
         <Section title="Permissions">
-          <div className="rounded-control border border-line bg-card divide-y divide-line overflow-hidden">
+          <div className="divide-y divide-line">
             {PERMISSIONS.map((p) => {
               const on = perms.has(p.code);
               return (
-                <label key={p.code} className={`px-3 py-2.5 flex items-center gap-3 ${canGovern ? "cursor-pointer hover:bg-subtle/60" : ""}`}>
+                <label key={p.code} className={`py-2.5 flex items-center gap-3 ${canGovern ? "cursor-pointer hover:bg-subtle/60" : ""}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-callout font-medium text-fg">{p.label}</span>
                     <span className="block text-caption text-fg-3 mt-0.5">{p.hint}</span>

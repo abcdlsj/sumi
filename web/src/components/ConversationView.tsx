@@ -90,6 +90,13 @@ function sameDay(a: string, b: string) {
   return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
+export function continuesMessageGroup(prev: Message | undefined, next: Message): boolean {
+  return Boolean(prev && prev.kind === "text" && next.kind === "text" &&
+    prev.conversation_id === next.conversation_id && prev.author_member_id === next.author_member_id &&
+    sameDay(prev.created_at, next.created_at) &&
+    Date.parse(next.created_at) - Date.parse(prev.created_at) < GROUP_WINDOW_MS);
+}
+
 function findMentionedOutsideMembers(text: string, spaceMembers: Member[], channelMembers: Member[], selfID: string): Member[] {
   if (!text.includes("@")) return [];
   const inChannelIDs = new Set(channelMembers.map((m) => m.id));
@@ -136,7 +143,7 @@ export function describeAction(kind?: string, raw?: string): string | undefined 
       if (p.op === "claimed") return `claimed #${p.task_number}`;
       if (p.op === "unclaimed") return `unclaimed #${p.task_number}`;
       if (p.op === "assigned") return `assigned #${p.task_number} to ${p.assignee_name ?? "nobody"}${p.reason ? ` — ${p.reason}` : ""}`;
-      if (p.op === "status_changed") return `moved #${p.task_number} from ${p.from} to ${p.to}`;
+      if (p.op === "status_changed") return `moved #${p.task_number} from ${String(p.from).replaceAll("_", " ")} to ${String(p.to).replaceAll("_", " ")}`;
       if (p.op === "amended") return `edited #${p.task_number} (rev ${p.revision})`;
     }
   } catch {
@@ -1280,7 +1287,7 @@ const MessageRow = memo(function MessageRow({
               />
             </button>
           </div>
-          <div className="min-w-0 flex-1 max-w-[920px]">
+          <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-1.5 min-h-[21px] min-w-0">
               <button
                 type="button"
@@ -1348,7 +1355,7 @@ const MessageRow = memo(function MessageRow({
               </button>
             )}
           </div>
-          <div className="min-w-0 flex-1 max-w-[920px]">
+          <div className="min-w-0 flex-1">
             {!grouped && (
               <div className="flex items-baseline gap-1.5 min-h-[21px] min-w-0">
                 <MemberHoverCard
@@ -1620,6 +1627,7 @@ export function ConversationView({
   focusMessageID,
   composerFocusNonce,
   activeDetail,
+  covered = false,
   onOpenDetail,
   onOpenConversation,
   onOpenDM,
@@ -1635,6 +1643,7 @@ export function ConversationView({
   focusMessageID?: string;
   composerFocusNonce?: number;
   activeDetail?: DetailTarget | null;
+  covered?: boolean;
   onOpenDetail: (t: DetailTarget) => void;
   onOpenConversation?: (convID: string, focusMessageID?: string) => void;
   onOpenDM?: (memberID: string) => void;
@@ -1676,14 +1685,14 @@ export function ConversationView({
   const canGovern = boot.current_member.access_level !== "member";
   const isChannel = conv.kind === "public" || conv.kind === "private";
 
-  const windowActive = useWindowActive();
+  const windowActive = useWindowActive() && !covered;
   const prevWindowActiveRef = useRef(windowActive);
   const lastMarkedSeqRef = useRef(0);
   const lastAutoRefetchSeqRef = useRef(0);
 
   const msgsQ = useQuery({
     queryKey: ["messages", spaceSlug, conv.id],
-    queryFn: () => api.listMessages(spaceSlug, conv.id, isWindowActive()),
+    queryFn: () => api.listMessages(spaceSlug, conv.id, !covered && isWindowActive()),
     refetchOnMount: "always",
   });
   const tailMessages = msgsQ.data?.messages;
@@ -2622,15 +2631,7 @@ export function ConversationView({
                 const prev = messages[entry.idx - 1];
                 const showDay = !prev || !sameDay(prev.created_at, m.created_at);
                 const showNew = newSeq > 0 && m.seq === newSeq;
-                const grouped = Boolean(
-                  !showDay &&
-                  !showNew &&
-                  prev &&
-                  prev.kind === "text" &&
-                  m.kind === "text" &&
-                  prev.author_member_id === m.author_member_id &&
-                  new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS,
-                );
+                const grouped = !showNew && continuesMessageGroup(prev, m);
                 const creatingTask = creatingTaskOnMsg === m.id;
                 return (
                   <MessageRow

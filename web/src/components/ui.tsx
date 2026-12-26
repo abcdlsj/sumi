@@ -286,6 +286,7 @@ export function Select<T extends string = string>({
   ariaLabel,
   className = "",
   menuWidth,
+  inlineValue,
 }: {
   label?: string;
   hint?: ReactNode;
@@ -302,6 +303,7 @@ export function Select<T extends string = string>({
   ariaLabel?: string;
   className?: string;
   menuWidth?: number;
+  inlineValue?: ReactNode;
 }) {
   const id = useId();
   const spellCheck = useSpellCheckAttr();
@@ -396,14 +398,18 @@ export function Select<T extends string = string>({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((v) => !v)}
-        className={`w-full ${heightCls} border bg-card shadow-[var(--shadow-xs)] flex items-center gap-2 text-left transition-[border-color,box-shadow,background-color] duration-100 disabled:opacity-55 ${
+        className={inlineValue ? "max-w-full h-8 px-1.5 -mx-1.5 inline-flex gap-1.5 items-center rounded-control text-callout hover:bg-hover aria-expanded:bg-subtle disabled:cursor-default" : `w-full ${heightCls} border bg-card shadow-[var(--shadow-xs)] flex items-center gap-2 text-left transition-[border-color,box-shadow,background-color] duration-100 disabled:opacity-55 ${
           open ? "border-accent shadow-[var(--ring)]" : "border-line-strong hover:border-fg-4"
         }`}
       >
-        {selected?.icon && <span className="shrink-0 flex items-center [&>svg]:size-4">{selected.icon}</span>}
-        <span className={`min-w-0 flex-1 truncate ${selected ? "text-fg font-medium" : "text-fg-4"}`}>
-          {selected ? selected.label : placeholder}
-        </span>
+        {inlineValue ?? (
+          <>
+            {selected?.icon && <span className="shrink-0 flex items-center [&>svg]:size-4">{selected.icon}</span>}
+            <span className={`min-w-0 flex-1 truncate ${selected ? "text-fg font-medium" : "text-fg-4"}`}>
+              {selected ? selected.label : placeholder}
+            </span>
+          </>
+        )}
         <ChevronDown className={`size-3.5 text-fg-3 shrink-0 transition-transform duration-100 ${open ? "rotate-180" : ""}`} />
       </button>
       {open &&

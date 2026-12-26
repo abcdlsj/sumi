@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { MessageSquare, Pencil, Quote } from "lucide-react";
 
 export interface SelectionCapture {
@@ -57,9 +58,7 @@ function extractSelectionContext(source: HTMLElement, range: Range, contextLen =
 interface QuoteAnchor {
   capture: SelectionCapture;
   messageID?: string;
-  x: number;
-  y: number;
-  below: boolean;
+  rect: DOMRect;
 }
 
 /**
@@ -80,6 +79,37 @@ export function SelectionQuotePopover({
   disabled?: boolean;
 }) {
   const [anchor, setAnchor] = useState<QuoteAnchor | null>(null);
+
+  const toolbarRef = useRef<HTMLDivElement>(null);
+
+  // Measure outside the document's wrapping and clipping context, including in a narrow side pane.
+  useLayoutEffect(() => {
+    const node = toolbarRef.current;
+    if (!node || !anchor) return;
+    const place = () => {
+      const view = window.visualViewport;
+      const left = (view?.offsetLeft ?? 0) + 8;
+      const top = (view?.offsetTop ?? 0) + 8;
+      const right = left + (view?.width ?? window.innerWidth) - 16;
+      const bottom = top + (view?.height ?? window.innerHeight) - 16;
+      const { width, height } = node.getBoundingClientRect();
+      const { rect } = anchor;
+      const x = rect.left + (rect.width - width) / 2;
+      const above = rect.top - height - 8;
+      node.style.left = Math.max(left, Math.min(x, right - width)) + "px";
+      node.style.top = Math.max(top, Math.min(above >= top ? above : rect.bottom + 8, bottom - height)) + "px";
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(node);
+    window.visualViewport?.addEventListener("resize", place);
+    window.addEventListener("resize", place);
+    return () => {
+      observer?.disconnect();
+      window.visualViewport?.removeEventListener("resize", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [anchor]);
 
   const updateFromSelection = useCallback(() => {
     if (disabled) {
@@ -110,12 +140,8 @@ export function SelectionQuotePopover({
       return;
     }
     const ctx = extractSelectionContext(startSource, range);
-    const vw = window.innerWidth || 1280;
-    const x = Math.max(88, Math.min(vw - 88, rect.left + rect.width / 2));
-    const below = rect.top < 56;
-    const y = below ? rect.bottom + 8 : rect.top - 8;
     const messageID = startSource === endSource ? startSource.closest<HTMLElement>("[data-message-id]")?.dataset.messageId : undefined;
-    setAnchor({ capture: { text, prefix: ctx.prefix, suffix: ctx.suffix }, messageID, x, y, below });
+    setAnchor({ capture: { text, prefix: ctx.prefix, suffix: ctx.suffix }, messageID, rect });
   }, [containerRef, disabled]);
 
   useEffect(() => {
@@ -132,30 +158,36 @@ export function SelectionQuotePopover({
         updateFromSelection();
       }
     };
+    let pending: number | undefined;
     const onSelectionChange = () => {
+      window.clearTimeout(pending);
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.toString().trim()) {
         setAnchor(null);
+      } else if (window.matchMedia?.("(pointer: coarse)").matches) {
+        pending = window.setTimeout(updateFromSelection, 130);
       }
     };
-    const onScroll = () => setAnchor(null);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && toolbarRef.current?.contains(event.target)) return;
+      window.clearTimeout(pending);
+      setAnchor(null);
+    };
 
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("selectionchange", onSelectionChange);
-    const container = containerRef.current;
-    container?.addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
-      container?.removeEventListener("scroll", onScroll);
+      document.removeEventListener("scroll", onScroll, true);
+      window.clearTimeout(pending);
     };
   }, [containerRef, updateFromSelection]);
 
   if (!anchor) return null;
-
-  const hasExtras = Boolean(onAnnotate || onEdit);
 
   function trigger(fn: (capture: SelectionCapture) => void) {
     if (!anchor) return;
@@ -165,51 +197,29 @@ export function SelectionQuotePopover({
     fn(cap);
   }
 
-  return (
+  return createPortal(
     <div
-      style={{
-        left: `${anchor.x}px`,
-        top: `${anchor.y}px`,
-        transform: anchor.below ? "translate(-50%, 0)" : "translate(-50%, -100%)",
-      }}
-      className="fixed z-40 pointer-events-auto animate-fade-in"
+      ref={toolbarRef}
+      role="group"
+      aria-label="Selection actions"
+      className="selection-actions animate-fade-in"
+      onMouseDown={(e) => e.preventDefault()}
     >
-      <div className="h-8 rounded-control bg-card border border-line-strong shadow-float inline-flex items-center overflow-hidden divide-x divide-line">
-        {onAnnotate && (
-          <button
-            type="button"
-            aria-label="Annotate selection"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => trigger(onAnnotate)}
-            className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
-          >
-            <MessageSquare className="size-3.5 text-accent-text" />
-            <span>Annotate</span>
-          </button>
-        )}
-        {onEdit && (
-          <button
-            type="button"
-            aria-label="Edit selection"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => trigger(onEdit)}
-            className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Pencil className="size-3.5 text-fg-2" />
-            <span>Edit</span>
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label="Quote selection"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => trigger((cap) => anchor.messageID ? onQuote(cap.text, anchor.messageID) : onQuote(cap.text))}
-          className="h-full px-2.5 hover:bg-subtle text-footnote font-medium text-fg inline-flex items-center gap-1.5 transition-colors"
-        >
-          <Quote className={`size-3.5 ${hasExtras ? "text-fg-3" : "text-accent-text"}`} />
-          <span>Quote</span>
+      {onAnnotate && (
+        <button type="button" aria-label="Annotate selection" onClick={() => trigger(onAnnotate)}>
+          <MessageSquare /><span>Annotate</span>
         </button>
-      </div>
-    </div>
+      )}
+      {onEdit && (
+        <button type="button" aria-label="Edit selection" onClick={() => trigger(onEdit)}>
+          <Pencil /><span>Edit</span>
+        </button>
+      )}
+      <button type="button" aria-label="Quote selection"
+        onClick={() => trigger(({ text }) => anchor.messageID ? onQuote(text, anchor.messageID) : onQuote(text))}>
+        <Quote /><span>Quote</span>
+      </button>
+    </div>,
+    document.body,
   );
 }

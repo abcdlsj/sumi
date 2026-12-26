@@ -1622,11 +1622,13 @@ function truncateInlinePreview(text: string): { snippet: string; truncated: bool
 function InlineImage({
   spaceSlug,
   attachment,
+  grouped,
   indexBadge,
   onPreview,
 }: {
   spaceSlug: string;
   attachment: Attachment;
+  grouped: boolean;
   indexBadge?: number;
   onPreview: () => void;
 }) {
@@ -1665,8 +1667,8 @@ function InlineImage({
 
   return (
     <div
-      className={`group/img relative inline-block max-w-[min(362px,100%)] border border-line rounded-container overflow-hidden checkerboard-bg hover:border-line-strong transition-colors ${
-        loaded ? "" : "min-w-[180px] min-h-[120px]"
+      className={`group/img relative block min-w-0 max-w-full rounded-control overflow-hidden checkerboard-bg ring-1 ring-inset ring-line ${
+        grouped ? "aspect-[4/3]" : loaded ? "w-fit" : "w-[180px] min-h-[120px]"
       }`}
     >
       <img
@@ -1681,26 +1683,26 @@ function InlineImage({
         }}
         onError={() => setLoaded(true)}
         className={`block cursor-zoom-in transition-opacity duration-150 ${
-          long ? "w-[240px] max-w-full h-[280px] object-cover object-top" : "max-h-[280px] max-w-full object-contain"
+          grouped ? "w-full h-full object-cover object-top" : long ? "w-[240px] max-w-full h-[280px] object-cover object-top" : "max-h-[280px] max-w-full object-contain"
         } ${loaded ? "opacity-100" : "opacity-0"}`}
       />
-      {long && (
+      {long && !grouped && (
         <span className="pointer-events-none absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/90 backdrop-blur-xs border border-line-strong text-label text-fg-2 shadow-sm">
           Long image
         </span>
       )}
       {indexBadge !== undefined && (
-        <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/90 backdrop-blur-xs border border-line-strong font-mono text-label text-fg-2 shadow-sm">
+        <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-chip bg-card/95 font-mono text-label font-semibold text-fg-2">
           #{indexBadge}
         </span>
       )}
-      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity">
+      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity">
         <button
           type="button"
           onClick={onPreview}
           title={`Preview ${attachment.name}`}
           aria-label={`Preview ${attachment.name}`}
-          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
+          className="size-6 rounded-chip bg-card/95 text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
         >
           <Maximize2 className="size-3.5" />
         </button>
@@ -1710,7 +1712,7 @@ function InlineImage({
           disabled={copying}
           title={copied ? "Copied image" : `Copy ${attachment.name}`}
           aria-label={`Copy ${attachment.name}`}
-          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center disabled:opacity-50"
+          className="size-6 rounded-chip bg-card/95 text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center disabled:opacity-50"
         >
           {copying ? (
             <Loader2 className="size-3.5 animate-spin" />
@@ -1725,7 +1727,7 @@ function InlineImage({
           download={attachment.name}
           title={`Download ${attachment.name}`}
           aria-label={`Download ${attachment.name}`}
-          className="size-7 rounded-control bg-card/90 backdrop-blur-xs border border-line-strong text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
+          className="size-6 rounded-chip bg-card/95 text-fg-2 hover:text-fg hover:bg-card shadow-sm inline-flex items-center justify-center"
         >
           <Download className="size-3.5" />
         </a>
@@ -1870,9 +1872,9 @@ function InlineAudioCard({
   return (
     <div
       data-audio-attachment-id={attachment.id}
-      className="border border-line rounded-container overflow-hidden max-w-[460px] bg-card hover:border-line-strong transition-colors"
+      className="border border-line rounded-container overflow-hidden max-w-[420px] bg-card hover:border-line-strong transition-colors"
     >
-      <div className="h-9 px-3 border-b border-line bg-subtle/60 flex items-center justify-between gap-2">
+      <div className="h-10 px-2.5 border-b border-line bg-card flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {indexBadge !== undefined && (
             <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
@@ -1946,8 +1948,8 @@ function InlineVideoCard({
   };
 
   return (
-    <div className="border border-line rounded-container overflow-hidden max-w-[460px] bg-card hover:border-line-strong transition-colors">
-      <div className="h-9 px-3 border-b border-line bg-subtle/60 flex items-center justify-between gap-2">
+    <div className="border border-line rounded-container overflow-hidden max-w-[420px] bg-card hover:border-line-strong transition-colors">
+      <div className="h-10 px-2.5 border-b border-line bg-card flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {indexBadge !== undefined && (
             <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
@@ -2006,6 +2008,17 @@ function InlineVideoCard({
 }
 
 /** Inline preview card for text, Markdown, HTML, JSON, and code attachments; clicking Expand opens the full modal. */
+function FileBadge({ file }: { file: Attachment }) {
+  const ext = fileExtension(file.name);
+  const tone = ext === "pdf" ? "bg-danger-soft text-danger"
+    : isPreviewableDocument(file) ? "bg-work-soft text-work" : "bg-subtle text-fg-3";
+  return (
+    <span aria-hidden className={`size-8 grid shrink-0 place-items-center text-[10px] uppercase font-mono font-bold rounded-chip ${tone}`}>
+      {/^[a-z0-9]{1,4}$/.test(ext) ? ext : <FileText className="size-4" />}
+    </span>
+  );
+}
+
 function InlineDocumentCard({
   spaceSlug,
   attachment,
@@ -2057,24 +2070,26 @@ function InlineDocumentCard({
   }, [url, attachment.size_bytes]);
 
   const preview = content !== null ? truncateInlinePreview(content) : null;
+  const [expanded, setExpanded] = useState(true);
 
   return (
-    <div className="border border-line rounded-container overflow-hidden max-w-[560px] bg-card">
-      <div className="h-9 px-3 border-b border-line bg-subtle/45 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          {indexBadge !== undefined && (
-            <span className="font-mono text-caption text-fg-3 shrink-0">#{indexBadge}</span>
-          )}
-          <FileText className="size-3.5 text-fg-3 shrink-0" />
-          <span className="truncate text-footnote font-medium text-fg">{attachment.name}</span>
-          <span className="tabular text-caption text-fg-4 shrink-0">{formatBytes(attachment.size_bytes)}</span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
+    <div className="@container/file border border-line rounded-container overflow-hidden max-w-[420px] bg-card">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-2">
+        <button type="button" title={`Open ${attachment.name}`} aria-label={`Open ${attachment.name}`}
+          onClick={() => onPreview(content, viewMode)}
+          className="flex min-w-0 flex-1 basis-36 items-center gap-2 text-left group/file">
+          <FileBadge file={attachment} />
+          <span className="min-w-0">
+            <span className="block truncate text-footnote font-semibold text-fg group-hover/file:underline underline-offset-2">{attachment.name}</span>
+            <span className="block text-caption text-fg-3">{indexBadge !== undefined && `#${indexBadge} · `}{formatBytes(attachment.size_bytes)}</span>
+          </span>
+        </button>
+        <div className="ml-auto flex items-center gap-0.5 shrink-0">
           {html && content !== null && (
             <div className="p-0.5 rounded-chip bg-subtle border border-line inline-flex items-center">
               <button
                 type="button"
-                onClick={() => setViewMode("preview")}
+                onClick={() => { setViewMode("preview"); setExpanded(true); }}
                 className={`h-5 px-1.5 rounded-[4px] text-label font-medium transition-colors ${
                   viewMode === "preview" ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
                 }`}
@@ -2083,7 +2098,7 @@ function InlineDocumentCard({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("code")}
+                onClick={() => { setViewMode("code"); setExpanded(true); }}
                 className={`h-5 px-1.5 rounded-[4px] text-label font-medium inline-flex items-center gap-1 transition-colors ${
                   viewMode === "code" ? "bg-card text-fg" : "text-fg-3 hover:text-fg"
                 }`}
@@ -2093,6 +2108,11 @@ function InlineDocumentCard({
               </button>
             </div>
           )}
+          <button type="button" aria-label={expanded ? "Collapse preview" : "Show preview"} aria-expanded={expanded}
+            title={expanded ? "Collapse preview" : "Show preview"} onClick={() => setExpanded(!expanded)}
+            className="size-7 grid place-items-center rounded-control text-fg-3 hover:bg-hover hover:text-fg">
+            <ChevronRight className={`size-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} />
+          </button>
           <button
             type="button"
             onClick={() => onPreview(content, viewMode)}
@@ -2113,33 +2133,35 @@ function InlineDocumentCard({
           </a>
         </div>
       </div>
-      {loading ? (
-        <div className="px-3.5 py-3 space-y-2">
-          <span className="skeleton block h-3 w-3/4" />
-          <span className="skeleton block h-3 w-1/2" />
-        </div>
-      ) : error ? (
-        <div className="px-3.5 py-2.5 text-footnote text-fg-3">{error}</div>
-      ) : content !== null && html && viewMode === "preview" ? (
-        <HtmlPreview title={attachment.name} html={content} className="w-full h-[220px] border-0 block bg-white" />
-      ) : preview ? (
-        <div
-          className={`max-h-[180px] overflow-hidden bg-bg/30 ${preview.truncated ? "mask-fade-b" : ""}`}
-        >
-          {md ? (
-            <div className="px-3.5 py-2.5 text-callout leading-relaxed text-fg md">
-              <MessageBody body={preview.snippet} members={[]} preserveLineBreaks={false} />
-            </div>
-          ) : (
-            <CodeBlock
-              code={preview.snippet}
-              language={lang}
-              bare
-              className="!px-3.5 !py-2.5 !text-caption !leading-[1.55]"
-            />
-          )}
-        </div>
-      ) : null}
+      <div hidden={!expanded} className="border-t border-line">
+        {loading ? (
+          <div className="px-3.5 py-3 space-y-2">
+            <span className="skeleton block h-3 w-3/4" />
+            <span className="skeleton block h-3 w-1/2" />
+          </div>
+        ) : error ? (
+          <div className="px-3.5 py-2.5 text-footnote text-fg-3">{error}</div>
+        ) : content !== null && html && viewMode === "preview" ? (
+          <HtmlPreview title={attachment.name} html={content} className="w-full h-[clamp(148px,56cqw,236px)] border-0 block bg-white" />
+        ) : preview ? (
+          <div
+            className={`max-h-[144px] overflow-hidden bg-subtle/40 ${preview.truncated ? "mask-fade-b" : ""}`}
+          >
+            {md ? (
+              <div className="px-3 py-2.5 text-footnote leading-relaxed text-fg-2 md">
+                <MessageBody body={preview.snippet} members={[]} preserveLineBreaks={false} />
+              </div>
+            ) : (
+              <CodeBlock
+                code={preview.snippet}
+                language={lang}
+                bare
+                className="!px-3.5 !py-2.5 !text-caption !leading-[1.55]"
+              />
+            )}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -2312,9 +2334,11 @@ export function MessageAttachments({
   return (
     <div ref={rootRef} className="mt-2 space-y-2">
       {images.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div data-gallery-count={images.length}
+          className={`grid gap-1 max-w-[420px] ${images.length === 1 ? "grid-cols-1" : images.length === 2 || images.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
           {images.map((a, idx) => (
             <InlineImage
+              grouped={images.length > 1}
               key={a.id}
               spaceSlug={spaceSlug}
               attachment={a}
@@ -2372,30 +2396,20 @@ export function MessageAttachments({
         </div>
       )}
       {otherFiles.length > 0 && (
-        <div className="border border-line rounded-container divide-y divide-line overflow-hidden max-w-[460px] bg-card">
+        <div className="border border-line rounded-container divide-y divide-line overflow-hidden max-w-[420px] bg-card">
           {otherFiles.map((a) => {
             const url = api.attachmentURL(spaceSlug, a.id);
             const idxBadge = showIndices ? indexById.get(a.id) : undefined;
             return (
-              <div key={a.id} className="h-11 px-3 flex items-center justify-between gap-2 hover:bg-subtle text-callout transition-colors">
-                <a href={url} download={a.name} className="flex items-center gap-2 min-w-0 flex-1">
-                  {idxBadge !== undefined && (
-                    <span className="font-mono text-caption text-fg-3 shrink-0">#{idxBadge}</span>
-                  )}
-                  <FileText className="size-4 text-fg-3 shrink-0" />
-                  <span className="truncate text-fg">{a.name}</span>
-                </a>
-                <span className="tabular text-footnote text-fg-3 shrink-0">{formatBytes(a.size_bytes)}</span>
-                <a
-                  href={url}
-                  download={a.name}
-                  title={`Download ${a.name}`}
-                  aria-label={`Download ${a.name}`}
-                  className="size-7 rounded-control text-fg-3 hover:text-fg hover:bg-hover inline-flex items-center justify-center shrink-0"
-                >
-                  <Download className="size-3.5" />
-                </a>
-              </div>
+              <a key={a.id} href={url} download={a.name} title={`Download ${a.name}`} aria-label={`Download ${a.name}`}
+                className="flex items-center gap-2 px-2.5 py-2 hover:bg-subtle active:bg-press transition-colors">
+                <FileBadge file={a} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-footnote font-medium text-fg">{a.name}</span>
+                  <span className="block text-caption text-fg-3">{idxBadge !== undefined && `#${idxBadge} · `}{formatBytes(a.size_bytes)}</span>
+                </span>
+                <Download className="mx-1.5 size-3.5 shrink-0 text-fg-3" />
+              </a>
             );
           })}
         </div>

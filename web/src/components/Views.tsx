@@ -1059,16 +1059,23 @@ function ThemeCard({
   onSelect: () => void;
 }) {
   const preview = (cls: string) => (
-    <div className={`${cls} flex-1 h-full flex overflow-hidden`}>
-      <div className="w-[26%] h-full border-r flex flex-col gap-1 p-1.5" style={{ background: "var(--swatch-nav)", borderColor: "var(--swatch-line)" }}>
+    <div className={`${cls} flex-1 min-w-0 h-full flex overflow-hidden`}>
+      <div className="w-[29%] h-full border-r flex flex-col gap-1.5 p-1.5" style={{ background: "var(--swatch-nav)", borderColor: "var(--swatch-line)" }}>
         <span className="h-1.5 w-3/4 rounded-[1px]" style={{ background: "var(--swatch-bar)" }} />
-        <span className="h-1 w-full rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
+        <span className="h-2 w-full rounded-[2px]" style={{ background: "var(--selected)" }} />
         <span className="h-1 w-2/3 rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
       </div>
       <div className="flex-1 h-full p-1.5 flex flex-col gap-1.5" style={{ background: "var(--swatch-canvas)" }}>
-        <span className="h-1.5 w-2/5 rounded-[1px]" style={{ background: "var(--swatch-bar)" }} />
-        <span className="h-1.5 w-4/5 rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
-        <span className="h-1.5 w-3/5 rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
+        {[0, 1].map((i) => (
+          <span key={i} className="flex gap-1.5 items-start">
+            <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: i ? "var(--action-fill)" : "var(--swatch-bar)" }} />
+            <span className="grid gap-1 flex-1 pt-0.5">
+              <span className="h-1 w-1/2 rounded-[1px]" style={{ background: "var(--swatch-bar)" }} />
+              <span className="h-1 rounded-[1px]" style={{ background: "var(--swatch-bar-2)" }} />
+            </span>
+          </span>
+        ))}
+        <span className="mt-auto h-3 rounded-[3px] border" style={{ borderColor: "var(--swatch-line)" }} />
       </div>
     </div>
   );
@@ -1080,13 +1087,13 @@ function ThemeCard({
       aria-checked={active}
       aria-label={label}
       onClick={onSelect}
-      className={`text-left rounded-container border p-2 transition-colors ${
+      className={`min-w-0 text-left rounded-container border p-1.5 transition-colors ${
         active
           ? "border-accent shadow-[inset_0_0_0_0.5px_var(--accent)] bg-card"
           : "border-line bg-card hover:border-line-strong"
       }`}
     >
-      <div className="h-14 rounded-chip border border-line overflow-hidden flex">
+      <div className="h-[66px] rounded-chip border border-line overflow-hidden flex">
         {value === "system" ? (
           <>
             {preview("theme-swatch-light")}
@@ -1099,10 +1106,10 @@ function ThemeCard({
           preview("theme-swatch-dark")
         )}
       </div>
-      <div className="mt-2 px-0.5 flex items-center justify-between gap-2">
+      <div className="mt-2 px-0.5 pb-0.5 flex items-center justify-between gap-1">
         <span className="min-w-0">
           <span className={`block text-footnote leading-tight ${active ? "font-medium text-fg" : "text-fg-2"}`}>{label}</span>
-          <span className="block text-label text-fg-4 leading-tight mt-0.5">{caption}</span>
+          <span className="hidden sm:block text-caption text-fg-3 leading-tight mt-0.5">{caption}</span>
         </span>
         <span
           aria-hidden
@@ -1120,7 +1127,7 @@ function ThemeCard({
 function SettingsSectionHeading({ title, body }: { title: string; body?: string }) {
   return (
     <div className="mb-3">
-      <h2 className="text-headline font-semibold text-fg tracking-[-0.01em]">{title}</h2>
+      <h2 className="text-title font-bold text-fg tracking-[-0.01em]">{title}</h2>
       {body && <p className="text-footnote text-fg-3 mt-0.5">{body}</p>}
     </div>
   );
@@ -1998,10 +2005,11 @@ export function AdminPanel({
       )}
 
       {tab === "settings" && (
-        <div className="flex-1 min-h-0 flex flex-col">
+        <div className="settings-layout flex-1 min-h-0">
+          <div className="settings-columns h-full flex flex-col">
           <nav
             aria-label="Settings sections"
-            className="h-10 border-b border-line px-4 sm:px-6 flex items-center gap-1 overflow-x-auto scroll-thin shrink-0 select-none"
+            className="settings-nav flex shrink-0 select-none scroll-thin"
           >
             {SETTINGS_NAV.map((item) => {
               const active = activeSettingsSection === item.id;
@@ -2011,8 +2019,8 @@ export function AdminPanel({
                   type="button"
                   aria-current={active ? "page" : undefined}
                   onClick={() => setActiveSettingsSection(item.id)}
-                  className={`h-7 px-2.5 rounded-chip flex items-center gap-1.5 text-footnote shrink-0 transition-colors ${
-                    active ? "bg-hover text-fg font-medium" : "text-fg-3 hover:bg-subtle hover:text-fg"
+                  className={`h-8 px-2.5 rounded-control flex items-center gap-2 text-footnote whitespace-nowrap shrink-0 transition-colors ${
+                    active ? "bg-subtle text-fg font-semibold" : "text-fg-3 hover:bg-subtle hover:text-fg"
                   }`}
                 >
                   <span className={`size-3.5 flex items-center justify-center [&>svg]:size-3.5 ${active ? "text-accent-text" : "text-fg-4"}`}>
@@ -2024,35 +2032,30 @@ export function AdminPanel({
             })}
           </nav>
 
-          <div className="flex-1 min-w-0 overflow-y-auto scroll-thin">
-            <div className="max-w-[640px] mx-auto px-4 sm:px-6 pt-6 pb-12">
+          <div key={activeSettingsSection} className="flex-1 min-w-0 overflow-y-auto scroll-thin">
+            <div className="settings-body max-w-[700px] mx-auto px-4 sm:px-7 pt-5 pb-12">
               {activeSettingsSection === "general" && (
               <section>
                 <SettingsSectionHeading
                   title="General"
-                  body="Appearance, typography, and message preferences on this device."
+                  body="These preferences apply to this device."
                 />
 
-                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
-                  <div className="py-4">
-                    <div className="mb-3">
-                      <div className="text-callout font-medium text-fg">Theme</div>
-                      <div className="text-footnote text-fg-3 mt-0.5">
-                        Choose Light or Dark mode, or follow your system appearance automatically.
-                      </div>
-                    </div>
-                    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2.5 max-w-[440px]">
+                <div className="divide-y divide-line">
+                  <div className="pt-2 pb-4">
+                    <h3 className="mb-2 text-subhead text-fg font-semibold">Appearance</h3>
+                    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2 sm:gap-3">
                       <ThemeCard value="system" active={theme === "system"} label="System" caption="Follow OS" onSelect={() => onTheme("system")} />
                       <ThemeCard value="light" active={theme === "light"} label="Light" caption="Always light" onSelect={() => onTheme("light")} />
                       <ThemeCard value="dark" active={theme === "dark"} label="Dark" caption="Always dark" onSelect={() => onTheme("dark")} />
                     </div>
                   </div>
 
-                  <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="preference-row">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Font family</div>
                       <div className="text-footnote text-fg-3 mt-0.5">
-                        Typeface used across the workspace and messages.
+                        Use the app font or your system font.
                       </div>
                     </div>
                     <Segmented
@@ -2066,12 +2069,12 @@ export function AdminPanel({
                     />
                   </div>
 
-                  <div className="py-4">
-                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="pb-4">
+                    <div className="preference-row">
                       <div className="min-w-0">
                         <div className="text-callout font-medium text-fg">Text size</div>
                         <div className="text-footnote text-fg-3 mt-0.5">
-                          Reading size for messages, threads, and markdown previews.
+                          Messages, threads and documents.
                         </div>
                       </div>
                       <Segmented
@@ -2086,28 +2089,30 @@ export function AdminPanel({
                         ]}
                       />
                     </div>
-                    <div className="mt-3 rounded-container border border-line bg-subtle/30 px-3.5 py-2.5">
-                      <div className="flex items-center justify-between gap-2 text-label font-medium uppercase tracking-[0.05em] text-fg-4">
-                        <span>Preview</span>
-                        <span className="font-mono normal-case tracking-normal">
-                          {FONT_FAMILY_LABELS[fontFamily]} · {FONT_SIZE_LABELS[fontSize]}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
-                        <p>
-                          Shipped the update to <code>compaction-fit.mjs</code> — ready for review when you have a moment.
+                    <div aria-label="Message preview" className="mt-0.5 flex items-start gap-3 bg-subtle/70 rounded-container px-3.5 py-3">
+                      <MemberAvatar id={boot.current_member.id} name={boot.current_member.display_name} kind={boot.current_member.kind} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex gap-2 items-baseline">
+                          <span className="font-bold text-fg truncate">{boot.current_member.display_name}</span>
+                          <span className="font-mono text-caption text-fg-3 shrink-0">{FONT_FAMILY_LABELS[fontFamily]} · {FONT_SIZE_LABELS[fontSize]}</span>
+                        </div>
+                        <p className="md text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg">
+                          The new <code>README.md</code> is ready for review.
                         </p>
                       </div>
                     </div>
                   </div>
+                </div>
 
-                  <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
+                <h3 className="mt-3 mb-1 text-subhead text-fg font-semibold">Messages</h3>
+                <div className="divide-y divide-line">
+                  <div className="preference-row">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Long messages</div>
                       <div className="text-footnote text-fg-3 mt-0.5">
                         {longMessages === "expanded"
-                          ? "Show full messages by default. Click Show less on tall messages to fold them."
-                          : "Fold tall messages by default. Click Show more to expand them."}
+                          ? "Show the entire message."
+                          : "Expand long messages with Show more."}
                       </div>
                     </div>
                     <Segmented
@@ -2121,7 +2126,7 @@ export function AdminPanel({
                     />
                   </div>
 
-                  <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="preference-row">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Send message shortcut</div>
                       <div className="text-footnote text-fg-3 mt-0.5">
@@ -2141,13 +2146,13 @@ export function AdminPanel({
                     />
                   </div>
 
-                  <div className="py-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="preference-row">
                     <div className="min-w-0">
                       <div className="text-callout font-medium text-fg">Spell check</div>
                       <div className="text-footnote text-fg-3 mt-0.5">
                         {spellCheck === "on"
-                          ? "Highlight spelling mistakes in message composers and text fields."
-                          : "Disable spell checking and red underlines in text inputs."}
+                          ? "Underline spelling mistakes as you type."
+                          : "No spelling suggestions or underlines."}
                       </div>
                     </div>
                     <Segmented
@@ -2170,9 +2175,9 @@ export function AdminPanel({
                   title="Space"
                   body="Workspace identity and accent color shared by everyone in this space."
                 />
-                <div className="divide-y divide-line rounded-container border border-line bg-card px-4">
+                <div className="divide-y divide-line">
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-footnote text-fg-3">Name</span>
+                    <span className="w-20 sm:w-28 shrink-0 text-footnote text-fg-3">Name</span>
                     {editingSpaceName ? (
                       <form
                         className="flex-1 min-w-0 flex items-center gap-2"
@@ -2234,15 +2239,15 @@ export function AdminPanel({
                     )}
                   </div>
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-footnote text-fg-3">Address</span>
+                    <span className="w-20 sm:w-28 shrink-0 text-footnote text-fg-3">Address</span>
                     <span className="font-mono text-footnote text-fg">/{boot.space.slug}</span>
                   </div>
                   <div className="py-3 flex items-center gap-4">
-                    <span className="w-36 shrink-0 text-footnote text-fg-3">Your role</span>
+                    <span className="w-20 sm:w-28 shrink-0 text-footnote text-fg-3">Your role</span>
                     <Badge className="capitalize">{boot.current_member.access_level}</Badge>
                   </div>
                   <div className="py-3.5 flex items-start gap-4 flex-wrap sm:flex-nowrap">
-                    <div className="w-36 shrink-0 pt-1">
+                    <div className="w-20 sm:w-28 shrink-0 pt-1">
                       <div className="text-footnote text-fg-3">Accent</div>
                       {boot.current_member.access_level === "member" && (
                         <div className="text-caption text-fg-4 mt-0.5">Admins only</div>
@@ -2413,6 +2418,7 @@ export function AdminPanel({
               </section>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}

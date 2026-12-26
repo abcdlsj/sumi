@@ -7,6 +7,7 @@ export interface ComposerDraft {
   replyTo: string | null;
   attachments?: Attachment[];
   quotes?: DraftQuote[];
+  passages?: string[];
 }
 
 function sanitizeAttachments(raw: unknown): Attachment[] | undefined {
@@ -35,6 +36,10 @@ export function normalizeDraft(convID: string, d: ComposerDraft): ComposerDraft 
   const draft: ComposerDraft = { text: d.text, replyTo: typeof d.replyTo === "string" ? d.replyTo : null };
   const attachments = sanitizeAttachments(d.attachments);
   if (attachments) draft.attachments = attachments;
+  if (convID.startsWith("artifact:") && Array.isArray(d.passages)) {
+    const passages = d.passages.filter((v) => typeof v === "string" && v.trim());
+    if (passages.length) draft.passages = passages;
+  }
   if (Array.isArray(d.quotes)) {
     const quotes = d.quotes.filter((q) => q?.kind === "message" && q.conversation_id === convID &&
       typeof q.id === "string" && Number.isSafeInteger(q.seq) && q.seq > 0 &&
@@ -46,11 +51,11 @@ export function normalizeDraft(convID: string, d: ComposerDraft): ComposerDraft 
 }
 
 function hasDraftContent(d?: ComposerDraft | null): boolean {
-  return Boolean(d && (d.text.trim() || d.quotes?.length || d.replyTo || (d.attachments && d.attachments.length > 0)));
+  return Boolean(d && (d.text.trim() || d.passages?.length || d.quotes?.length || d.replyTo || (d.attachments && d.attachments.length > 0)));
 }
 
 function hasDraftBadgeContent(d?: ComposerDraft | null): boolean {
-  return Boolean(d && (d.text.trim() || d.quotes?.length || (d.attachments && d.attachments.length > 0)));
+  return Boolean(d && (d.text.trim() || d.passages?.length || d.quotes?.length || (d.attachments && d.attachments.length > 0)));
 }
 
 const STORAGE_KEY = "sumi.drafts.v1";

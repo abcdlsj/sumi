@@ -8,7 +8,7 @@ function Harness({ onQuote, disabled = false }: { onQuote: (t: string) => void; 
   return (
     <div ref={ref}>
       <SelectionQuotePopover containerRef={ref} onQuote={onQuote} disabled={disabled} />
-      <div data-quote-source="true">
+      <div data-quote-source="true" className="md">
         <p data-testid="msg-text">First line of message</p>
       </div>
       <div data-testid="outside-text">Header text outside quote source</div>
@@ -50,6 +50,9 @@ describe("SelectionQuote", () => {
 
     fireEvent.mouseUp(document);
     const btn = await screen.findByRole("button", { name: "Quote selection" });
+    const toolbar = screen.getByRole("group", { name: "Selection actions" });
+    expect(toolbar.parentElement).toBe(document.body);
+    expect(toolbar.closest(".md")).toBeNull();
     fireEvent.click(btn);
 
     expect(onQuote).toHaveBeenCalledWith("First line");

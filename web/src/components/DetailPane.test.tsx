@@ -161,6 +161,21 @@ describe("ThreadDetail root", () => {
 });
 
 describe("TaskDetail", () => {
+  it("keeps task changes in history and replies in the discussion", async () => {
+    vi.spyOn(api, "getTask").mockResolvedValue({ task });
+    const event: Message = { ...reply(1), kind: "action", action_kind: "task_event",
+      payload_json: JSON.stringify({ op: "status_changed", from: "in_progress", to: "done", task_number: 14 }) };
+    vi.spyOn(api, "listMessages").mockResolvedValue({ messages: [event, reply(2)], read_seq: 0, following: true });
+    const { container } = renderPane({ kind: "task", taskID: task.id });
+    await screen.findByText("reply 2");
+    expect(container.querySelectorAll("[data-task-msg-id]")).toHaveLength(1);
+    const history = container.querySelector("details")!;
+    expect(history.open).toBe(false);
+    fireEvent.click(history.querySelector("summary")!);
+    expect(history.open).toBe(true);
+    expect(history.textContent).toContain("from in progress to done");
+  });
+
   it("keeps the discussion pinned to new messages", async () => {
     vi.spyOn(api, "getTask").mockResolvedValue({ task });
     let messages = [reply(1)];

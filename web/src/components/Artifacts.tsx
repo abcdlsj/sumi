@@ -36,7 +36,7 @@ import { MemberAvatar } from "./Avatar";
 import { CompactMessage, memberDetailTarget, PaneHeader, ReplyBox, type DetailTarget } from "./DetailPane";
 import { MessageBody } from "./MessageBody";
 import { useReactionToggle } from "./Reactions";
-import { formatQuoteMarkdown, SelectionQuotePopover, type SelectionCapture } from "./SelectionQuote";
+import { SelectionQuotePopover, type SelectionCapture } from "./SelectionQuote";
 import { DetailSkeleton, RowListSkeleton } from "./Skeletons";
 import { Button, EmptyState, ErrorState, Field, HeaderTabs, IconButton, Menu, MenuItem, Modal, Select, TextArea, useAction, useToast, type SelectOption } from "./ui";
 import { ViewHeader } from "./Views";
@@ -966,7 +966,7 @@ export function ArtifactDetail({
   const [shareTargetID, setShareTargetID] = useState("");
   const [shareIntro, setShareIntro] = useState("");
   const [pickerMsgID, setPickerMsgID] = useState<string | null>(null);
-  const [quoteInsert, setQuoteInsert] = useState<{ text: string; nonce: number } | null>(null);
+  const quoteRef = useRef<((text: string) => void) | null>(null);
   const [replyFocusNonce, setReplyFocusNonce] = useState(0);
   const [pendingAnnotation, setPendingAnnotation] = useState<SelectionCapture | null>(null);
   const [commentFilter, setCommentFilter] = useState<"all" | "open" | "resolved">("all");
@@ -1686,10 +1686,7 @@ export function ArtifactDetail({
                                   }
                                 : undefined
                             }
-                            onQuote={(selectedText) => {
-                              const quoted = formatQuoteMarkdown(selectedText);
-                              if (quoted) setQuoteInsert({ text: quoted, nonce: Date.now() });
-                            }}
+                            onQuote={(text) => quoteRef.current?.(text)}
                           />
                         )}
                       </div>
@@ -1867,12 +1864,13 @@ export function ArtifactDetail({
                   </div>
                 )}
                 <ReplyBox
+                  key={art.id}
                   spaceSlug={spaceSlug}
                   draftKey={`artifact:${art.id}`}
                   placeholder={pendingAnnotation ? "Add inline annotation (supports @mentions)..." : "Comment on this artifact..."}
                   members={boot.members}
                   selfID={boot.current_member.id}
-                  quoteInsert={quoteInsert}
+                  quoteRef={quoteRef}
                   focusNonce={replyFocusNonce}
                   onSend={handleSendComment}
                 />
