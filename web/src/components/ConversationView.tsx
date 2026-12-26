@@ -1231,7 +1231,7 @@ const MessageRow = memo(function MessageRow({
       {showNew && <UnreadDivider />}
       {isActionCardMessage(m) ? (
         <article className="msg-row px-3.5 md:px-6 pt-3 pb-1 flex items-start gap-2.5 md:gap-3">
-          <div className="w-[35px] shrink-0">
+          <div className="w-[27px] shrink-0">
             <button
               type="button"
               onClick={() => onOpenDetail(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
@@ -1242,7 +1242,7 @@ const MessageRow = memo(function MessageRow({
                 id={m.author_member_id}
                 name={m.author_display_name ?? "?"}
                 kind={m.author_kind ?? "human"}
-                size="md"
+                size="sm"
                 state={author?.agent?.runtime_state}
               />
             </button>
@@ -1294,7 +1294,7 @@ const MessageRow = memo(function MessageRow({
             highlighted ? "bg-accent-soft" : toolbarPinned ? "bg-hover/60" : "hover:bg-hover/60"
           }`}
         >
-          <div className="w-[35px] shrink-0">
+          <div className="w-[27px] shrink-0">
             {grouped ? (
               <span title={formatTimestamp(m.created_at)} className="block text-right font-mono text-label leading-[var(--msg-line-height)] text-fg-4 opacity-0 group-hover:opacity-100 transition-opacity">
                 {formatClock(m.created_at)}
@@ -1309,7 +1309,7 @@ const MessageRow = memo(function MessageRow({
                   id={m.author_member_id}
                   name={m.author_display_name ?? "?"}
                   kind={m.author_kind ?? "human"}
-                  size="md"
+                  size="sm"
                   state={author?.agent?.runtime_state}
                 />
               </button>
