@@ -7,7 +7,7 @@ export interface EmojiDef {
   src: string;
 }
 
-// Artwork is Tossface (github.com/toss/tossface).
+// Artwork is Noto Emoji (github.com/googlefonts/noto-emoji, Apache 2.0).
 export const REACTION_EMOJIS: EmojiDef[] = [
   { code: "thumbsup", label: "Agree / LGTM", src: "/emoji/1f44d.svg" },
   { code: "eyes", label: "Looking into it", src: "/emoji/1f440.svg" },
