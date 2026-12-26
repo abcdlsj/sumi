@@ -364,6 +364,25 @@ describe("InboxView and TasksView polish", () => {
     });
   });
 
+  it("opens New task with members already cached by a channel and keeps their shared response shape", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = ["conv-members", "studio", "conv-eng"];
+    qc.setQueryData(key, { members: sampleBoot.members });
+    vi.spyOn(api, "listTasks").mockResolvedValue({ tasks: [] });
+    vi.spyOn(api, "listConversationMembers").mockResolvedValue({ members: [sampleBoot.members[1]] });
+    render(
+      <QueryClientProvider client={qc}>
+        <TasksView spaceSlug="studio" boot={sampleBoot} filter="active" onFilter={vi.fn()} onOpenDetail={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "New task" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    fireEvent.click(within(dialog).getByText("Unassigned"));
+    expect(await screen.findByText("Sam")).toBeTruthy();
+    await waitFor(() => expect(qc.getQueryData(key)).toEqual({ members: [sampleBoot.members[1]] }));
+  });
+
   it("clears task search filter and resets empty-filter state in TasksView", async () => {
     const taskBoot: BootstrapData = {
       ...sampleBoot,

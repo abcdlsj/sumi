@@ -345,10 +345,10 @@ function NewTaskModal({
 
   const membersQ = useQuery({
     queryKey: ["conv-members", spaceSlug, channelID],
-    queryFn: () => api.listConversationMembers(spaceSlug, channelID).then((r) => r.members),
+    queryFn: () => api.listConversationMembers(spaceSlug, channelID),
     enabled: Boolean(channelID),
   });
-  const channelMembers = membersQ.data ?? boot.members.filter((m) => m.kind === "human");
+  const channelMembers = membersQ.data?.members ?? boot.members.filter((m) => m.kind === "human");
 
   const channelOptions: SelectOption<string>[] = channels.map((c) => ({
     value: c.id,
