@@ -66,20 +66,21 @@ const REASON: Record<string, { label: string; icon: ReactNode }> = {
 
 export function ViewHeader({ title, icon, children, actions }: { title: string; icon?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="border-b border-line shrink-0 bg-panel titlebar-drag grid grid-cols-[minmax(0,1fr)_auto] md:flex md:items-center md:h-[52px] md:px-6 md:gap-4">
-      <h1 className="h-12 md:h-auto pl-4 md:pl-0 pr-2 md:pr-0 flex items-center gap-2 text-subhead font-semibold text-fg min-w-0 [&>svg]:size-4 [&>svg]:text-fg-3 [&>svg]:shrink-0 md:order-1">
+    <header className="border-b border-line shrink-0 bg-panel titlebar-drag grid grid-cols-[minmax(0,1fr)_auto] @[768px]/view:flex @[768px]/view:items-center @[768px]/view:h-[52px] @[768px]/view:px-6 @[768px]/view:gap-4">
+      <h1 className="h-12 @[768px]/view:h-auto pl-4 @[768px]/view:pl-0 pr-2 @[768px]/view:pr-0 flex items-center gap-2 text-subhead font-semibold text-fg min-w-0 [&>svg]:size-4 [&>svg]:text-fg-3 [&>svg]:shrink-0 @[768px]/view:order-1">
         {icon}
         <span className="truncate" title={title}>{title}</span>
       </h1>
       {actions && (
-        <div className="h-12 md:h-auto pr-4 md:pr-0 flex items-center justify-end gap-2 shrink-0 md:order-4">{actions}</div>
+        <div className="h-12 @[768px]/view:h-auto pr-4 @[768px]/view:pr-0 flex items-center justify-end gap-2 shrink-0 @[768px]/view:order-4">{actions}</div>
       )}
       {children && (
-        <div className="col-span-2 md:col-span-1 h-10 md:h-full px-1.5 md:px-0 border-t border-line/60 md:border-t-0 flex items-center md:gap-4 md:min-w-0 overflow-x-auto no-scrollbar md:order-2">
+        <div className="col-span-2 @[768px]/view:col-span-1 h-10 @[768px]/view:h-full px-1.5 @[768px]/view:px-0 border-t border-line/60 @[768px]/view:border-t-0 flex items-center @[768px]/view:gap-4 @[768px]/view:min-w-0 overflow-x-auto no-scrollbar @[768px]/view:order-2 @max-[360px]/view:[&_[role=tab]]:px-1">
+          <span className="hidden @[768px]/view:inline-block w-px h-4 bg-line shrink-0" />
           {children}
         </div>
       )}
-      <span className="hidden md:block md:flex-1 md:order-3" />
+      <span className="hidden @[768px]/view:block @[768px]/view:flex-1 @[768px]/view:order-3" />
     </header>
   );
 }
@@ -173,7 +174,7 @@ export function InboxView({
   }
 
   return (
-    <section className="flex flex-col h-full min-h-0 bg-panel">
+    <section className="@container/view flex flex-col h-full min-h-0 bg-panel">
       <ViewHeader
         title="Inbox"
         icon={<Inbox />}
@@ -191,7 +192,6 @@ export function InboxView({
           ) : undefined
         }
       >
-        <span className="hidden md:inline-block w-px h-4 bg-line shrink-0" />
         <HeaderTabs
           value={filter}
           onChange={onFilter}
@@ -278,24 +278,24 @@ export function InboxView({
 
 const STATUS_ORDER: TaskStatus[] = ["in_progress", "in_review", "todo", "done", "closed"];
 
-// Shared desktop column template so table header and every TaskRow align pixel-for-pixel.
-const TASK_GRID_COLS = "md:grid-cols-[16px_48px_minmax(0,1fr)_148px_156px] md:gap-x-4 md:gap-y-0";
+// Shared wide-pane column template so table header and every TaskRow align pixel-for-pixel.
+const TASK_GRID_COLS = "@[768px]/view:grid-cols-[16px_48px_minmax(0,1fr)_148px_156px] @[768px]/view:gap-x-4 @[768px]/view:gap-y-0";
 
 function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
   const unread = t.unread_count ?? 0;
   return (
     <button
       onClick={onOpen}
-      className={`w-full px-4 md:px-6 py-2.5 md:py-2 md:min-h-11 hover:bg-subtle/60 grid grid-cols-[16px_auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 ${TASK_GRID_COLS} text-left transition-colors`}
+      className={`w-full px-4 @[768px]/view:px-6 py-2.5 @[768px]/view:py-2 @[768px]/view:min-h-11 hover:bg-subtle/60 grid grid-cols-[16px_auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 ${TASK_GRID_COLS} text-left transition-colors`}
     >
       <span className="col-start-1 row-start-1 inline-flex items-center justify-center">
         <TaskStatusIcon status={t.status} />
       </span>
-      <span className="col-start-2 row-start-2 md:col-start-2 md:row-start-1 font-mono tabular text-caption text-fg-3 shrink-0">
+      <span className="col-start-2 row-start-2 @[768px]/view:row-start-1 font-mono tabular text-caption text-fg-3 shrink-0">
         #{t.number}
       </span>
-      <span className="col-start-2 col-span-3 row-start-1 md:col-start-3 md:col-span-1 md:row-start-1 min-w-0 flex items-center gap-2">
-        <span className={`text-callout min-w-0 truncate ${unread > 0 ? "font-semibold text-fg" : "font-medium text-fg"}`} title={t.title}>{t.title}</span>
+      <span className="col-start-2 col-span-3 row-start-1 @[768px]/view:col-start-3 @[768px]/view:col-span-1 min-w-0 flex items-center gap-2">
+        <span className={`text-callout min-w-0 grow @[768px]/view:grow-0 truncate ${unread > 0 ? "font-semibold text-fg" : "font-medium text-fg"}`} title={t.title}>{t.title}</span>
         {unread > 0 && (
           <Badge tone="accent" aria-label={`${unread} unread messages`} className="shrink-0">
             {unread} new
@@ -308,17 +308,17 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
           </span>
         )}
       </span>
-      <span className="col-start-3 row-start-2 md:col-start-4 md:row-start-1 text-caption md:text-footnote text-fg-3 truncate min-w-0">
+      <span className="col-start-3 row-start-2 @[768px]/view:col-start-4 @[768px]/view:row-start-1 text-caption @[768px]/view:text-footnote text-fg-3 truncate min-w-0" title={t.channel_slug ? `#${t.channel_slug}` : "DM"}>
         {t.channel_slug ? `#${t.channel_slug}` : "DM"}
       </span>
-      <span className="col-start-4 row-start-2 md:col-start-5 md:row-start-1 flex items-center justify-end md:justify-start gap-1.5 md:gap-2 text-caption md:text-footnote text-fg-2 min-w-0 max-w-[140px] md:max-w-none">
+      <span className="col-start-4 row-start-2 @[768px]/view:col-start-5 @[768px]/view:row-start-1 flex items-center justify-end @[768px]/view:justify-start gap-1.5 @[768px]/view:gap-2 text-caption @[768px]/view:text-footnote text-fg-2 min-w-0 max-w-[min(140px,34cqw)] @[768px]/view:max-w-none">
         {t.assignee_member_id ? (
           <>
             <MemberAvatar id={t.assignee_member_id} name={t.assignee_display_name ?? "?"} kind={t.assignee_kind ?? "human"} size="xs" />
-            <span className="truncate">{t.assignee_display_name}</span>
+            <span className="truncate" title={t.assignee_display_name}>{t.assignee_display_name}</span>
           </>
         ) : (
-          <span className="text-fg-4">Unassigned</span>
+          <span className="truncate text-fg-4">Unassigned</span>
         )}
       </span>
     </button>
@@ -498,7 +498,7 @@ export function TasksView({
   ];
 
   return (
-    <section className="flex flex-col h-full min-h-0 bg-panel">
+    <section className="@container/view flex flex-col h-full min-h-0 bg-panel">
       <ViewHeader
         title="Tasks"
         icon={<CheckCircle2 />}
@@ -515,7 +515,7 @@ export function TasksView({
                   loading={markAllReadAct.busy}
                   onClick={() => void markAllTasksRead()}
                 >
-                  <span className="hidden sm:inline">Mark all read</span>
+                  <span className="hidden @[400px]/view:inline">Mark all read</span>
                 </Button>
               )}
               {hasChannel && (
@@ -527,7 +527,6 @@ export function TasksView({
           ) : undefined
         }
       >
-        <span className="hidden md:inline-block w-px h-4 bg-line shrink-0" />
         <HeaderTabs
           value={filter}
           onChange={onFilter}
@@ -541,14 +540,14 @@ export function TasksView({
       </ViewHeader>
       <div className="flex-1 overflow-y-auto scroll-thin">
         {allTasks.length > 0 && (
-          <div className="px-4 md:px-6 py-2.5 border-b border-line bg-panel flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5">
-            <div className="relative flex-1 min-w-0 sm:max-w-[320px]">
+          <div className="px-4 @[768px]/view:px-6 py-2.5 border-b border-line bg-panel flex flex-col @[440px]/view:flex-row @[440px]/view:items-center gap-2 @[440px]/view:gap-2.5">
+            <div className="relative min-w-0 @[440px]/view:flex-1 @[440px]/view:max-w-[320px]">
               <Search className="size-3.5 text-fg-4 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={q}
                 spellCheck={spellCheck}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Filter by title, #number, or assignee…"
+                placeholder="Title, #ID, assignee…"
                 aria-label="Filter tasks"
                 className="w-full h-8 pl-8 pr-7 rounded-control border border-line-strong bg-card text-footnote outline-none placeholder:text-fg-4 focus:border-accent focus:shadow-[var(--ring)]"
               />
@@ -570,7 +569,7 @@ export function TasksView({
                 value={channelFilter}
                 options={channelFilterOptions}
                 onChange={setChannelFilter}
-                className="w-full sm:w-[180px]"
+                className="w-full @[440px]/view:w-[140px] @[520px]/view:w-[180px]"
               />
             )}
           </div>
@@ -624,7 +623,7 @@ export function TasksView({
           )
         ) : (
           <div>
-            <div className={`hidden md:grid ${TASK_GRID_COLS} h-8 px-6 bg-subtle/60 border-b border-line items-center text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none`}>
+            <div className={`hidden @[768px]/view:grid ${TASK_GRID_COLS} h-8 px-6 bg-subtle/60 border-b border-line items-center text-label font-semibold uppercase tracking-[0.05em] text-fg-3 select-none`}>
               <span aria-hidden />
               <span>ID</span>
               <span>Task</span>
@@ -633,7 +632,7 @@ export function TasksView({
             </div>
             {groups.map((g) => (
               <div key={g.status}>
-                <div className="h-8 px-4 md:px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2">
+                <div className="h-8 px-4 @[768px]/view:px-6 bg-subtle/85 border-b border-line flex items-center gap-2 text-caption font-semibold text-fg-2">
                   <TaskStatusIcon status={g.status} size={14} />
                   <span>{taskStatusLabel(g.status)}</span>
                   <span className="ml-auto font-mono font-normal text-caption text-fg-4 tabular">{g.tasks.length}</span>
@@ -1534,7 +1533,7 @@ export function AdminPanel({
     ) : undefined;
 
   return (
-    <section className="flex flex-col h-full min-h-0 bg-panel">
+    <section className="@container/view flex flex-col h-full min-h-0 bg-panel">
       <ViewHeader
         title={boot.space.name}
         icon={
@@ -1548,7 +1547,6 @@ export function AdminPanel({
         }
         actions={headerActions}
       >
-        <span className="hidden md:inline-block w-px h-4 bg-line shrink-0" />
         <HeaderTabs
           value={tab}
           onChange={onTab}

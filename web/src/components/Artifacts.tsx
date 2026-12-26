@@ -690,7 +690,7 @@ export function ArtifactsView({
   }
 
   return (
-    <section className="flex flex-col h-full min-h-0 bg-panel">
+    <section className="@container/view flex flex-col h-full min-h-0 bg-panel">
       <ViewHeader
         title="Artifacts"
         icon={<FileText />}
@@ -700,7 +700,6 @@ export function ArtifactsView({
           </Button>
         }
       >
-        <span className="hidden md:inline-block w-px h-4 bg-line shrink-0" />
         <HeaderTabs
           value={filter}
           onChange={onFilter}

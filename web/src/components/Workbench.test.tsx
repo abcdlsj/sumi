@@ -165,6 +165,38 @@ describe("Workbench", () => {
     vi.restoreAllMocks();
   });
 
+  it("covers a narrow task list with its detail and preserves the filter on return", async () => {
+    const width = window.innerWidth;
+    try {
+      window.innerWidth = 920;
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <Workbench spaceSlug="studio" onLogout={() => {}} />
+        </QueryClientProvider>,
+      );
+      const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+      fireEvent.click(within(sidebar).getByRole("button", { name: /Tasks/ }));
+      const filter = await screen.findByRole("textbox", { name: "Filter tasks" }) as HTMLInputElement;
+      fireEvent.change(filter, { target: { value: "#14" } });
+      fireEvent.click(await screen.findByRole("button", { name: /Unified read watermark/i }));
+      await screen.findByText("Discussion");
+      expect(filter.closest("main")?.hasAttribute("inert")).toBe(true);
+      expect(screen.queryByRole("separator", { name: "Resize panel" })).toBeNull();
+      window.innerWidth = 1280;
+      fireEvent.resize(window);
+      expect(await screen.findByRole("separator", { name: "Resize panel" })).toBeTruthy();
+      expect(filter.closest("main")?.hasAttribute("inert")).toBe(false);
+      window.innerWidth = 920;
+      fireEvent.resize(window);
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+      expect(await screen.findByRole("textbox", { name: "Filter tasks" })).toBe(filter);
+      expect(filter.value).toBe("#14");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
   it("returns from a nested task to the correct thread and draft, including on Escape", async () => {
     const parent = (await api.listMessages("studio", "conv-eng")).messages[0];
     vi.mocked(api.listMessages).mockImplementation(async (_space, id) => ({

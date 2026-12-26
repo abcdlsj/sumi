@@ -21,7 +21,7 @@ const DETAIL_EXPANDED_CAP = 1120;
 const DETAIL_COMPACT_DEFAULT = 360;
 export const DETAIL_COMPACT_MAX = 480;
 const MAIN_MIN = 440;
-const MAIN_MIN_EXPANDED = 320;
+export const MAIN_MIN_EXPANDED = 320;
 
 type Saved = { sidebar?: number; detail?: number; thread?: number; compactDetail?: number };
 

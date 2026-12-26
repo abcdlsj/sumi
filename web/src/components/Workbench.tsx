@@ -68,7 +68,7 @@ import { DesktopServerTrigger } from "./DesktopServer";
 import { DetailPane, detailFitsView, isCompactDetailTarget, type DetailTarget } from "./DetailPane";
 import { MobileHomeView } from "./MobileHome";
 import { ConnectComputerModal } from "./Setup";
-import { DETAIL_MIN, THREAD_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
+import { DETAIL_MIN, MAIN_MIN_EXPANDED, THREAD_MIN, ResizeHandle, SIDEBAR_MAX, SIDEBAR_MIN, usePaneWidths } from "./Resize";
 import { WorkbenchSkeleton } from "./Skeletons";
 import { Button, ErrorBoundary, ErrorState, Menu, MenuItem, Modal, useAction, useToast } from "./ui";
 import { UpdatePill, useAutoUpdate } from "./UpdatePill";
@@ -1501,8 +1501,12 @@ export function Workbench({
 
   const navWidth = sidebarCollapsed ? 56 : 56 + panes.sidebar;
   const isThread = detail?.kind === "thread";
-  const threadCoversMain = isThread && panes.thread.single;
+  const available = panes.vw - navWidth;
+  const detailCoversMain = isThread
+    ? panes.thread.single
+    : !!detail && mainView.kind === "tasks" && available < MAIN_MIN_EXPANDED + DETAIL_MIN;
   const detailWidth = !detail ? 0
+    : detailCoversMain ? available
     : isThread ? panes.thread.width
     : detailIsCompact ? panes.compactDetail
     : detailExpanded ? panes.detailExpanded
@@ -1512,7 +1516,7 @@ export function Workbench({
     <AvatarSeedProvider members={boot.members} retiredMembers={boot.retired_members}>
     <div
       className={mobile ? "h-full relative flex flex-col bg-panel min-w-0 min-h-0 overflow-hidden" : "h-full grid bg-bg"}
-      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${threadCoversMain ? 0 : detailWidth}px` }}
+      style={mobile ? undefined : { gridTemplateColumns: `${navWidth}px minmax(0, 1fr) ${detailCoversMain ? 0 : detailWidth}px` }}
     >
       {mobile ? (
         <>
@@ -2238,8 +2242,8 @@ export function Workbench({
 
       {/* Main */}
       <main
-        inert={threadCoversMain || undefined}
-        style={threadCoversMain ? { gridArea: "1 / 2", visibility: "hidden" } : undefined}
+        inert={detailCoversMain || undefined}
+        style={detailCoversMain ? { gridArea: "1 / 2", visibility: "hidden" } : undefined}
         data-collapsed-main-offset={desktop && sidebarCollapsed ? "true" : undefined}
         className="bg-panel flex flex-col min-w-0 min-h-0"
       >
@@ -2280,7 +2284,7 @@ export function Workbench({
                 focus={deferredMainView.focus}
                 composerFocusNonce={composerFocusNonce}
                 activeDetail={detail}
-                covered={threadCoversMain}
+                covered={detailCoversMain}
                 onOpenDetail={setDetail}
                 onOpenConversation={handleOpenConversation}
                 onOpenDM={handleOpenDM}
@@ -2345,9 +2349,9 @@ export function Workbench({
         </div>
       </main>
 
-      {/* Keep the covered conversation mounted so closing a narrow thread restores its exact scroll position. */}
-      <div className="relative min-w-0 min-h-0 bg-panel" style={threadCoversMain ? { gridArea: "1 / 2" } : undefined}>
-        {detail && !threadCoversMain && (
+      {/* Keep the covered view mounted so closing the detail restores its filters and scroll position. */}
+      <div className="relative min-w-0 min-h-0 bg-panel" style={detailCoversMain ? { gridArea: "1 / 2" } : undefined}>
+        {detail && !detailCoversMain && (
           <ResizeHandle
             label="Resize panel"
             edge="left"
@@ -2392,11 +2396,11 @@ export function Workbench({
                 boot={boot}
                 target={detail}
                 expanded={detailIsCompact ? false : detailExpanded}
-                onToggleExpand={detailIsCompact || (threadCoversMain && !detailExpanded) ? undefined : toggleDetailExpanded}
+                onToggleExpand={detailIsCompact || (detailCoversMain && !detailExpanded) ? undefined : toggleDetailExpanded}
                 onClose={closeDetail}
                 onSelectTarget={openRelatedDetail}
                 onOpenConversation={(id, messageID) => {
-                  if (threadCoversMain) setDetail(null);
+                  if (detailCoversMain) setDetail(null);
                   handleOpenConversation(id, messageID);
                 }}
                 onOpenDM={handleOpenDM}
@@ -2553,7 +2557,7 @@ export function Workbench({
               parentSlug: hit.parent_slug ?? "",
             });
           } else {
-            if (mobile || threadCoversMain) setDetail(null);
+            if (mobile || detailCoversMain) setDetail(null);
             setMainView({ kind: "conversation", convID: hit.conversation_id, focus });
           }
         }}
