@@ -36,12 +36,12 @@ export function spaceTileColors(spaces: readonly TileSpace[], current?: TileSpac
     const index = counts.get(base) ?? 0;
     counts.set(base, index + 1);
     // Mix in a nearby warm, cool, or deeper tint, keeping the chosen accent dominant.
-    const tints = ["#ffce52", "#aa225c", "#752f10", "#fff2db", "#5249bd", "#007e77"];
+    const tints = ["#ffbd42", "#aa225c", "#752f10", "#c95397", "#5249bd", "#007e77"];
     const tint = tints[(index - 1) % tints.length];
     const mix = 34 + (Math.floor((index - 1) / tints.length) * 13) % 34;
     tiles.set(space.id, {
       background: index === 0 ? base : `color-mix(in srgb, ${base}, ${tint} ${mix}%)`,
-      color: index > 0 && (tint === "#fff2db" || tint === "#ffce52") ? "#171515" : accentForeground(accent),
+      color: accentForeground(accent),
     });
   }
   return tiles;

@@ -1462,27 +1462,11 @@ mark[data-artifact-annotation][data-active="true"] {
 .quote-surface:has(button:hover) { background: color-mix(in srgb, var(--ink) 13%, transparent); }
 
 .space-tile {
-  background-clip: padding-box !important;
-  position: relative;
-  isolation: isolate;
   border-color: var(--avatar-edge);
-  transition: border-color 120ms, transform 120ms;
+  transition: opacity 150ms, transform 150ms;
 }
-button:not([aria-current]) > .space-tile {
-  color: var(--nav-text-strong) !important;
-  border-color: var(--nav-line-strong);
-}
-button:not([aria-current]) > .space-tile::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--nav-rail);
-  opacity: .61;
-  transition: opacity 120ms;
-}
-button:not([aria-current]):is(:hover, :focus-visible) > .space-tile::before { opacity: .46; }
+button:not([aria-current]) > .space-tile { opacity: .55; }
+button:not([aria-current]):is(:hover, :focus-visible) > .space-tile { opacity: .95; }
 
 .artifact-link {
   color: var(--artifact-ink);
