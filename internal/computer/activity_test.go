@@ -155,3 +155,23 @@ func TestTurnActivityCancelsHungToolWithoutQueuedWork(t *testing.T) {
 		t.Fatal("open tool silent past hungTool must cancel the turn")
 	}
 }
+
+func TestObserveTurnActivityRecordsModelAndReportsAtOnce(t *testing.T) {
+	log := &activityLog{}
+	ta := newTurnActivity(activityPolicy{minInterval: time.Hour, stallAfter: time.Hour, checkEvery: time.Hour}, log.add)
+	defer ta.Close()
+	ag := &hostedAgent{}
+	observe := observeTurnActivity(ag, ta)
+
+	observe(driver.Activity{ToolCallID: "t1", Tool: "execute"})
+	observe(driver.Activity{Model: "gpt-6.3-astra"})
+	ag.mu.Lock()
+	got := ag.runtimeModel
+	ag.mu.Unlock()
+	if got != "gpt-6.3-astra" {
+		t.Fatalf("runtime model = %q", got)
+	}
+	if sent := log.snapshot(); len(sent) != 2 || sent[1] == nil || sent[1].Tool != "execute" {
+		t.Fatalf("model change must report immediately despite the coalescing window: %+v", sent)
+	}
+}

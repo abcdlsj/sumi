@@ -82,7 +82,8 @@ func TestRunTurnSurfacesModelActivityAndPersistsHygieneState(t *testing.T) {
 	if res.Model != "gpt-5.6-sol" || res.FinalText != "hello" || res.ToolCalls != 1 || res.InputTokens != 15_000 || res.CachedInputTokens != 3_000 || res.OutputTokens != 450 {
 		t.Fatalf("unexpected turn 1 result: %+v", res)
 	}
-	if len(acts) < 3 || acts[0].Tool != "run_command" || acts[0].Done || !acts[1].Done {
+	// The model is surfaced once, before the first tool, so the UI can show it mid-turn.
+	if len(acts) < 4 || acts[0].Model != "gpt-5.6-sol" || acts[1].Tool != "run_command" || acts[1].Done || !acts[2].Done || acts[2].Model != "" {
 		t.Fatalf("unexpected activities: %+v", acts)
 	}
 	if !strings.HasPrefix(prompts[0], "MEMORY_EXCERPT\n\n") {

@@ -82,6 +82,19 @@ func (t *turnActivity) idleBoundLocked() time.Duration {
 	return t.policy.cancelIdle
 }
 
+// observeTurnActivity records a model the runtime reports mid-turn on ag, so the activity
+// report that follows carries it instead of waiting for the turn to end.
+func observeTurnActivity(ag *hostedAgent, t *turnActivity) func(driver.Activity) {
+	return func(a driver.Activity) {
+		if a.Model != "" {
+			ag.mu.Lock()
+			ag.runtimeModel = a.Model
+			ag.mu.Unlock()
+		}
+		t.Observe(a)
+	}
+}
+
 func (t *turnActivity) Observe(a driver.Activity) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -115,6 +128,11 @@ func (t *turnActivity) Observe(a driver.Activity) {
 			}
 			t.upsertStepLocked(a.ToolCallID, a.Tool, a.Input, a.Output, "", "running", now, 0)
 		}
+	}
+	if a.Model != "" {
+		// The state report carries the model, so send it now even if the activity is unchanged.
+		t.sendLocked(t.currentLocked())
+		return
 	}
 	t.scheduleLocked(t.currentLocked(), false)
 }

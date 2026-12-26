@@ -288,10 +288,18 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 	}()
 
 	var toolCalls int
+	sentModel := d.ActiveModel()
 	res, err := sess.RunTurn(ctx, ryn.Turn{
 		SystemPrompt: in.SystemPrompt,
 		Prompt:       prompt,
 		OnEvent: func(ev ryn.Event) {
+			if m := strings.TrimSpace(ev.Model); m != "" && m != sentModel {
+				sentModel = m
+				d.mu.Lock()
+				d.activeModel = m
+				d.mu.Unlock()
+				in.Emit(driver.Activity{Model: m})
+			}
 			switch ev.Type {
 			case ryn.EventToolStarted:
 				toolCalls++

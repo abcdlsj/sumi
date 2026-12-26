@@ -972,7 +972,7 @@ func (d *Daemon) runAgentLoop(ctx context.Context, ag *hostedAgent) {
 			WorkDir:        ag.workDir,
 			MemoryDir:      ag.memoryDir,
 			Env:            d.agentEnv(ag, spec.DriverKind, spec.DriverConfig.Provider),
-			OnActivity:     tracker.Observe,
+			OnActivity:     observeTurnActivity(ag, tracker),
 		}
 		ag.mu.Lock()
 		if ag.stopRequested {
@@ -1246,7 +1246,7 @@ func (d *Daemon) resumeAttachedTurn(ctx context.Context, ag *hostedAgent, turnID
 	ag.stopSteerTimerLocked()
 	ag.mu.Unlock()
 
-	waitRes, runErr := hc.WaitTurn(turnCtx, turnID, tracker.Observe)
+	waitRes, runErr := hc.WaitTurn(turnCtx, turnID, observeTurnActivity(ag, tracker))
 	cause := context.Cause(turnCtx)
 	var hung *hungToolError
 	switch {

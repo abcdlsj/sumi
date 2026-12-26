@@ -32,6 +32,9 @@ type Activity struct {
 	Error      string `json:"error,omitempty"`
 	DurationMs int64  `json:"duration_ms,omitempty"`
 	Done       bool   `json:"done,omitempty"`
+	// Model is the effective model slug, sent once the runtime reports it so the UI can show
+	// it before the first turn ends.
+	Model string `json:"model,omitempty"`
 }
 
 // Emit forwards a to OnActivity when set.
