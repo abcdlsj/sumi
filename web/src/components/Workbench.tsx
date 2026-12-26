@@ -1342,7 +1342,7 @@ export function Workbench({
 
   const renderChannelRow = (c: Conversation) => {
     const muted = c.notify_level === "mute";
-    const active = activeConvID === c.id;
+    const active = dialog !== "jump" && activeConvID === c.id;
     const hasUnread = c.unread_count > 0 && !muted && !active;
     const hasDraft = draftConvIDs.has(c.id) && !active;
     const isPinned = Boolean(c.pinned);
@@ -1396,7 +1396,7 @@ export function Workbench({
 
   const memberRow = (m: Member) => {
     const conv = dms.find((d) => d.peer_member_id === m.id);
-    const active = Boolean(conv && activeConvID === conv.id);
+    const active = dialog !== "jump" && Boolean(conv && activeConvID === conv.id);
     const hasDraft = Boolean(conv && draftConvIDs.has(conv.id) && activeConvID !== conv.id);
     const st = m.agent?.runtime_state;
     const statusSub = m.kind === "agent" && (st === "working" || st === "error" || st === "paused") ? agentStatusText(boot, m) : "";
@@ -1750,15 +1750,14 @@ export function Workbench({
                     onClick={() => (active ? setMainView({ kind: "inbox" }) : onSwitchSpace?.(sp.slug))}
                     title={spaceHint}
                     aria-label={`Space ${sp.name}`}
+                    aria-current={active ? "true" : undefined}
                     className="relative size-9 flex items-center justify-center group"
                   >
                     <span
                       className={`absolute -left-2.5 w-[3px] rounded-r-[2px] bg-nav-fg-strong transition-all duration-150 ${active ? "h-5 opacity-100" : "h-2 opacity-0 group-hover:opacity-60"}`}
                     />
                     <span
-                      className={`size-9 rounded-control border-[1.5px] border-[var(--avatar-edge)] text-callout font-semibold flex items-center justify-center transition-[opacity,transform] active:scale-95 ${
-                        active ? "" : "opacity-80 hover:opacity-100"
-                      }`}
+                      className="space-tile size-9 rounded-control border-[1.5px] text-callout font-semibold flex items-center justify-center active:scale-95"
                       style={tiles.get(sp.id)}
                     >
                       {(sp.name[0] ?? "S").toUpperCase()}
@@ -1788,9 +1787,10 @@ export function Workbench({
                   <button
                     type="button"
                     onClick={() => setDialog("jump")}
-                    title={`Jump to… (${isMacPlatform() ? "⌘K" : "Ctrl+K"})`}
-                    aria-label="Jump to…"
-                    className="size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong transition-colors"
+                    title={`Search (${isMacPlatform() ? "⌘K" : "Ctrl+K"})`}
+                    aria-label="Search"
+                    aria-pressed={dialog === "jump"}
+                    className="size-9 rounded-control flex items-center justify-center text-nav-fg-3 hover:bg-nav-hover hover:text-nav-fg-strong aria-pressed:bg-nav-active aria-pressed:text-nav-fg-strong transition-colors"
                   >
                     <Search className="size-[18px]" />
                   </button>
@@ -1874,21 +1874,19 @@ export function Workbench({
                 <SpaceHeaderButton name={boot.space.name} onClick={() => setMainView({ kind: "admin", tab: "settings" })} />
               </div>
             )}
-            <div className="px-2 pt-2 pb-0.5 shrink-0">
-              <button type="button" onClick={() => setDialog("jump")} className="side-row" aria-label="Jump to…">
-                <span className="side-row-icon"><Search className="size-4" /></span>
-                <span className="side-row-title text-nav-fg-2">Jump to…</span>
-                <kbd className="ml-auto font-kbd text-caption text-nav-fg-3 shrink-0">
-                  {isMacPlatform() ? "⌘K" : "Ctrl+K"}
-                </kbd>
-              </button>
-            </div>
-
         <div className="relative flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 px-2 pb-3 overflow-y-auto scroll-nav">
-          <div className="side-list pt-0">
+          <div className="side-list">
             <NavItem
-              active={mainView.kind === "inbox"}
+              active={dialog === "jump"}
+              onClick={() => setDialog("jump")}
+              icon={<Search />}
+              trailing={<kbd aria-hidden className="side-row-meta font-kbd">{isMacPlatform() ? "⌘K" : "Ctrl+K"}</kbd>}
+            >
+              Search
+            </NavItem>
+            <NavItem
+              active={dialog !== "jump" && mainView.kind === "inbox"}
               onClick={() => setMainView({ kind: "inbox" })}
               icon={<Inbox />}
               trailing={needsMe > 0 ? <Count n={needsMe} /> : boot.inbox.length > 0 ? <Count n={boot.inbox.length} tone="muted" /> : null}
@@ -1896,7 +1894,7 @@ export function Workbench({
               Inbox
             </NavItem>
             <NavItem
-              active={mainView.kind === "tasks"}
+              active={dialog !== "jump" && mainView.kind === "tasks"}
               onClick={() => setMainView({ kind: "tasks" })}
               icon={<CheckCircle2 />}
               trailing={
@@ -1916,7 +1914,7 @@ export function Workbench({
               Tasks
             </NavItem>
             <NavItem
-              active={mainView.kind === "artifacts" || Boolean(expandedArtifactID)}
+              active={dialog !== "jump" && (mainView.kind === "artifacts" || Boolean(expandedArtifactID))}
               onClick={() => setMainView({ kind: "artifacts" })}
               icon={<FileText />}
               trailing={(boot.artifacts?.length ?? 0) > 0 ? <Count n={boot.artifacts!.length} tone="muted" /> : null}

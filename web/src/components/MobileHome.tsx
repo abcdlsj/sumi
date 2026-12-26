@@ -824,7 +824,7 @@ function MobileSpacePopover({
                 }`}
               >
                 <span
-                  className="size-7 rounded-chip border border-[var(--avatar-edge)] text-caption font-semibold flex items-center justify-center shrink-0"
+                  className="space-tile size-7 rounded-chip border text-caption font-semibold flex items-center justify-center shrink-0"
                   style={tiles.get(sp.id)}
                 >
                   {(sp.name[0] ?? "S").toUpperCase()}

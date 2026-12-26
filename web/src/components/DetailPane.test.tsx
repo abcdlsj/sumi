@@ -252,7 +252,7 @@ describe("TaskDetail", () => {
     expect(container.querySelector("select")).toBeNull();
 
     fireEvent.click(statusTrigger);
-    fireEvent.click(screen.getByRole("option", { name: /In review/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Review/ }));
     await waitFor(() => expect(updateStatus).toHaveBeenCalledWith("s", task.id, "in_review"));
 
     fireEvent.click(screen.getByRole("button", { name: "Task assignee" }));
@@ -290,7 +290,7 @@ describe("TaskDetail", () => {
     expect(screen.queryByText("Detailed rollout plan for the unified watermark.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Task status" })).toBeNull();
     expect(screen.getByText("Unified read watermark")).toBeTruthy();
-    expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.getByText("Doing")).toBeTruthy();
     expect(screen.getByText("Lin")).toBeTruthy();
 
     // Clicking Edit while collapsed opens the inline editor immediately.

@@ -1533,7 +1533,7 @@ export const MessageBody = memo(function MessageBody({
         if (typeof artSlug === "string") {
           const art = artifactBySlug.get(artSlug.toLowerCase());
           const cls =
-            "inline-flex items-center gap-1 align-baseline px-1.5 py-[0.5px] -my-[0.5px] rounded-chip text-[0.88em] font-medium bg-subtle text-fg border border-line transition-colors max-w-full";
+            "artifact-link inline-flex items-center gap-1.5 align-baseline px-1.5 py-0.5 rounded-chip text-[0.93em] font-medium transition-colors max-w-full";
           const content =
             art && !highlightQuery ? (
               <>
@@ -1563,7 +1563,7 @@ export const MessageBody = memo(function MessageBody({
               data-artifact-ref={artSlug}
               title={tooltip}
               onClick={() => onSelectArtifactRef.current?.(art?.id ?? artSlug)}
-              className={`${cls} hover:border-accent hover:text-accent-text`}
+              className={cls}
             >
               {content}
             </button>

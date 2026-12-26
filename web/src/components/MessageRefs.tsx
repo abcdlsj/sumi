@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import type { Message, MessageRef, Task } from "../api";
 import { MemberAvatar } from "./Avatar";
 import { taskStatusLabel } from "./ui";
@@ -56,24 +56,17 @@ export function MessageRefs({
   return (
     <div data-message-refs="true" className="mt-0.5 mb-1.5 flex flex-col items-start gap-1">
       {quotes.map((ref) => <MessageQuote key={ref.id} quote={ref} onOpen={onOpenMessage} />)}
-      {artifacts.length > 0 && (
-        <div className="w-full max-w-[580px] rounded-container border border-line bg-card divide-y divide-line overflow-hidden">
-          {artifacts.map((ref) => (
-            <button key={ref.id} type="button" data-ref-kind="artifact" disabled={ref.missing || !onOpenArtifact}
-              className="group/ref min-w-0 flex items-center gap-2 text-left text-footnote w-full min-h-8 px-3 py-1.5 enabled:hover:bg-hover enabled:active:bg-press"
-              onClick={() => onOpenArtifact?.(ref.id)}>
-              {ref.missing ? <span className="truncate text-fg-4">Artifact no longer available</span> : (
-                <>
-                  <FileText className="size-3.5 text-fg-3 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{ref.title}</span>
-                  {ref.version ? <span className="shrink-0 font-mono text-caption text-fg-4">v{ref.version}</span> : null}
-                  {onOpenArtifact && <ChevronRight className="size-3.5 text-fg-4 shrink-0 -mr-1 opacity-0 group-hover/ref:opacity-100" />}
-                </>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      {artifacts.map((ref) => ref.missing ? (
+        <span key={ref.id} data-ref-kind="artifact" className="text-caption text-fg-3">Artifact no longer available</span>
+      ) : (
+        <button key={ref.id} type="button" data-ref-kind="artifact" disabled={!onOpenArtifact}
+          title={ref.title} onClick={() => onOpenArtifact?.(ref.id)}
+          className="artifact-link inline-flex items-center gap-1.5 rounded-chip min-w-0 max-w-[min(560px,100%)] px-2 min-h-8 md:pointer-fine:min-h-7 text-footnote text-left">
+          <FileText className="size-4 shrink-0" />
+          <span className="truncate font-medium">{ref.title}</span>
+          {!!ref.version && <span className="shrink-0 font-mono text-caption text-fg-3">v{ref.version}</span>}
+        </button>
+      ))}
     </div>
   );
 }

@@ -339,7 +339,7 @@ describe("Workbench", () => {
     expect(screen.queryByRole("complementary", { name: "Sidebar" })).toBeNull();
     // Collapsed rail keeps quick navigation for Jump, Inbox, and Tasks.
     const rail = screen.getByRole("navigation", { name: "Spaces" });
-    expect(within(rail).getByRole("button", { name: "Jump to…" })).toBeTruthy();
+    expect(within(rail).getByRole("button", { name: "Search" })).toBeTruthy();
     expect(within(rail).getByRole("button", { name: "Inbox" })).toBeTruthy();
     expect(within(rail).getByRole("button", { name: "Tasks" })).toBeTruthy();
     fireEvent.keyDown(window, { key: "b", metaKey: true });
@@ -785,7 +785,7 @@ describe("Workbench", () => {
     );
 
     const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
-    const jumpBtn = within(sidebar).getByRole("button", { name: /Jump to/i });
+    const jumpBtn = within(sidebar).getByRole("button", { name: "Search" });
 
     // Open JumpDialog from sidebar button (prevFocus = jumpBtn), search for #ops, select with Enter.
     jumpBtn.focus();
@@ -836,7 +836,7 @@ describe("Workbench", () => {
 
     const engComposer = await screen.findByRole("textbox", { name: "Message #engineering" });
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
-    const jumpBtn = within(sidebar).getByRole("button", { name: /Jump to/i });
+    const jumpBtn = within(sidebar).getByRole("button", { name: "Search" });
     jumpBtn.focus();
     fireEvent.click(jumpBtn);
 

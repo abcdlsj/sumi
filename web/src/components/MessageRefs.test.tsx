@@ -24,11 +24,13 @@ describe("Message references", () => {
 
     const quote = screen.getByText("Kitt");
     expect(screen.getByText("小刷接口按方案 B 做：先查缓存再回源。")).toBeTruthy();
-    expect(screen.getByText("v3")).toBeTruthy();
+    const artifact = screen.getByText("v3").closest("button")!;
+    expect(artifact.getAttribute("title")).toBe("小刷方案");
+    expect(artifact.contains(screen.getByText("小刷方案"))).toBe(true);
     expect(screen.getByText("Message no longer available").closest("button")).toBeNull();
     expect(container.textContent).not.toContain("436");
     expect(container.textContent).not.toContain("m-436");
-    const link = screen.getByRole("button", { name: "Task #58 · 小刷接口 · In progress" });
+    const link = screen.getByRole("button", { name: "Task #58 · 小刷接口 · Doing" });
     expect(link.closest("[data-message-refs]")).toBeNull();
     expect(link.textContent).toBe("#58");
     expect(link.title).toContain("小刷接口");

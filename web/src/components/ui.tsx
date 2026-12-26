@@ -1110,9 +1110,9 @@ export function SumiMark({ size = 32 }: { size?: number }) {
 }
 
 const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
-  todo: { label: "To do", color: "var(--text-3)" },
-  in_progress: { label: "In progress", color: "var(--work)" },
-  in_review: { label: "In review", color: "var(--review)" },
+  todo: { label: "Todo", color: "var(--text-3)" },
+  in_progress: { label: "Doing", color: "var(--work)" },
+  in_review: { label: "Review", color: "var(--review)" },
   done: { label: "Done", color: "var(--online)" },
   closed: { label: "Closed", color: "var(--text-4)" },
 };

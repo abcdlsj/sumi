@@ -58,6 +58,7 @@
   --selected: #ffc2a3;
   --action-fill: #ff99c4;
   --action-ink: var(--sticker-ink);
+  --artifact-ink: #4d4284;
   --task-open: #f0eff4;
   --task-active: #ccf4ff;
   --task-review: #fff0b9;
@@ -130,6 +131,7 @@
 
   --action-fill: #f28bb7;
   --selected: #ffb18a;
+  --artifact-ink: #d6cafa;
   --task-open: #373642;
   --task-active: #16404e;
   --task-review: #483b1b;
@@ -1458,3 +1460,35 @@ mark[data-artifact-annotation][data-active="true"] {
 }
 .dark .quote-surface { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .quote-surface:has(button:hover) { background: color-mix(in srgb, var(--ink) 13%, transparent); }
+
+.space-tile {
+  background-clip: padding-box !important;
+  position: relative;
+  isolation: isolate;
+  border-color: var(--avatar-edge);
+  transition: border-color 120ms, transform 120ms;
+}
+button:not([aria-current]) > .space-tile {
+  color: var(--nav-text-strong) !important;
+  border-color: var(--nav-line-strong);
+}
+button:not([aria-current]) > .space-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--nav-rail);
+  opacity: .61;
+  transition: opacity 120ms;
+}
+button:not([aria-current]):is(:hover, :focus-visible) > .space-tile::before { opacity: .46; }
+
+.artifact-link {
+  color: var(--artifact-ink);
+  background: color-mix(in srgb, var(--artifact-ink) 9%, transparent);
+}
+.artifact-link:enabled:hover {
+  background: color-mix(in srgb, var(--artifact-ink) 16%, transparent);
+}
+.artifact-link svg { color: inherit; }

@@ -114,7 +114,7 @@ describe("MessageBody @mentions", () => {
     render(<MessageBody body={md} members={members} tasks={[task14]} selfID={lisi.id} onSelectTask={onSelectTask} />);
 
     const taskBtn = screen.getByRole("button", { name: "#14" });
-    expect(taskBtn.getAttribute("title")).toBe("#14 Fix pagination · In progress");
+    expect(taskBtn.getAttribute("title")).toBe("#14 Fix pagination · Doing");
     expect(taskBtn.dataset.status).toBe("in_progress");
     fireEvent.click(taskBtn);
     expect(onSelectTask).toHaveBeenCalledWith(task14);
