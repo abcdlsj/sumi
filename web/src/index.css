@@ -619,6 +619,12 @@ kbd,
   border-radius: var(--radius-container);
   transition: border-color 120ms;
 }
+/* Desktop WebKit sizes the native caret to the full line height after a newline. */
+@supports (-webkit-line-box-contain: font) {
+  @media (pointer: fine) {
+    .chat-composer textarea { line-height: 1.25; }
+  }
+}
 .chat-composer:focus-within { border-color: var(--ink); }
 .chat-composer[data-dragging] { border-color: var(--accent); background: var(--accent-soft); }
 .chat-send {
