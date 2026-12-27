@@ -505,6 +505,7 @@ func TestMapErrorClassifications(t *testing.T) {
 		{ryn.NewError(ryn.ErrModelMismatch, ryn.ProviderAgy, "open", "bad model"), domain.AgentErrDriverConfigInvalid},
 		{ryn.NewError(ryn.ErrBudgetExceeded, ryn.ProviderPi, "turn", "max tools"), domain.AgentErrTurnBudgetExceeded},
 		{ryn.NewError(ryn.ErrAuthOrUpstream, ryn.ProviderClaude, "turn", "401 unauthorized"), domain.AgentErrModelAuthFailed},
+		{ryn.NewError(ryn.ErrAuthOrUpstream, ryn.ProviderCodex, "run_turn", "unexpected status 403 Forbidden: 个人本周额度已用尽(额度: $2500.00, 已用: $2500.34)"), domain.AgentErrModelAuthFailed},
 		{ryn.NewError(ryn.ErrAuthOrUpstream, ryn.ProviderCodex, "turn", "502 bad gateway"), domain.AgentErrModelUnreachable},
 		{ryn.NewError(ryn.ErrProtocolError, ryn.ProviderACP, "turn", "bad frame"), domain.AgentErrTurnFailed},
 	}
