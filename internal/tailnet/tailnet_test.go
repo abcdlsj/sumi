@@ -3,19 +3,24 @@ package tailnet
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 )
 
 func TestDiscoverFiltersPeersAndProbesSSH(t *testing.T) {
-	origStatus := runTailscaleStatus
+	origStatus := tailscaleJSON
 	origSSH := runSSHCommand
 	t.Cleanup(func() {
-		runTailscaleStatus = origStatus
+		tailscaleJSON = origStatus
 		runSSHCommand = origSSH
 	})
 
-	runTailscaleStatus = func(context.Context) ([]byte, error) {
+	tailscaleJSON = func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "serve" {
+			return nil, errors.New("unsupported command")
+		}
 		return []byte(`{
 			"BackendState": "Running",
 			"Self": {
@@ -100,5 +105,56 @@ func TestProvisionValidationAndSuccess(t *testing.T) {
 	}
 	if len(gotArgs) != 3 || gotArgs[0] != "http://100.64.0.1:8087" || !strings.HasPrefix(gotArgs[1], "012345") || gotArgs[2] != "1" {
 		t.Fatalf("unexpected script args: %+v", gotArgs)
+	}
+}
+
+func TestDiscoverServeHTTPS(t *testing.T) {
+	const local = "http://127.0.0.1:8087"
+	const direct = "http://100.64.0.1:8087"
+	const served = "https://mac.test.ts.net:8087"
+	const config = `{
+		"TCP":{"443":{"HTTPS":true},"8087":{"HTTPS":true},"8443":{"HTTPS":true}},
+		"Web":{
+			"mac.test.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8789"}}},
+			"mac.test.ts.net:8087":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8087"}}},
+			"mac.test.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://localhost:8787"}}}
+		}}`
+	change := func(old, new string) string { return strings.Replace(config, old, new, 1) }
+	orig := tailscaleJSON
+	t.Cleanup(func() { tailscaleJSON = orig })
+	for _, tc := range []struct{ name, serve, origin, want string }{
+		{"three listeners", config, local, served},
+		{"same port first", change("8789", "8087"), local, served},
+		{"remapped", strings.NewReplacer("localhost:8787", "localhost:8087", "127.0.0.1:8087", "127.0.0.1:9999").Replace(config), local, "https://mac.test.ts.net:8443"},
+		{"other service", change("127.0.0.1:8087", "127.0.0.1:9090"), local, direct},
+		{"different host", change("mac.test.ts.net:8087", "other.test.ts.net:8087"), local, direct},
+		{"other backend", change("127.0.0.1:8087", "192.0.2.1:8087"), local, direct},
+		{"path prefix", change("127.0.0.1:8087", "127.0.0.1:8087/files"), local, direct},
+		{"plain HTTP", change(`"8087":{"HTTPS":true}`, `"8087":{"HTTP":true}`), local, direct},
+		{"invalid serve output", "bad", local, direct},
+		{"already using MagicDNS", "{}", served, served},
+		{"only a subpath", change(`"/":{"Proxy":"http://127.0.0.1:8087"`, `"/app":{"Proxy":"http://127.0.0.1:8087"`), local, direct},
+		{"ws route overridden", change(`"/":{"Proxy":"http://127.0.0.1:8087"`, `"/ws/":{"Proxy":"http://localhost:9090"},"/":{"Proxy":"http://127.0.0.1:8087"`), local, direct},
+		{"external origin", config, "https://proxy.example", served},
+		{"https default port", strings.NewReplacer("127.0.0.1:8789", "[::1]:8087/", "127.0.0.1:8087", "127.0.0.1:9999").Replace(config), local, "https://mac.test.ts.net"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tailscaleJSON = func(_ context.Context, args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "status":
+					return []byte(`{"BackendState":"Running","Self":{"DNSName":"mac.test.ts.net.","TailscaleIPs":["100.64.0.1"]}}`), nil
+				case "serve status":
+					return []byte(tc.serve), nil
+				default:
+					t.Fatalf("unknown command %v", args)
+					return nil, nil
+				}
+			}
+			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, &net.TCPAddr{Port: 8087})
+			got := Discover(ctx, false, nil, tc.origin)
+			if !got.Available || got.SuggestedServerURL != tc.want {
+				t.Fatalf("available=%v, suggested URL %q, want %q", got.Available, got.SuggestedServerURL, tc.want)
+			}
+		})
 	}
 }

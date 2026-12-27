@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+const installScript = fileURLToPath(new URL("../internal/tailnet/install.sh", import.meta.url));
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -14,6 +16,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: {
+      allow: [".", installScript, `${installScript}?raw`],
+    },
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8087",

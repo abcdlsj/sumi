@@ -3,15 +3,18 @@ package tailnet
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,17 +71,16 @@ type statusPeer struct {
 	Online       bool     `json:"Online"`
 }
 
-// runTailscaleStatus is overridden in unit tests.
-var runTailscaleStatus = func(ctx context.Context) ([]byte, error) {
+var tailscaleJSON = func(ctx context.Context, args ...string) ([]byte, error) {
 	bin := findTailscaleBinary()
 	if bin == "" {
 		return nil, errors.New("tailscale CLI not found on server host")
 	}
 	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(tctx, bin, "status", "--json").Output()
+	out, err := exec.CommandContext(tctx, bin, append(args, "--json")...).Output()
 	if err != nil {
-		return nil, fmt.Errorf("tailscale status: %w", err)
+		return nil, fmt.Errorf("tailscale %s: %w", strings.Join(args, " "), err)
 	}
 	return out, nil
 }
@@ -164,32 +166,104 @@ func cleanDNSName(raw string) string {
 	return strings.TrimSuffix(strings.TrimSpace(raw), ".")
 }
 
-func suggestServerURL(selfIP, selfDNS, fallbackOrigin string) string {
-	host := selfIP
+type serveConfig struct {
+	TCP map[string]struct{ HTTPS bool }
+	Web map[string]struct {
+		Handlers map[string]struct{ Proxy string }
+	}
+}
+
+// Match this listener, not other services sharing the same MagicDNS name.
+func serveHTTPS(ctx context.Context, dns, port string) string {
+	if dns == "" || port == "" {
+		return ""
+	}
+	raw, err := tailscaleJSON(ctx, "serve", "status")
+	var config serveConfig
+	if err != nil || json.Unmarshal(raw, &config) != nil {
+		return ""
+	}
+	var best uint64
+	for addr, site := range config.Web {
+		host, external, err := net.SplitHostPort(addr)
+		if err != nil || !strings.EqualFold(cleanDNSName(host), dns) || !config.TCP[external].HTTPS {
+			continue
+		}
+		n, err := strconv.ParseUint(external, 10, 16)
+		if err != nil || n == 0 {
+			continue
+		}
+		// More specific Serve mounts can send the Computer credential elsewhere.
+		proxy := site.Handlers["/"].Proxy
+		if _, ok := site.Handlers["/ws/"]; ok {
+			continue
+		}
+		if _, ok := site.Handlers["/ws/computer"]; ok {
+			continue
+		}
+		target, err := url.Parse(proxy)
+		if err != nil || target.Scheme != "http" || target.Port() != port || target.User != nil ||
+			(target.Path != "" && target.Path != "/") || target.RawQuery != "" || target.Fragment != "" {
+			continue
+		}
+		if h := target.Hostname(); !strings.EqualFold(h, "localhost") && h != "127.0.0.1" && h != "::1" {
+			continue
+		}
+		// Prefer the same port, then the lowest matching HTTPS port.
+		if external == port {
+			best = n
+			break
+		}
+		if best == 0 || n < best {
+			best = n
+		}
+	}
+	if best == 0 {
+		return ""
+	}
+	if best == 443 {
+		return "https://" + dns
+	}
+	return "https://" + net.JoinHostPort(dns, strconv.FormatUint(best, 10))
+}
+
+func suggestServerURL(ctx context.Context, selfIP, selfDNS, fallbackOrigin string) string {
+	scheme, port, host := "http", "", selfIP
+	if u, err := url.Parse(strings.TrimSpace(fallbackOrigin)); err == nil && u.Host != "" {
+		if u.Scheme == "http" || u.Scheme == "https" {
+			scheme = u.Scheme
+		}
+		port = u.Port()
+		if scheme == "https" && selfDNS != "" && strings.EqualFold(u.Hostname(), selfDNS) {
+			host = selfDNS
+		}
+	}
+	// A reverse proxy may have changed the request's host and port.
+	localPort := port
+	if addr, ok := ctx.Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+		localPort = strconv.Itoa(addr.Port)
+	}
+	if served := serveHTTPS(ctx, selfDNS, localPort); served != "" {
+		return served
+	}
 	if host == "" {
 		host = selfDNS
 	}
 	if host == "" {
 		return ""
 	}
-	scheme := "http"
-	port := ""
-	if u, err := url.Parse(strings.TrimSpace(fallbackOrigin)); err == nil && u.Host != "" {
-		if u.Scheme == "http" || u.Scheme == "https" {
-			scheme = u.Scheme
-		}
-		port = u.Port()
-	}
 	if port != "" {
-		return fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(host, port))
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
 	}
-	return fmt.Sprintf("%s://%s", scheme, host)
+	return scheme + "://" + host
 }
 
 // Discover queries the local host's Tailscale daemon for online macOS/Linux peers.
 // When probeSSH is true, unconnected peers are probed in parallel via non-interactive SSH.
 func Discover(ctx context.Context, probeSSH bool, existingHostnames map[string]bool, fallbackOrigin string) DiscoveryResult {
-	raw, err := runTailscaleStatus(ctx)
+	raw, err := tailscaleJSON(ctx, "status")
 	if err != nil {
 		return DiscoveryResult{
 			Available: false,
@@ -290,7 +364,7 @@ func Discover(ctx context.Context, probeSSH bool, existingHostnames map[string]b
 		SelfHostname:       strings.TrimSpace(st.Self.HostName),
 		SelfDNSName:        selfDNS,
 		SelfIP:             selfIP,
-		SuggestedServerURL: suggestServerURL(selfIP, selfDNS, fallbackOrigin),
+		SuggestedServerURL: suggestServerURL(ctx, selfIP, selfDNS, fallbackOrigin),
 		Peers:              peers,
 	}
 }
@@ -363,6 +437,9 @@ func normalizeArch(raw string) string {
 	}
 }
 
+//go:embed install.sh
+var installScript string
+
 var validHexToken = regexp.MustCompile(`^[a-fA-F0-9]{16,128}$`)
 
 // Provision installs sumi (when missing and installIfMissing is true) and launches
@@ -388,57 +465,14 @@ func Provision(ctx context.Context, peer Peer, serverURL, token string, installI
 		installFlag = "1"
 	}
 
-	const provisionScript = `
-set -e
+	provisionScript := `
 PATH="$HOME/.sumi/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-SERVER_URL="$1"
-TOKEN="$2"
-ALLOW_INSTALL="$3"
+ERR_PREFIX=ERR=
 INSTALLED=0
-
-BIN=$(command -v sumi 2>/dev/null || true)
-if [ -z "$BIN" ] && [ -x "$HOME/.sumi/bin/sumi" ]; then BIN="$HOME/.sumi/bin/sumi"; fi
-
-if [ -z "$BIN" ]; then
-  if [ "$ALLOW_INSTALL" != "1" ]; then
-    echo "ERR=sumi binary not found on remote host" >&2
-    exit 1
-  fi
-  OS_RAW=$(uname -s)
-  ARCH_RAW=$(uname -m)
-  case "$OS_RAW" in
-    Darwin) OS_TARGET="apple-darwin" ;;
-    Linux) OS_TARGET="unknown-linux-gnu" ;;
-    *) echo "ERR=unsupported OS: $OS_RAW" >&2; exit 1 ;;
-  esac
-  case "$ARCH_RAW" in
-    arm64|aarch64) ARCH_TARGET="aarch64" ;;
-    x86_64|amd64) ARCH_TARGET="x86_64" ;;
-    *) echo "ERR=unsupported arch: $ARCH_RAW" >&2; exit 1 ;;
-  esac
-  TARGET="${ARCH_TARGET}-${OS_TARGET}"
-  VER=$(curl -fsSL "https://github.com/abcdlsj/sumi/releases/latest/download/latest.json" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-  if [ -z "$VER" ]; then
-    VER=$(curl -fsSL "https://api.github.com/repos/abcdlsj/sumi/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\?\([^"]*\)".*/\1/p' | head -n 1)
-  fi
-  if [ -z "$VER" ]; then
-    echo "ERR=failed to resolve latest sumi release version" >&2
-    exit 1
-  fi
-  mkdir -p "$HOME/.sumi/releases/v${VER}" "$HOME/.sumi/bin"
-  TMP_BIN="$HOME/.sumi/releases/v${VER}/sumi.tmp.$$"
-  FINAL_BIN="$HOME/.sumi/releases/v${VER}/sumi"
-  curl -fsSL "https://github.com/abcdlsj/sumi/releases/download/v${VER}/sumi-${VER}-${TARGET}" -o "$TMP_BIN"
-  chmod 0755 "$TMP_BIN"
-  mv -f "$TMP_BIN" "$FINAL_BIN"
-  ln -sfn "$FINAL_BIN" "$HOME/.sumi/bin/sumi"
-  BIN="$HOME/.sumi/bin/sumi"
-  INSTALLED=1
-fi
-
+` + installScript + `
 VER=$("$BIN" version 2>/dev/null | head -n 1 || true)
 mkdir -p "$HOME/.sumi"
-nohup "$BIN" computer --server "$SERVER_URL" --token "$TOKEN" </dev/null >>"$HOME/.sumi/computer.log" 2>&1 &
+nohup "$BIN" computer --server "$1" --token "$2" </dev/null >>"$HOME/.sumi/computer.log" 2>&1 &
 PID=$!
 sleep 1
 if ! kill -0 "$PID" 2>/dev/null; then

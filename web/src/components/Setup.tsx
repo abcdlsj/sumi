@@ -4,6 +4,7 @@ import { Apple, Bot, Check, Laptop, Loader2, Monitor, RefreshCw, Terminal } from
 import { api, ApiError, ownComputers, type Computer, type Member, type TailnetPeer } from "../api";
 import { clearPendingPairing, readPendingPairing, type PendingPairing } from "../pairing";
 import { fetchDesktopServer, getDesktopBridge, requestDesktopPairing } from "../shell";
+import installScript from "../../../internal/tailnet/install.sh?raw";
 import { AgentForm } from "./AgentForm";
 import { Button, CopyButton, Field, IconButton, Modal, Segmented, Skeleton, useAction, useToast } from "./ui";
 
@@ -286,7 +287,7 @@ export function ComputerStep({ spaceSlug, onNext, nextLabel = "Continue" }: { sp
           </div>
           <div className="rounded-container border border-line bg-subtle p-3.5 flex items-start gap-3">
             <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
-            <code className="flex-1 font-mono text-footnote break-all text-fg-2 leading-relaxed">{command}</code>
+            <code className="min-w-0 flex-1 max-h-52 overflow-y-auto scroll-thin whitespace-pre-wrap font-mono text-footnote break-all text-fg-2 leading-relaxed">{command}</code>
             <CopyButton text={command} />
           </div>
           <p className="text-footnote text-fg-3">The token is shown once. Keep it private.</p>
@@ -451,10 +452,17 @@ export function AgentStep({
   );
 }
 
+function shellArg(value: string): string {
+  if (/^[a-zA-Z0-9_./:-]+$/.test(value)) return value;
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 function buildManualConnectCommand(serverURL: string, token: string, includeInstall: boolean): string {
-  const base = `sumi computer --server ${serverURL} --token ${token}`;
-  if (!includeInstall) return base;
-  return `sh -c 'set -e; BIN=$(command -v sumi 2>/dev/null || true); [ -n "$BIN" ] || [ ! -x "$HOME/.sumi/bin/sumi" ] || BIN="$HOME/.sumi/bin/sumi"; if [ -z "$BIN" ]; then OS=$(uname -s | sed "s/Darwin/apple-darwin/;s/Linux/unknown-linux-gnu/"); ARCH=$(uname -m | sed "s/arm64/aarch64/;s/amd64/x86_64/"); VER=$(curl -fsSL https://github.com/abcdlsj/sumi/releases/latest/download/latest.json | sed -n "s/.*\\"version\\"[[:space:]]*:[[:space:]]*\\"\\([^\\"]*\\)\\".*/\\1/p" | head -n 1); mkdir -p "$HOME/.sumi/releases/v$VER" "$HOME/.sumi/bin"; curl -fsSL "https://github.com/abcdlsj/sumi/releases/download/v$VER/sumi-$VER-$ARCH-$OS" -o "$HOME/.sumi/releases/v$VER/sumi"; chmod +x "$HOME/.sumi/releases/v$VER/sumi"; ln -sfn "$HOME/.sumi/releases/v$VER/sumi" "$HOME/.sumi/bin/sumi"; BIN="$HOME/.sumi/bin/sumi"; fi; exec "$BIN" computer --server "${serverURL}" --token "${token}"'`;
+  const url = shellArg(serverURL);
+  const key = shellArg(token);
+  if (!includeInstall) return `sumi computer --server ${url} --token ${key}`;
+  const script = `${installScript.trim()}\nexec "$BIN" computer --server "$1" --token "$2"`;
+  return `sh -c ${shellArg(script)} sh ${url} ${key}`;
 }
 
 /**
@@ -528,6 +536,7 @@ export function ConnectComputerModal({
 
   const canPairThisComputer = Boolean(bridge && desktopQ.data && !desktopQ.data.has_computer_token);
   const effectiveServerURL = serverURL.trim().replace(/\/+$/, "") || window.location.origin;
+  const command = issued ? buildManualConnectCommand(effectiveServerURL, issued.token, includeInstall) : "";
   const peers = tailnetQ.data?.peers ?? [];
   const selectedPeers = peers.filter((p) => selectedPeerIDs.includes(p.id) && p.ssh_reachable && !p.connected);
   const needsInstallCount = selectedPeers.filter((p) => !p.sumi_installed).length;
@@ -637,10 +646,10 @@ export function ConnectComputerModal({
               </div>
               <div className="rounded-container border border-line bg-subtle p-3 flex items-start gap-2.5">
                 <Terminal className="size-4 text-fg-3 mt-0.5 shrink-0" />
-                <code className="flex-1 font-mono text-caption break-all text-fg-2 leading-relaxed">
-                  {buildManualConnectCommand(effectiveServerURL, issued.token, includeInstall)}
+                <code className="min-w-0 flex-1 max-h-52 overflow-y-auto scroll-thin whitespace-pre-wrap font-mono text-caption break-all text-fg-2 leading-relaxed">
+                  {command}
                 </code>
-                <CopyButton text={buildManualConnectCommand(effectiveServerURL, issued.token, includeInstall)} />
+                <CopyButton text={command} />
               </div>
               <p className="text-caption text-fg-4">The token is shown once. Keep it private.</p>
             </div>

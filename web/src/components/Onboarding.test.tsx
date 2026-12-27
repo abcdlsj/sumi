@@ -190,7 +190,7 @@ describe("Onboarding", () => {
       available: true,
       self_hostname: "mbp14",
       self_ip: "100.64.0.1",
-      suggested_server_url: "http://100.64.0.1:8087",
+      suggested_server_url: "https://mbp14.tail123.ts.net:8087",
       peers: [
         {
           id: "p-ssh",
@@ -231,7 +231,7 @@ describe("Onboarding", () => {
     // Clicking a non-SSH peer prefills the manual form.
     fireEvent.click(screen.getByText("mini-mac"));
     expect((screen.getByLabelText("Computer name") as HTMLInputElement).value).toBe("mini-mac");
-    expect((screen.getByLabelText("Server URL") as HTMLInputElement).value).toBe("http://100.64.0.1:8087");
+    expect((screen.getByLabelText("Server URL") as HTMLInputElement).value).toBe("https://mbp14.tail123.ts.net:8087");
 
     // Selecting an SSH-reachable peer switches to 1-click install & connect.
     fireEvent.click(screen.getByText("dev-box"));
@@ -242,11 +242,26 @@ describe("Onboarding", () => {
       expect(connectSpy).toHaveBeenCalledWith("li-si-studio", {
         peer_id: "p-ssh",
         name: "dev-box",
-        server_url: "http://100.64.0.1:8087",
+        server_url: "https://mbp14.tail123.ts.net:8087",
         install_if_missing: true,
       });
     });
     expect(onConnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a manually entered server URL when Tailnet discovery returns", async () => {
+    const discover = vi.spyOn(api, "discoverTailnetComputers").mockResolvedValue({
+      available: true,
+      suggested_server_url: "https://mac.tail123.ts.net:8087",
+      peers: [],
+    });
+    wrap(<ConnectComputerModal open spaceSlug="li-si-studio" onClose={noop} />);
+    const input = screen.getByLabelText("Server URL") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "https://server.example" } });
+    fireEvent.click(screen.getByLabelText("Scan Tailnet machines"));
+    await screen.findByText(/No other online Mac/);
+    expect(discover).toHaveBeenCalled();
+    expect(input.value).toBe("https://server.example");
   });
 
   it("includes download/install curl in generated command when checkbox is checked before generating", async () => {
@@ -262,8 +277,10 @@ describe("Onboarding", () => {
     fireEvent.click(screen.getByLabelText("Include install curl"));
     fireEvent.click(screen.getByRole("button", { name: "Generate command" }));
 
-    const cmd = await screen.findByText(/curl -fsSL https:\/\/github\.com\/abcdlsj\/sumi\/releases\/latest\/download\/latest\.json/);
-    expect(cmd.textContent).toContain('--server "http://100.64.0.1:8087" --token "tok-install"');
+    const cmd = await screen.findByText(/Could not get the latest Sumi version/);
+    expect(cmd.textContent).toContain("curl -fsSL");
+    expect(cmd.textContent).toContain('exec "$BIN" computer --server "$1" --token "$2"');
+    expect(cmd.textContent).toMatch(/ sh http:\/\/100\.64\.0\.1:8087 tok-install$/);
 
     // Unchecking on the generated view switches back to the plain command.
     fireEvent.click(screen.getByLabelText("Include install curl"));
