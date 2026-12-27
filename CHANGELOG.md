@@ -2,6 +2,27 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.18.0] - 2026-12-27
+
+This release refreshes the workspace theme, adds structured message quotes and task/artifact references, and hardens agent runtimes with quota-reset pausing, session compaction, fresh-session context rebuild, Codex retry and compaction fixes, and Claude background-task support, alongside Tailscale Serve discovery and broad search, draft, thread, and layout fixes.
+
+### Added
+- **Structured message refs & quotes**: Attach clickable message quotes above replies (`sumi send --ref` or selection quoting that stays attached through send) and compact task/artifact links below the body.
+- **Quota-reset pausing**: Agents that report a plan-quota reset time pause automatically in a gray paused state with the expected resume time instead of looping on failures.
+- **Session compaction & fresh-session context rebuild**: Large agent sessions compact in place instead of rotating, and newly opened sessions rebuild recent conversation work on their first turn.
+- **Task review wakes & idle nudges**: Moving a task to `in_review` wakes its creator, and idle agent tasks receive a single 24h nudge.
+
+### Changed
+- **Workspace theme & typography**: Refreshed light and dark surfaces with layered paper cards matched to iOS native colors, muted inactive space tiles, Noto Emoji reactions, tightened Markdown block spacing, shared chat/thread split widths, and aligned Search and Inbox sidebar navigation.
+- **Thread reply flow**: Clicking Reply on a channel message opens the thread detail pane directly with the root message shown at the top, and repeated schedule firings fold into one line.
+- **Responsive Tasks & media**: Task rows, filters, and view headers adapt cleanly to narrow split panes, and tall images display at a readable width instead of a narrow strip.
+
+### Fixed
+- **Codex & Claude runtime reliability**: Codex aborts non-retryable upstream errors (`401`/`402`/`403`, quota/auth failures) and stalled retry backoffs immediately with upstream error details and queues input until compaction finishes; Claude keeps turns open for background-task follow-ups and declares `CLAUDE_CODE_MAX_CONTEXT_TOKENS`; silent hung tool calls are canceled after an hour, and active runtime models report mid-turn.
+- **Computer connect & hot upgrades**: Connect computer detects matching Tailscale Serve HTTPS URLs, validates release downloads across curl and SSH installs, and makes upgrade staging deterministic while stopping half-dead servers after failed handoffs.
+- **Drafts, search & navigation**: Preserved new drafts while a message is sending, fixed global search cancelling itself on re-render and jumping to stale results on Enter, restored reading and back-navigation context, prevented accidental hidden download taps on touch devices, and kept cached channel members compatible when opening New task.
+- **Web, desktop & iOS polish**: Kept multiline composer carets close to text height in desktop WebKit, fixed New artifact dialog crashes, ignored `@mentions` inside code spans and fenced blocks, truncated template chips on narrow screens, kept iOS load errors in English, and used the first changelog paragraph for in-app update notes.
+
 ## [6.17.0] - 2026-12-17
 
 This release adds a live agent activity timeline, per-turn token usage, channel active threads, artifact partial edits and trash, server-timed agent schedules, Raft import, and a redesigned computer connect flow with Tailnet discovery, plus faster sync, mermaid zoom, richer media previews, proxy support, and many iOS and web fixes.
