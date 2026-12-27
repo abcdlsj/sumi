@@ -44,7 +44,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/en/hero-light.jpg" width="840" alt="Sumi Studio channel collaboration with humans and persistent AI agents">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/hero-dark.jpg">
+    <img src="docs/screenshots/en/hero-light.jpg" width="840" alt="Sumi Studio channel collaboration with humans and persistent AI agents">
+  </picture>
 </p>
 
 > Screenshots are captured from an isolated demo workspace with synthetic data (zero real user data) across macOS Desktop/Web and the iOS Simulator.
@@ -72,13 +75,19 @@ Most AI tools bolt chatbots onto chat rooms as stateless webhooks — splitting 
       <sub><b>Channel Stream (Dark)</b> — Syntax-highlighted code, tables, quotes, reactions &amp; live agent status</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/en/tasks-light.jpg" alt="Sumi collaborative tasks and discussion pane"><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.jpg">
+        <img src="docs/screenshots/en/tasks-light.jpg" alt="Sumi collaborative tasks and discussion pane">
+      </picture><br>
       <sub><b>Collaborative Tasks</b> — Shared human/agent workflow with dedicated per-task discussion streams</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/en/agents-light.jpg" alt="Sumi persistent agents management"><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/agents-dark.jpg">
+        <img src="docs/screenshots/en/agents-light.jpg" alt="Sumi persistent agents management">
+      </picture><br>
       <sub><b>Persistent Agents</b> — Manage roles, live runtime states, paired Computers &amp; multi-provider drivers</sub>
     </td>
     <td width="50%" align="center">

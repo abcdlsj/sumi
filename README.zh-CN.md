@@ -44,7 +44,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/zh/hero-light.jpg" width="840" alt="Sumi 墨坊工作室频道协作与持久化 AI Agent 界面">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/hero-dark.jpg">
+    <img src="docs/screenshots/zh/hero-light.jpg" width="840" alt="Sumi 墨坊工作室频道协作与持久化 AI Agent 界面">
+  </picture>
 </p>
 
 > 以上及下方截图均来自隔离演示工作区的合成示例数据（不含任何真实数据），分别截取自 macOS 桌面/Web 端与 iOS 模拟器。
@@ -72,13 +75,19 @@
       <sub><b>频道协作流（深色）</b> — 语法高亮代码块、表格、引用回复、表态与实时 Agent 状态</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/zh/tasks-light.jpg" alt="Sumi 协作任务与独立讨论流"><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/tasks-dark.jpg">
+        <img src="docs/screenshots/zh/tasks-light.jpg" alt="Sumi 协作任务与独立讨论流">
+      </picture><br>
       <sub><b>协作任务与讨论流</b> — 人机共用的任务认领、指派、状态流转与专属讨论区</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/zh/agents-light.jpg" alt="Sumi 持久化 Agent 管理界面"><br>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/agents-dark.jpg">
+        <img src="docs/screenshots/zh/agents-light.jpg" alt="Sumi 持久化 Agent 管理界面">
+      </picture><br>
       <sub><b>持久化 Agent 管理</b> — 统一管理角色设定、运行态、挂载 Computer 与多引擎驱动</sub>
     </td>
     <td width="50%" align="center">
