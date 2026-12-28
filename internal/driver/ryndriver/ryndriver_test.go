@@ -550,3 +550,32 @@ func (b *blockingFakeSession) RunTurn(ctx context.Context, turn ryn.Turn) (*ryn.
 func (b *blockingFakeSession) Steer(_ context.Context, text string) (ryn.ControlResult, error) {
 	return b.onSteer(text)
 }
+
+func TestCodexTurnUsageIsIndependentOfOccupancy(t *testing.T) {
+	for _, window := range []int64{0, 828400} {
+		t.Run(fmt.Sprint(window), func(t *testing.T) {
+			home := t.TempDir()
+			opens := 0
+			drv := New(Config{Provider: domain.ACPProviderCodex, HomeDir: home,
+				OpenFunc: func(ctx context.Context, cfg ryn.Config) (ryn.Session, error) {
+					opens++
+					return ryntesting.NewFakeSession(ctx, ryntesting.FakeConfig{Provider: ryn.ProviderCodex, Turns: []ryntesting.ScriptedTurn{
+						{Text: "ok", Usage: ryn.Usage{InputTokens: 176425, CachedInputTokens: 1681427, OutputTokens: 9218, ContextTokens: 75200, ContextWindowTokens: window}},
+						{Text: "again", Usage: ryn.Usage{InputTokens: 100}},
+					}}, cfg), nil
+				}})
+			defer drv.Close()
+			in := driver.TurnInput{WorkDir: home, UserPrompt: "test"}
+			got, err := drv.RunTurn(context.Background(), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.InputTokens != 1857852 || got.CachedInputTokens != 1681427 || got.OutputTokens != 9218 || drv.ContextTokens() != 75200 {
+				t.Fatalf("input=%d cached=%d output=%d context=%d", got.InputTokens, got.CachedInputTokens, got.OutputTokens, drv.ContextTokens())
+			}
+			if _, err = drv.RunTurn(context.Background(), in); err != nil || opens != 1 {
+				t.Fatalf("unexpected recycle: opens=%d err=%v", opens, err)
+			}
+		})
+	}
+}

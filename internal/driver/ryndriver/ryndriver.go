@@ -353,10 +353,14 @@ func (d *Driver) RunTurn(ctx context.Context, in driver.TurnInput) (driver.TurnR
 	}
 	billingInputTokens := int(res.Usage.InputTokens + res.Usage.CachedInputTokens)
 	ctxWindow := int(res.Usage.ContextWindowTokens)
-	ctxTokens := billingInputTokens
-	if res.Usage.ContextRatio > 0 && res.Usage.ContextWindowTokens > 0 {
-		if occupied := int(math.Round(res.Usage.ContextRatio * float64(res.Usage.ContextWindowTokens))); occupied > 0 {
-			ctxTokens = occupied
+	// A Codex turn can bill many windows even when the CLI omits the window size.
+	ctxTokens := int(res.Usage.ContextTokens)
+	if ctxTokens <= 0 {
+		ctxTokens = billingInputTokens
+		if res.Usage.ContextRatio > 0 && res.Usage.ContextWindowTokens > 0 {
+			if occupied := int(math.Round(res.Usage.ContextRatio * float64(res.Usage.ContextWindowTokens))); occupied > 0 {
+				ctxTokens = occupied
+			}
 		}
 	}
 	model := strings.TrimSpace(res.Model)

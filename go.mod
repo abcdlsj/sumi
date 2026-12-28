@@ -3,7 +3,7 @@ module github.com/abcdlsj/sumi
 go 1.27.4
 
 require (
-	github.com/abcdlsj/ryn v0.2.6
+	github.com/abcdlsj/ryn v0.2.7-0.20261228063810-7e370e8bc58d
 	github.com/coder/websocket v1.8.15
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
