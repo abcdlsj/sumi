@@ -6,17 +6,21 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/abcdlsj/sumi/internal/domain"
+	"github.com/abcdlsj/sumi/internal/protocol"
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
 const DefaultSchedulerPollInterval = 30 * time.Second
 
 type ChannelSchedule struct {
+	HasCheck          bool       `json:"has_check,omitempty"`
 	ID                string     `json:"id"`
 	SpaceID           string     `json:"space_id"`
 	ConversationID    string     `json:"conversation_id"`
@@ -135,12 +139,7 @@ func (s *Service) ListChannelSchedules(ctx context.Context, actor domain.Member,
 	if _, err := requireChannelWebhookAdmin(ctx, s.store.ReadDB(), actor, convID); err != nil {
 		return nil, err
 	}
-	rows, err := s.store.ReadDB().QueryContext(ctx, `
-		SELECT s.id, s.space_id, s.conversation_id, s.name, s.cron_expr, s.timezone,
-		       s.prompt_markdown, s.enabled, s.created_by_member_id, COALESCE(m.display_name, ''),
-		       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at
-		FROM channel_schedules s
-		LEFT JOIN members m ON m.id = s.created_by_member_id
+	rows, err := s.store.ReadDB().QueryContext(ctx, scheduleSelectColumns+`
 		WHERE s.space_id = ? AND s.conversation_id = ?
 		ORDER BY s.created_at DESC
 	`, actor.SpaceID, convID)
@@ -171,7 +170,7 @@ func scanChannelSchedule(scanner interface{ Scan(dest ...any) error }) (ChannelS
 	if err := scanner.Scan(
 		&sc.ID, &sc.SpaceID, &sc.ConversationID, &sc.Name, &sc.CronExpr, &sc.Timezone,
 		&sc.PromptMarkdown, &enabledInt, &sc.CreatedByMemberID, &sc.CreatedByName,
-		&lastRun, &nextRun, &sc.LastError, &createdAt, &updatedAt,
+		&lastRun, &nextRun, &sc.LastError, &createdAt, &updatedAt, &sc.HasCheck,
 	); err != nil {
 		return ChannelSchedule{}, domain.WrapError(domain.CodeInternal, "scan channel schedule", err)
 	}
@@ -193,12 +192,7 @@ func (s *Service) UpdateChannelSchedule(ctx context.Context, actor domain.Member
 		if _, err := requireChannelWebhookAdmin(ctx, tx, actor, convID); err != nil {
 			return err
 		}
-		row := tx.QueryRowContext(ctx, `
-			SELECT s.id, s.space_id, s.conversation_id, s.name, s.cron_expr, s.timezone,
-			       s.prompt_markdown, s.enabled, s.created_by_member_id, COALESCE(m.display_name, ''),
-			       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at
-			FROM channel_schedules s
-			LEFT JOIN members m ON m.id = s.created_by_member_id
+		row := tx.QueryRowContext(ctx, scheduleSelectColumns+`
 			WHERE s.id = ? AND s.space_id = ? AND s.conversation_id = ?
 		`, scheduleID, actor.SpaceID, convID)
 		cur, err := scanChannelSchedule(row)
@@ -251,6 +245,12 @@ func (s *Service) UpdateChannelSchedule(ctx context.Context, actor domain.Member
 			name, cronExpr, tz, prompt, nextRun, err = validateScheduleSpec(name, cronExpr, tz, prompt, now)
 			if err != nil {
 				return err
+			}
+			if cur.HasCheck && in.CronExpr != nil {
+				loc, _ := time.LoadLocation(tz)
+				if err := validateAgentCronInterval(cronExpr, loc, now); err != nil {
+					return err
+				}
 			}
 			if !recomputeNext {
 				nextRun = cur.NextRunAt
@@ -310,12 +310,7 @@ func (s *Service) RunChannelScheduleNow(ctx context.Context, actor domain.Member
 		return SendMessageResult{}, err
 	}
 	var sc ChannelSchedule
-	row := s.store.ReadDB().QueryRowContext(ctx, `
-		SELECT s.id, s.space_id, s.conversation_id, s.name, s.cron_expr, s.timezone,
-		       s.prompt_markdown, s.enabled, s.created_by_member_id, COALESCE(m.display_name, ''),
-		       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at
-		FROM channel_schedules s
-		LEFT JOIN members m ON m.id = s.created_by_member_id
+	row := s.store.ReadDB().QueryRowContext(ctx, scheduleSelectColumns+`
 		WHERE s.id = ? AND s.space_id = ? AND s.conversation_id = ?
 	`, scheduleID, actor.SpaceID, convID)
 	sc, err := scanChannelSchedule(row)
@@ -341,13 +336,8 @@ func (s *Service) RunDueSchedules(ctx context.Context, now time.Time) (int, erro
 		return 0, nil
 	}
 	nowUTC := now.UTC()
-	rows, err := s.store.ReadDB().QueryContext(ctx, `
-		SELECT s.id, s.space_id, s.conversation_id, s.name, s.cron_expr, s.timezone,
-		       s.prompt_markdown, s.enabled, s.created_by_member_id, COALESCE(m.display_name, ''),
-		       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at
-		FROM channel_schedules s
+	rows, err := s.store.ReadDB().QueryContext(ctx, scheduleSelectColumns+`
 		JOIN conversations c ON c.id = s.conversation_id
-		LEFT JOIN members m ON m.id = s.created_by_member_id
 		WHERE s.enabled = 1 AND s.next_run_at <= ? AND c.archived_at IS NULL
 		ORDER BY s.next_run_at ASC
 		LIMIT 32
@@ -366,24 +356,78 @@ func (s *Service) RunDueSchedules(ctx context.Context, now time.Time) (int, erro
 	}
 	_ = rows.Close()
 
-	fired := 0
+	// A slow check must not delay other reminders in this batch (at most 32).
+	var fired atomic.Int32
+	var checks sync.WaitGroup
 	for _, sc := range due {
 		actor, err := loadMember(ctx, s.store.ReadDB(), sc.CreatedByMemberID)
 		if err != nil || actor.RetiredAt != nil || actor.SpaceID != sc.SpaceID {
 			s.recordScheduleRun(ctx, sc, nowUTC, true, "schedule creator is no longer active")
 			continue
 		}
-		if _, err := s.fireSchedule(ctx, sc, actor, true); err == nil {
-			fired++
+		run := func() {
+			if _, err := s.fireSchedule(ctx, sc, actor, true); err == nil {
+				fired.Add(1)
+			}
+		}
+		if sc.HasCheck {
+			checks.Go(run)
+		} else {
+			run()
 		}
 	}
-	return fired, nil
+	checks.Wait()
+	return int(fired.Load()), nil
+}
+
+type scheduleChecker interface {
+	RunScheduleCheck(ctx context.Context, computerID, agentID, scheduleID string) string
+}
+
+func (s *Service) checkSchedule(ctx context.Context, sc ChannelSchedule, actor domain.Member) (string, error) {
+	meta, err := canAccessConversation(ctx, s.store.ReadDB(), actor, sc.ConversationID)
+	if err != nil || meta.ArchivedAt != nil {
+		return "", domain.NewError(domain.CodePermissionDenied, "schedule target unavailable")
+	}
+	var computerID sql.NullString
+	if err := s.store.ReadDB().QueryRowContext(ctx, "SELECT computer_id FROM agents WHERE member_id = ? AND space_id = ?", actor.ID, actor.SpaceID).Scan(&computerID); err != nil {
+		return "", domain.WrapError(domain.CodeInternal, "locate check computer", err)
+	}
+	runner, ok := s.notifier.(scheduleChecker)
+	if !ok || !computerID.Valid {
+		return protocol.CheckFailed, nil
+	}
+	return runner.RunScheduleCheck(ctx, computerID.String, actor.ID, sc.ID), nil
 }
 
 func (s *Service) fireSchedule(ctx context.Context, sc ChannelSchedule, actor domain.Member, advanceNext bool) (SendMessageResult, error) {
 	now := time.Now().UTC()
 	var res SendMessageResult
 	var err error
+	var errStr string
+	if sc.HasCheck {
+		if actor.Kind != domain.MemberKindAgent {
+			return res, domain.NewError(domain.CodePermissionDenied, "only the agent that registered the check can run it")
+		}
+		status, checkErr := s.checkSchedule(ctx, sc, actor)
+		if checkErr != nil {
+			s.recordScheduleRun(ctx, sc, now, advanceNext, "schedule check unavailable")
+			return res, checkErr
+		}
+		switch status {
+		case protocol.CheckUnchanged:
+			s.recordScheduleRun(ctx, sc, now, advanceNext, "")
+			return res, nil
+		case protocol.CheckChanged:
+			sc.PromptMarkdown = "Local check reported a change.\n\n" + sc.PromptMarkdown
+		default:
+			errStr = "Local check failed or unavailable"
+			if status == protocol.CheckTimeout {
+				errStr = "Local check timed out"
+			}
+			sc.PromptMarkdown = errStr + ". Verify manually before acting.\n\n" + sc.PromptMarkdown
+		}
+	}
 	if actor.Kind == domain.MemberKindAgent {
 		res, err = s.fireAgentSchedule(ctx, sc, actor)
 	} else {
@@ -400,7 +444,6 @@ func (s *Service) fireSchedule(ctx context.Context, sc ChannelSchedule, actor do
 		})
 		return res, nil
 	}
-	errStr := ""
 	if err != nil {
 		errStr = err.Error()
 	}
@@ -446,8 +489,8 @@ func (s *Service) recordScheduleRun(ctx context.Context, sc ChannelSchedule, now
 		_, err := tx.ExecContext(ctx, `
 			UPDATE channel_schedules
 			SET last_run_at = ?, next_run_at = ?, last_error = ?, updated_at = ?
-			WHERE id = ?
-		`, store.FormatTime(now), store.FormatTime(nextRun), lastErr, store.FormatTime(now), sc.ID)
+			WHERE id = ? AND updated_at = ?
+		`, store.FormatTime(now), store.FormatTime(nextRun), lastErr, store.FormatTime(now), sc.ID, store.FormatTime(sc.UpdatedAt))
 		return err
 	})
 }

@@ -228,3 +228,72 @@ func TestAgentScheduleWakesOnlyCreator(t *testing.T) {
 		t.Fatalf("DeleteAgentSchedule: %v", err)
 	}
 }
+
+type testScheduleChecker struct {
+	*spyNotifier
+	run func() string
+}
+
+func (c testScheduleChecker) RunScheduleCheck(context.Context, string, string, string) string {
+	return c.run()
+}
+
+func TestLocalScheduleFallbackAndDeletion(t *testing.T) {
+	svc, spy, _, owner, comp := setupTestService(t)
+	ctx := context.Background()
+	a, err := svc.CreateAgent(ctx, owner, CreateAgentInput{DisplayName: "Watcher", RoleText: "dev", ComputerID: comp.ID, DriverKind: domain.DriverBuiltin, DriverConfig: testBuiltinConfig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := loadMember(ctx, svc.store.ReadDB(), a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := svc.CreateChannel(ctx, owner, CreateChannelInput{Kind: domain.ConversationPublic, Slug: "checks", MemberIDs: []string{agent.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := CreateAgentScheduleInput{ConversationID: ch.ID, CronExpr: "0 * * * *", PromptMarkdown: "check", CheckID: "../invalid"}
+	if _, err = svc.CreateAgentSchedule(ctx, agent, input); err == nil {
+		t.Fatal("path as local ID accepted")
+	}
+	input.CheckID = "cb5a1373-6b61-47c1-88fc-42f87ec0f869"
+	once := input
+	once.CronExpr = ""
+	once.RunAt = time.Now().Add(time.Hour).Format(time.RFC3339)
+	if _, err = svc.CreateAgentSchedule(ctx, agent, once); err == nil {
+		t.Fatal("one-off check accepted")
+	}
+	sc, err := svc.CreateAgentSchedule(ctx, agent, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"offline", protocol.CheckTimeout, "invalid", protocol.CheckFailed, protocol.CheckUnchanged} {
+		if status != "offline" {
+			svc.SetNotifier(testScheduleChecker{spy, func() string { return status }})
+		}
+		prior := len(spy.wakes)
+		_, err = svc.RunChannelScheduleNow(ctx, owner, ch.ID, sc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := svc.ListAgentSchedules(ctx, agent)
+		if err != nil || len(list) != 1 || !list[0].HasCheck || list[0].LastRunAt == nil {
+			t.Fatal("missing schedule state", err)
+		}
+		wantWake := status != protocol.CheckUnchanged
+		if (len(spy.wakes) == prior+1) != wantWake || (list[0].LastError != "") != wantWake {
+			t.Errorf("status %s: wakes %d error recorded %t", status, len(spy.wakes)-prior, list[0].LastError != "")
+		}
+	}
+	count := len(spy.wakes)
+	svc.SetNotifier(testScheduleChecker{spy, func() string {
+		if err := svc.DeleteAgentSchedule(ctx, agent, sc.ID); err != nil {
+			t.Fatal(err)
+		}
+		return protocol.CheckChanged
+	}})
+	if _, err = svc.RunChannelScheduleNow(ctx, owner, ch.ID, sc.ID); err == nil || len(spy.wakes) != count {
+		t.Fatal("deleted check must not wake")
+	}
+}

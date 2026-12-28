@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/abcdlsj/sumi/internal/schedulecheck"
 )
 
 // localTimezone resolves the host IANA zone so `--at "YYYY-MM-DD HH:MM"` and cron specs follow the
@@ -54,7 +56,7 @@ func parseScheduleAt(raw string, loc *time.Location, now time.Time) (time.Time, 
 func newScheduleCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) *cobra.Command {
 	cmd := &cobra.Command{Use: "schedule", Short: "Schedule reminders or recurring wakes for yourself (Server-timed)"}
 
-	var inTarget, at, cronExpr, tz, name, prompt, promptFile string
+	var inTarget, at, cronExpr, tz, name, prompt, promptFile, check string
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a one-off (--at) or recurring (--cron) schedule; prompt from --prompt, --prompt-file, or stdin",
@@ -64,6 +66,9 @@ func newScheduleCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) 
 			}
 			if (strings.TrimSpace(at) == "") == (strings.TrimSpace(cronExpr) == "") {
 				return fail(localError(codeInvalidArgument, fmt.Errorf("pass exactly one of --at or --cron")), nil)
+			}
+			if c.Flags().Changed("check") && (strings.TrimSpace(check) == "" || strings.TrimSpace(cronExpr) == "") {
+				return fail(localError(codeInvalidArgument, fmt.Errorf("--check requires a local script and --cron")), nil)
 			}
 			body, _, e := resolveArtifactBody(prompt, promptFile, c.InOrStdin())
 			if e != nil {
@@ -103,9 +108,28 @@ func newScheduleCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) 
 				return fail(e, nil)
 			}
 			payload["conversation_id"] = convID
+			home := os.Getenv("SUMI_AGENT_HOME")
+			if check != "" {
+				id, err := schedulecheck.Register(home, check)
+				if err != nil {
+					return fail(localError(codeInvalidArgument, err), nil)
+				}
+				payload["check_id"] = id
+			}
 			data, e := client.callData(http.MethodPost, "/schedules", payload)
 			if e != nil {
+				if id, ok := payload["check_id"].(string); ok && !e.Retryable {
+					schedulecheck.Remove(home, id)
+				}
 				return fail(e, nil)
+			}
+			if id, ok := payload["check_id"].(string); ok {
+				resp, _ := data.(map[string]any)
+				sc, _ := resp["schedule"].(map[string]any)
+				if sc["id"] != id || sc["has_check"] != true {
+					schedulecheck.Remove(home, id)
+					return fail(localError(codeUnavailable, fmt.Errorf("server did not register the check, inspect schedule list before retrying")), data)
+				}
 			}
 			writeEnvelope(stdout, true, data, nil)
 			return nil
@@ -118,6 +142,7 @@ func newScheduleCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) 
 	createCmd.Flags().StringVar(&name, "name", "", "short label (default: start of the prompt)")
 	createCmd.Flags().StringVar(&prompt, "prompt", "", "what to tell yourself when it fires")
 	createCmd.Flags().StringVar(&promptFile, "prompt-file", "", "read prompt from file or '-' for stdin")
+	createCmd.Flags().StringVar(&check, "check", "", "snapshot a workspace script for --cron (10s, exit 0 quiet, 10 wake, errors wake for review)")
 	cmd.AddCommand(createCmd)
 
 	cmd.AddCommand(&cobra.Command{
@@ -147,17 +172,22 @@ func newScheduleCommand(stdout io.Writer, fail func(*EnvelopeError, any) error) 
 			if err != nil {
 				return fail(localError(codeUnauthenticated, err), nil)
 			}
+			remove := func(id string) (any, *EnvelopeError) {
+				data, e := client.callData(http.MethodDelete, "/schedules/"+id, nil)
+				if e == nil {
+					schedulecheck.Remove(os.Getenv("SUMI_AGENT_HOME"), id)
+				}
+				return data, e
+			}
 			if len(args) == 1 {
-				data, e := client.callData(http.MethodDelete, "/schedules/"+args[0], nil)
+				data, e := remove(args[0])
 				if e != nil {
 					return fail(e, nil)
 				}
 				writeEnvelope(stdout, true, data, nil)
 				return nil
 			}
-			results, succeeded, failed := runBatch(args, func(id string) (any, *EnvelopeError) {
-				return client.callData(http.MethodDelete, "/schedules/"+id, nil)
-			})
+			results, succeeded, failed := runBatch(args, remove)
 			data := map[string]any{"results": results, "succeeded": succeeded, "failed": failed}
 			if failed > 0 {
 				return fail(&EnvelopeError{

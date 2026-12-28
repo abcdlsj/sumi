@@ -84,12 +84,13 @@ func (h *computerHub) Unregister(cc *computerConn) bool {
 	return removed
 }
 
-func (h *computerHub) resolvePending(requestID string, env protocol.Envelope) {
+func (h *computerHub) resolvePending(computerID, requestID string, env protocol.Envelope) {
 	if requestID == "" {
 		return
 	}
 	h.pendingMu.Lock()
 	p, ok := h.pending[requestID]
+	ok = ok && p.computerID == computerID
 	if ok {
 		delete(h.pending, requestID)
 	}
@@ -112,6 +113,8 @@ func (h *computerHub) callWorkspace(ctx context.Context, computerID, reqID, requ
 	if !protocol.Has(cc.capabilities, requiredCap) {
 		msg := "computer does not support workspace viewing; please update the daemon"
 		switch requiredCap {
+		case protocol.CapScheduleCheck:
+			msg = "computer does not support schedule checks"
 		case protocol.CapAgentMemory:
 			msg = "computer does not support memory viewing; please update the daemon"
 		case protocol.CapHostExtensions:
@@ -177,6 +180,18 @@ func resolveWorkspaceCallScope(scope domain.WorkspaceScope) (requiredCap string,
 		return protocol.CapAgentWorkspace, domain.ScopeLocal, nil
 	}
 	return protocol.CapAgentWorkspace, "", nil
+}
+
+func (h *computerHub) RunScheduleCheck(ctx context.Context, computerID, agentID, scheduleID string) string {
+	reqID := uuid.NewString()
+	resp, err := h.callWorkspace(ctx, computerID, reqID, protocol.CapScheduleCheck, protocol.Envelope{
+		Type:          protocol.TypeScheduleCheck,
+		ScheduleCheck: &protocol.ScheduleCheckFrame{RequestID: reqID, AgentMemberID: agentID, ScheduleID: scheduleID},
+	})
+	if err != nil || resp.Type != protocol.TypeScheduleCheckResult || resp.ScheduleCheckResult == nil {
+		return protocol.CheckFailed
+	}
+	return resp.ScheduleCheckResult.Status
 }
 
 func (h *computerHub) ListWorkspace(ctx context.Context, computerID, agentMemberID string, scope domain.WorkspaceScope, relPath string, includeHidden bool) (*domain.WorkspaceListing, error) {
@@ -542,29 +557,33 @@ func (s *Server) handleComputerWS(w http.ResponseWriter, r *http.Request) {
 					s.logger.Debug("Dropped agent usage frame", "computer_id", comp.ID, "agent_id", frame.AgentUsage.AgentMemberID, "error", err)
 				}
 			}
+		case protocol.TypeScheduleCheckResult:
+			if res := frame.ScheduleCheckResult; res != nil {
+				s.hub.resolvePending(comp.ID, res.RequestID, frame)
+			}
 		case protocol.TypeWorkspaceListResult:
 			if frame.WorkspaceListResult != nil {
-				s.hub.resolvePending(frame.WorkspaceListResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.WorkspaceListResult.RequestID, frame)
 			}
 		case protocol.TypeWorkspaceReadResult:
 			if frame.WorkspaceReadResult != nil {
-				s.hub.resolvePending(frame.WorkspaceReadResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.WorkspaceReadResult.RequestID, frame)
 			}
 		case protocol.TypeWorkspaceResolveResult:
 			if frame.WorkspaceResolveResult != nil {
-				s.hub.resolvePending(frame.WorkspaceResolveResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.WorkspaceResolveResult.RequestID, frame)
 			}
 		case protocol.TypeExtensionsDiscoverResult:
 			if frame.ExtensionsDiscoverResult != nil {
-				s.hub.resolvePending(frame.ExtensionsDiscoverResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.ExtensionsDiscoverResult.RequestID, frame)
 			}
 		case protocol.TypeRaftDiscoverResult:
 			if frame.RaftDiscoverResult != nil {
-				s.hub.resolvePending(frame.RaftDiscoverResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.RaftDiscoverResult.RequestID, frame)
 			}
 		case protocol.TypeRaftMigrateAgentResult:
 			if frame.RaftMigrateAgentResult != nil {
-				s.hub.resolvePending(frame.RaftMigrateAgentResult.RequestID, frame)
+				s.hub.resolvePending(comp.ID, frame.RaftMigrateAgentResult.RequestID, frame)
 			}
 		}
 	}

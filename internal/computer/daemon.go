@@ -49,6 +49,7 @@ type Config struct {
 }
 
 type hostedAgent struct {
+	checks      sync.Map // active schedule IDs
 	homeDir     string
 	workDir     string
 	memoryDir   string
@@ -754,7 +755,6 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 			d.assignedSynced = false
 		}
 		d.mu.Unlock()
-		close(sendCh)
 	}()
 
 	// Retire any locally tracked agents no longer assigned by the Server (e.g. retired or space deleted while offline).
@@ -784,15 +784,18 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 	}
 	d.mu.Unlock()
 
-	// Writer + heartbeat loop.
+	// Senders may still hold sendCh after disconnect. Cancel the writer without
+	// closing its channel, and leave in-flight agent turns on the parent context.
+	connCtx, stopConnection := context.WithCancel(ctx)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
+		defer stopConnection()
 		hb := time.NewTicker(15 * time.Second)
 		defer hb.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-connCtx.Done():
 				return
 			case <-d.stopCh:
 				return
@@ -804,18 +807,15 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 						Metrics:         collectHostMetrics(d.cfg.DataDir),
 					},
 				})
-				wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
+				wctx, wcancel := context.WithTimeout(connCtx, 10*time.Second)
 				err := conn.Write(wctx, websocket.MessageText, raw)
 				wcancel()
 				if err != nil {
 					return
 				}
-			case env, ok := <-sendCh:
-				if !ok {
-					return
-				}
+			case env := <-sendCh:
 				raw, _ := json.Marshal(env)
-				wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
+				wctx, wcancel := context.WithTimeout(connCtx, 10*time.Second)
 				err := conn.Write(wctx, websocket.MessageText, raw)
 				wcancel()
 				if err != nil {
@@ -824,10 +824,13 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 			}
 		}
 	}()
-	defer func() { <-writerDone }()
+	defer func() {
+		stopConnection()
+		<-writerDone
+	}()
 
 	for {
-		_, msgBytes, err := conn.Read(ctx)
+		_, msgBytes, err := conn.Read(connCtx)
 		if err != nil {
 			return err
 		}
@@ -843,6 +846,10 @@ func (d *Daemon) runConnection(ctx context.Context) error {
 		case protocol.TypeAgentControl:
 			if env.AgentControl != nil {
 				d.handleControl(ctx, *env.AgentControl)
+			}
+		case protocol.TypeScheduleCheck:
+			if req := env.ScheduleCheck; req != nil && d.serverHas(protocol.CapScheduleCheck) {
+				go d.handleScheduleCheck(connCtx, *req)
 			}
 		case protocol.TypeWorkspaceList:
 			if env.WorkspaceList != nil {

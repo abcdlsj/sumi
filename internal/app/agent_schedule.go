@@ -23,6 +23,7 @@ const (
 )
 
 type CreateAgentScheduleInput struct {
+	CheckID        string `json:"check_id,omitempty"`
 	ConversationID string `json:"conversation_id"`
 	Name           string `json:"name"`
 	CronExpr       string `json:"cron_expr"`
@@ -34,7 +35,7 @@ type CreateAgentScheduleInput struct {
 const scheduleSelectColumns = `
 	SELECT s.id, s.space_id, s.conversation_id, s.name, s.cron_expr, s.timezone,
 	       s.prompt_markdown, s.enabled, s.created_by_member_id, COALESCE(m.display_name, ''),
-	       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at
+	       s.last_run_at, s.next_run_at, s.last_error, s.created_at, s.updated_at, s.has_check
 	FROM channel_schedules s
 	LEFT JOIN members m ON m.id = s.created_by_member_id`
 
@@ -86,6 +87,14 @@ func (s *Service) CreateAgentSchedule(ctx context.Context, actor domain.Member, 
 		return ChannelSchedule{}, domain.NewError(domain.CodeInvalidArgument, "exactly one of cron_expr or run_at is required")
 	}
 
+	id := uuid.NewString()
+	if in.CheckID != "" {
+		parsed, err := uuid.Parse(in.CheckID)
+		if err != nil || parsed.String() != in.CheckID || parsed.Version() != 4 || cronExpr == "" {
+			return ChannelSchedule{}, domain.NewError(domain.CodeInvalidArgument, "local checks require a recurring schedule and a valid check ID")
+		}
+		id = in.CheckID
+	}
 	var tz string
 	var nextRun time.Time
 	if cronExpr != "" {
@@ -143,7 +152,8 @@ func (s *Service) CreateAgentSchedule(ctx context.Context, actor domain.Member, 
 			return domain.NewError(domain.CodeConflict, "agent schedule limit reached (20); delete one with `sumi schedule delete` first")
 		}
 		out = ChannelSchedule{
-			ID:                uuid.NewString(),
+			ID:                id,
+			HasCheck:          in.CheckID != "",
 			SpaceID:           actor.SpaceID,
 			ConversationID:    meta.ID,
 			Name:              name,
@@ -160,11 +170,11 @@ func (s *Service) CreateAgentSchedule(ctx context.Context, actor domain.Member, 
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO channel_schedules (
 				id, space_id, conversation_id, name, cron_expr, timezone, prompt_markdown,
-				enabled, created_by_member_id, next_run_at, last_error, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, '', ?, ?)
+				enabled, created_by_member_id, next_run_at, last_error, created_at, updated_at, has_check
+			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, '', ?, ?, ?)
 		`, out.ID, out.SpaceID, out.ConversationID, out.Name, out.CronExpr, out.Timezone,
 			out.PromptMarkdown, out.CreatedByMemberID, store.FormatTime(out.NextRunAt),
-			store.FormatTime(now), store.FormatTime(now)); err != nil {
+			store.FormatTime(now), store.FormatTime(now), out.HasCheck); err != nil {
 			return domain.WrapError(domain.CodeInternal, "insert agent schedule", err)
 		}
 		return nil
@@ -252,6 +262,21 @@ func (s *Service) fireAgentSchedule(ctx context.Context, sc ChannelSchedule, age
 		}
 		if meta.ArchivedAt != nil {
 			return domain.NewError(domain.CodeConflict, "conversation is archived")
+		}
+		if sc.HasCheck {
+			// A check can finish after an edit, deletion or retirement.
+			var current bool
+			if err := tx.QueryRowContext(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM channel_schedules s
+					JOIN members m ON m.id = s.created_by_member_id
+					WHERE s.id = ? AND m.id = ? AND m.retired_at IS NULL AND s.updated_at = ?
+				)`, sc.ID, agent.ID, store.FormatTime(sc.UpdatedAt)).Scan(&current); err != nil {
+				return err
+			}
+			if !current {
+				return domain.NewError(domain.CodeConflict, "schedule changed during check")
+			}
 		}
 		msg, err := insertMessageTx(ctx, tx, meta.ID, agent, domain.MessageKindSystem, body, domain.ActionScheduleFired, string(payload), false, nil)
 		if err != nil {

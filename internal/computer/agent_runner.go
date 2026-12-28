@@ -311,6 +311,7 @@ func (d *Daemon) agentEnv(ag *hostedAgent, kind domain.DriverKind, provider stri
 	env = setEnv(env, "PATH", path)
 	env = setEnv(env, "SUMI_SOCKET", d.SocketPath())
 	env = setEnv(env, "SUMI_DRIVER_TOKEN", ag.driverToken)
+	env = setEnv(env, "SUMI_AGENT_HOME", ag.homeDir)
 	env = setEnv(env, "SUMI_ATTACHMENT_DIR", filepath.Join(ag.workDir, "attachments"))
 	env = setEnv(env, "SUMI_DRAFT_DIR", filepath.Join(ag.homeDir, "drafts"))
 	switch kind {

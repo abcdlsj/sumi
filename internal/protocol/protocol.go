@@ -27,11 +27,12 @@ const (
 	// CapAgentUsage: the Server accepts agent_usage frames with per-turn token counts.
 	CapAgentUsage = "agent_usage"
 	// CapAgentPaused: the Server accepts the paused runtime state with agent_state.resume_at.
-	CapAgentPaused = "agent_paused"
+	CapAgentPaused   = "agent_paused"
+	CapScheduleCheck = "schedule_check"
 )
 
 // Supported lists every capability of this build, advertised in hello and hello_ack.
-var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport, CapAgentUsage, CapAgentPaused}
+var Supported = []string{CapAgentActivity, CapAgentWorkspace, CapAgentMemory, CapHostExtensions, CapWorkspaceResolve, CapRaftImport, CapAgentUsage, CapAgentPaused, CapScheduleCheck}
 
 // Has reports whether caps contains c.
 func Has(caps []string, c string) bool {
@@ -51,6 +52,7 @@ type Envelope struct {
 	Type string `json:"type"`
 
 	// Computer -> Server frames
+	ScheduleCheckResult      *ScheduleCheckResultFrame      `json:"schedule_check_result,omitempty"`
 	Hello                    *HelloFrame                    `json:"hello,omitempty"`
 	Heartbeat                *HeartbeatFrame                `json:"heartbeat,omitempty"`
 	AgentState               *AgentStateFrame               `json:"agent_state,omitempty"`
@@ -63,6 +65,7 @@ type Envelope struct {
 	RaftMigrateAgentResult   *RaftMigrateAgentResultFrame   `json:"raft_migrate_agent_result,omitempty"`
 
 	// Server -> Computer frames
+	ScheduleCheck      *ScheduleCheckFrame      `json:"schedule_check,omitempty"`
 	HelloAck           *HelloAckFrame           `json:"hello_ack,omitempty"`
 	Wake               *WakeFrame               `json:"wake,omitempty"`
 	AgentControl       *AgentControlFrame       `json:"agent_control,omitempty"`
@@ -78,6 +81,8 @@ type Envelope struct {
 const (
 	TypeHello                    = "hello"
 	TypeHelloAck                 = "hello_ack"
+	TypeScheduleCheck            = "schedule_check"
+	TypeScheduleCheckResult      = "schedule_check_result"
 	TypeHeartbeat                = "heartbeat"
 	TypeWake                     = "wake"
 	TypeAgentState               = "agent_state"
@@ -96,6 +101,24 @@ const (
 	TypeRaftDiscoverResult       = "raft_discover_result"
 	TypeRaftMigrateAgent         = "raft_migrate_agent"
 	TypeRaftMigrateAgentResult   = "raft_migrate_agent_result"
+)
+
+// Checks refer only to locally registered programs. No server-provided commands.
+type ScheduleCheckFrame struct {
+	RequestID     string `json:"request_id"`
+	AgentMemberID string `json:"agent_member_id"`
+	ScheduleID    string `json:"schedule_id"`
+}
+type ScheduleCheckResultFrame struct {
+	RequestID string `json:"request_id"`
+	Status    string `json:"status"`
+}
+
+const (
+	CheckUnchanged = "unchanged"
+	CheckChanged   = "changed"
+	CheckFailed    = "failed"
+	CheckTimeout   = "timeout"
 )
 
 type HelloFrame struct {
