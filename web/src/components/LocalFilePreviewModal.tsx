@@ -309,7 +309,7 @@ export function LocalFilePreviewModal({
               <MessageBody
                 body={file.content}
                 members={[]}
-                preserveLineBreaks={false}
+                variant="document"
                 highlightQuery={search.open ? search.query : ""}
                 highlightCaseSensitive={search.caseSensitive}
               />

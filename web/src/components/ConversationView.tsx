@@ -38,7 +38,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, stripMarkdownPreview, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type MessageRef, type NotifyLevel, type SearchHit } from "../api";
+import { activityLabel, api, channelSlugInput, channelSlugify, formatClock, formatDay, formatTimestamp, type AgentCreateProposal, type BootstrapData, type Conversation, type Member, type Message, type MessageRef, type NotifyLevel, type SearchHit } from "../api";
 import { submissionID, useSubmission, type Submission } from "./SubmittedMessage";
 import { readDraft, writeDraft } from "../drafts";
 import { enqueueOutboxMessage, isRetryableSendError, listOutboxMessages, removeOutboxMessage, subscribeOutbox, type QueuedMessage } from "../outbox";

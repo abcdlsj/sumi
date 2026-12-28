@@ -855,7 +855,7 @@ button.task-mark:hover { background: color-mix(in srgb, var(--tint) 92%, var(--i
   background: transparent;
   font-size: inherit;
 }
-.md blockquote {
+.md blockquote:not(.chat-quote) {
   padding-left: 10px;
   border-left: 2px solid var(--line-seam);
   color: var(--text-3);
@@ -1459,6 +1459,9 @@ mark[data-artifact-annotation][data-active="true"] {
   .agent-actions button { justify-content: flex-start; min-height: 32px; }
 }
 
+.chat-quote {
+  @apply rounded-chip text-footnote text-fg-2 w-full min-w-0 min-h-[30px] md:pointer-fine:min-h-7 md:pointer-fine:w-fit md:pointer-fine:max-w-[min(560px,100%)];
+}
 /* Layer the quote on its parent so a hovered message still has a distinct excerpt. */
 .quote-surface {
   background: color-mix(in srgb, var(--ink) 7%, transparent);

@@ -23,7 +23,7 @@ export function MessageQuote({ quote, onOpen, onRemove }: {
   );
   const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-2 text-left rounded-chip";
   return (
-    <div className="flex shrink-0 items-center quote-surface rounded-chip text-footnote text-fg-2 w-full min-w-0 h-[30px] md:pointer-fine:w-fit md:pointer-fine:max-w-[min(560px,100%)] md:pointer-fine:h-7">
+    <div className="flex shrink-0 items-center quote-surface chat-quote h-[30px] md:pointer-fine:h-7">
       {onOpen && !quote.missing ? (
         <button type="button" data-ref-kind="message" title={quote.excerpt} className={`${row} hover:text-fg`} onClick={() => onOpen(quote)}>
           {content}

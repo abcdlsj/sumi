@@ -305,6 +305,27 @@ describe("composer", () => {
     );
   });
 
+  it("keeps a selection across Markdown formatting linked to the source", async () => {
+    const prefix = "🌊 Formats\n\n- ";
+    const passage = "**漫画格式**：图片型 `.epub`/[.mobi](https://example.org) 漫画";
+    messages[0] = msg(1, sam, prefix + passage + "\n- Next");
+    renderView();
+    const item = (await screen.findByText("漫画格式")).closest("li")!;
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    range.getBoundingClientRect = () => new DOMRect(80, 80, 200, 20);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    const box = screen.getByRole("textbox", { name: "Message #engineering" });
+    fireEvent.change(box, { target: { value: "draft" } });
+    fireEvent.mouseUp(document);
+    fireEvent.click(await screen.findByRole("button", { name: "Quote selection" }));
+    const saved = readAllDrafts()[conv.id];
+    expect(saved.quotes?.[0].quote_range).toEqual([Array.from(prefix).length, Array.from(prefix + passage).length]);
+    expect(saved.quotes?.[0].excerpt).toBe("漫画格式：图片型 .epub/.mobi 漫画");
+    expect(saved.text).toBe("draft");
+  });
+
   it("quotes a selected passage across a restart and retries the same reference offline", async () => {
     messages[0] = msg(1, sam, "一🌊二三四");
     const view = renderView();

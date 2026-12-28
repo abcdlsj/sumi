@@ -564,13 +564,27 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     expect(absCopyBtn?.getAttribute("data-copied")).toBe("true");
   });
 
-  it("preserves single line breaks in chat messages by default and keeps CommonMark soft breaks when disabled", () => {
+  it("keeps unlinked quotes in place with full text and limits the shared quote style to chat", () => {
+    const body = "First\n\n> **One**\n>\n> Two\n\nLast";
+    const { container, rerender } = render(<MessageBody body={body} members={members} />);
+    const quote = container.querySelector("blockquote.quote-surface.chat-quote")!;
+    expect(quote.querySelectorAll("p")).toHaveLength(2);
+    expect(quote.querySelector("strong")).toBeTruthy();
+    expect(quote.previousElementSibling?.textContent).toBe("First");
+    expect(quote.nextElementSibling?.textContent).toBe("Last");
+    expect(quote.querySelector("button")).toBeNull();
+    rerender(<MessageBody body={body} members={members} variant="document" />);
+    expect(container.querySelector("blockquote")).toBeTruthy();
+    expect(container.querySelector(".quote-surface")).toBeNull();
+  });
+
+  it("preserves single line breaks in chat messages by default and keeps CommonMark soft breaks in documents", () => {
     const body = "Line one\nLine two\nLine three";
     const { container: chatContainer } = render(<MessageBody body={body} members={members} selfID={lisi.id} />);
     expect(chatContainer.querySelectorAll("p br").length).toBe(2);
 
     const { container: docContainer } = render(
-      <MessageBody body={body} members={members} selfID={lisi.id} preserveLineBreaks={false} />,
+      <MessageBody body={body} members={members} selfID={lisi.id} variant="document" />,
     );
     expect(docContainer.querySelectorAll("p br").length).toBe(0);
   });

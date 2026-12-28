@@ -1,3 +1,4 @@
+import { stripMarkdownPreview } from "../markdownPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCheck, Loader2, MessageSquare, PanelRight, Square } from "lucide-react";
@@ -5,7 +6,6 @@ import {
   activityIsWarning,
   activityLabel,
   formatClock,
-  stripMarkdownPreview,
   type AgentReadProgress,
   type BootstrapData,
   type Member,
