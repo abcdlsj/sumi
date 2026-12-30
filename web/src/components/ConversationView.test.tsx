@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, formatClock, type BootstrapData, type Conversation, type Member, type Message } from "../api";
+import { api, formatClock, formatDay, type BootstrapData, type Conversation, type Member, type Message } from "../api";
 import { clearAllDraftsForTests, readAllDrafts, restoreDrafts } from "../drafts";
 import { clearOutboxForTests, listOutboxMessages } from "../outbox";
 import { applySpellCheck, clearPreferencesForTests, writeSpellCheck } from "../preferences";
@@ -252,11 +252,45 @@ describe("message stream", () => {
     await screen.findByText("after");
 
     expect(screen.queryByRole("button", { name: /updates/ })).toBeNull();
-    expect(screen.getByText("Lin ran schedule hourly-check")).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: /ran schedule hourly-check/ });
+    const summary = screen.getByText("Lin ran schedule hourly-check");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText(`4\u00d7 \u00b7 ${formatClock(messages[1].created_at)}\u2013${formatClock(messages[4].created_at)}`)).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByText(/ran schedule hourly-check/)).toHaveLength(5);
     const divider = screen.getByText("New messages");
     expect(divider.compareDocumentPosition(screen.getByText("after")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(divider.compareDocumentPosition(screen.getByText(/ran schedule/)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(divider.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("groups consecutive schedule firings across days into one disclosure with per-day detail", async () => {
+    const fired = (seq: number, day: number, hour: number): Message => ({
+      ...msg(seq, lin, ""),
+      kind: "system",
+      action_kind: "schedule_fired",
+      payload_json: JSON.stringify({ schedule_id: "sc-1", name: "hourly-check" }),
+      created_at: new Date(2026, 10, day, hour).toISOString(),
+    });
+    messages = [
+      { ...msg(1, sam, "hello"), created_at: "2026-11-18T10:00:00.000Z" },
+      fired(2, 19, 9),
+      fired(3, 19, 10),
+      fired(4, 20, 9),
+      fired(5, 20, 10),
+      { ...msg(6, sam, "after"), created_at: "2026-11-20T11:00:00.000Z" },
+    ];
+    renderView();
+    await screen.findByText("after");
+
+    const toggle = screen.getByRole("button", { name: /4×/ });
+    expect(screen.getAllByRole("button", { name: /ran schedule/ })).toHaveLength(1);
+    expect(screen.getByText(/Nov 19–Nov 20/)).toBeTruthy();
+    fireEvent.click(toggle);
+
+    expect(screen.getByText(formatDay(messages[1].created_at))).toBeTruthy();
+    expect(screen.getByText(formatDay(messages[3].created_at))).toBeTruthy();
+    expect(screen.getAllByText(/^2× · /)).toHaveLength(2);
   });
 
   it("lists different schedules as separate lines inside the updates disclosure", async () => {

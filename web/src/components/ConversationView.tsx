@@ -402,6 +402,29 @@ export function collapseRepeats(items: Message[]): ActionLine[] {
   return lines;
 }
 
+function formatActionDay(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString("en-US", opts);
+}
+
+function actionSpan(first: Message, last: Message): string {
+  if (first.id === last.id) return formatClock(last.created_at);
+  if (sameDay(first.created_at, last.created_at)) {
+    return `${formatClock(first.created_at)}–${formatClock(last.created_at)}`;
+  }
+  return `${formatActionDay(first.created_at)}–${formatActionDay(last.created_at)}`;
+}
+
+function actionRange(first: Message, last: Message, count: number): string {
+  if (count > 1 && !sameDay(first.created_at, last.created_at)) {
+    return `${count}× · ${formatActionDay(first.created_at)}–${formatActionDay(last.created_at)}`;
+  }
+  return count > 1 ? `${count}× · ${formatClock(first.created_at)}–${formatClock(last.created_at)}` : formatClock(last.created_at);
+}
+
 function ActionLineText({ line }: { line: ActionLine }) {
   const { first, last, count } = line;
   return (
@@ -410,58 +433,82 @@ function ActionLineText({ line }: { line: ActionLine }) {
         {first.author_display_name} {describeAction(last.action_kind, last.payload_json) ?? last.body_markdown}
       </span>
       <span title={count > 1 ? `${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}` : formatTimestamp(last.created_at)} className="shrink-0">
-        {count > 1 ? `${count}× · ${formatClock(first.created_at)}–${formatClock(last.created_at)}` : formatClock(last.created_at)}
+        {actionRange(first, last, count)}
       </span>
     </>
   );
 }
 
+function groupByDay(items: Message[]): Message[][] {
+  const groups: Message[][] = [];
+  for (const item of items) {
+    const current = groups[groups.length - 1];
+    if (current && sameDay(current[0].created_at, item.created_at)) current.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
+
+/** Consecutive system events form one quiet disclosure, with per-day detail when expanded. */
 function ActionMessageGroup({ items }: { items: Message[] }) {
   const [open, setOpen] = useState(false);
   const lines = collapseRepeats(items);
-  if (lines.length === 1) {
-    return (
-      <div className="px-3.5 md:px-6 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
-        <span className="flex-1 min-w-3 h-px bg-line" />
-        <ActionLineText line={lines[0]} />
-        <span className="flex-1 min-w-3 h-px bg-line" />
-      </div>
-    );
-  }
+  const first = items[0];
+  const last = items[items.length - 1];
   const authors = Array.from(new Set(items.map((m) => m.author_display_name).filter(Boolean)));
   const summaryAuthors = authors.slice(0, 3).join(", ") + (authors.length > 3 ? ` +${authors.length - 3}` : "");
-  const lastAt = items[items.length - 1]?.created_at;
+
+  const dayGroups = groupByDay(items);
+  const spansDays = dayGroups.length > 1;
+  const detailGroups = dayGroups.map((dayItems) => ({
+    day: dayItems[0].created_at,
+    // A single-day repeat expands to every firing; multi-day runs stay summarized per day.
+    lines:
+      lines.length === 1 && !spansDays
+        ? dayItems.map((m) => ({ first: m, last: m, count: 1 }))
+        : collapseRepeats(dayItems),
+  }));
+
   return (
-    <div className="px-6 pt-2">
-      <div className="flex items-center justify-center gap-2">
-        <span className="flex-1 min-w-3 h-px bg-line" />
+    <div className="px-2 md:px-5 py-1">
+      <div className="ml-[47px]">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
+          className="-ml-2 h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
         >
-          <span className="truncate">
-            {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
-          </span>
-          {lastAt && (
-            <span title={formatTimestamp(lastAt)} className="shrink-0">
-              {formatClock(lastAt)}
-            </span>
-          )}
           <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+          {lines.length === 1 ? (
+            <ActionLineText line={{ first, last, count: items.length }} />
+          ) : (
+            <>
+              <span className="min-w-0 truncate">
+                {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
+              </span>
+              <span title={`${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}`} className="shrink-0">
+                {actionSpan(first, last)}
+              </span>
+            </>
+          )}
         </button>
-        <span className="flex-1 min-w-3 h-px bg-line" />
+        {open && (
+          <div className="mt-1 ml-[5px] pl-4 border-l border-line flex flex-col gap-2 animate-fade-in">
+            {detailGroups.map((group) => (
+              <div key={group.day} className="flex flex-col gap-0.5">
+                {detailGroups.length > 1 && (
+                  <div className="font-mono text-caption text-fg-4">{formatDay(group.day)}</div>
+                )}
+                {group.lines.map((line) => (
+                  <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
+                    <ActionLineText line={line} />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-      {open && (
-        <div className="pt-1 pb-1 flex flex-col items-center gap-0.5 animate-fade-in">
-          {lines.map((line) => (
-            <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
-              <ActionLineText line={line} />
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -499,13 +546,12 @@ function buildStreamEntries(messages: Message[], newSeq: number): StreamEntry[] 
     while (j < messages.length) {
       const next = messages[j];
       if (next.kind === "text" || isActionCardMessage(next)) break;
-      if (!sameDay(run[run.length - 1].created_at, next.created_at)) break;
       if (newSeq > 0 && next.seq === newSeq) break;
       run.push(next);
       j++;
     }
     if (run.length >= 2) {
-      entries.push({ kind: "action_group", key: `ag:${run[0].id}:${run.length}`, items: run, firstIdx: i });
+      entries.push({ kind: "action_group", key: `ag:${run[0].id}`, items: run, firstIdx: i });
     } else {
       entries.push({ kind: "message", msg: m, idx: i });
     }
@@ -516,10 +562,8 @@ function buildStreamEntries(messages: Message[], newSeq: number): StreamEntry[] 
 
 function DayDivider({ iso }: { iso: string }) {
   return (
-    <div className="px-6 pt-5 pb-1 flex items-center gap-2 select-none">
-      <span className="flex-1 min-w-3 h-px bg-line" />
+    <div className="px-6 pt-5 pb-1 flex justify-center select-none">
       <span className="font-mono text-caption text-fg-4 whitespace-nowrap">{formatDay(iso)}</span>
-      <span className="flex-1 min-w-3 h-px bg-line" />
     </div>
   );
 }
@@ -1274,15 +1318,10 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-2 md:px-5 pt-3 pb-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
-          <span className="flex-1 min-w-3 h-px bg-line" />
-          <span className="min-w-0 truncate">
-            {m.author_display_name} {describeAction(m.action_kind, m.payload_json) ?? m.body_markdown}
-          </span>
-          <span title={formatTimestamp(m.created_at)} className="shrink-0">
-            {formatClock(m.created_at)}
-          </span>
-          <span className="flex-1 min-w-3 h-px bg-line" />
+        <div className="msg-row px-2 md:px-5 py-1">
+          <div className="ml-[47px] flex items-center gap-2 font-mono text-caption text-fg-4">
+            <ActionLineText line={{ first: m, last: m, count: 1 }} />
+          </div>
         </div>
       ) : (
         <article
@@ -2560,8 +2599,10 @@ export function ConversationView({
               {streamEntries.map((entry) => {
                 if (entry.kind === "action_group") {
                   const first = entry.items[0];
+                  const last = entry.items[entry.items.length - 1];
                   const prev = messages[entry.firstIdx - 1];
-                  const showDay = !prev || !sameDay(prev.created_at, first.created_at);
+                  // A multi-day group already carries its own date range and per-day labels.
+                  const showDay = sameDay(first.created_at, last.created_at) && (!prev || !sameDay(prev.created_at, first.created_at));
                   const showNew = newSeq > 0 && first.seq === newSeq;
                   return (
                     <div key={entry.key}>
