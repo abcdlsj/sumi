@@ -425,17 +425,37 @@ function actionRange(first: Message, last: Message, count: number): string {
   return count > 1 ? `${count}× · ${formatClock(first.created_at)}–${formatClock(last.created_at)}` : formatClock(last.created_at);
 }
 
+function actionText(m: Message): string {
+  return describeAction(m.action_kind, m.payload_json) ?? m.body_markdown;
+}
+
 function ActionLineText({ line }: { line: ActionLine }) {
   const { first, last, count } = line;
   return (
     <>
       <span className="min-w-0 truncate">
-        {first.author_display_name} {describeAction(last.action_kind, last.payload_json) ?? last.body_markdown}
+        <span className="font-medium text-fg-2">{first.author_display_name}</span>{" "}
+        <span className="text-fg-3">{actionText(last)}</span>
       </span>
-      <span title={count > 1 ? `${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}` : formatTimestamp(last.created_at)} className="shrink-0">
+      <span title={count > 1 ? `${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}` : formatTimestamp(last.created_at)} className="ml-auto shrink-0 pl-3 font-mono text-caption text-fg-4">
         {actionRange(first, last, count)}
       </span>
     </>
+  );
+}
+
+function ActionAvatar({ message, members }: { message: Message; members: Member[] }) {
+  const author = members.find((m) => m.id === message.author_member_id);
+  return (
+    <span className="block w-[35px] shrink-0 pt-0.5">
+      <MemberAvatar
+        id={message.author_member_id}
+        name={message.author_display_name ?? "?"}
+        kind={message.author_kind ?? "human"}
+        size="md"
+        state={author?.agent?.runtime_state}
+      />
+    </span>
   );
 }
 
@@ -450,7 +470,15 @@ function groupByDay(items: Message[]): Message[][] {
 }
 
 /** Consecutive system events form one quiet disclosure, with per-day detail when expanded. */
-function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenChange?: (open: boolean) => void }) {
+function ActionMessageGroup({
+  items,
+  members,
+  onOpenChange,
+}: {
+  items: Message[];
+  members: Member[];
+  onOpenChange?: (open: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const toggle = () => {
     const next = !open;
@@ -462,58 +490,75 @@ function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenC
   const last = items[items.length - 1];
   const authors = Array.from(new Set(items.map((m) => m.author_display_name).filter(Boolean)));
   const summaryAuthors = authors.slice(0, 3).join(", ") + (authors.length > 3 ? ` +${authors.length - 3}` : "");
-
+  const sameEvent = lines.length === 1;
   const dayGroups = groupByDay(items);
   const spansDays = dayGroups.length > 1;
   const detailGroups = dayGroups.map((dayItems) => ({
     day: dayItems[0].created_at,
-    // A single-day repeat expands to every firing; multi-day runs stay summarized per day.
+    // A single-day repeat expands to firing times; multi-day runs stay summarized per day.
     lines:
-      lines.length === 1 && !spansDays
+      sameEvent && !spansDays
         ? dayItems.map((m) => ({ first: m, last: m, count: 1 }))
         : collapseRepeats(dayItems),
   }));
 
   return (
-    <div className="px-2 md:px-5 py-1">
-      <div className="ml-[47px]">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={toggle}
-          className="-ml-2 h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
-        >
-          <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          {lines.length === 1 ? (
-            <ActionLineText line={{ first, last, count: items.length }} />
+    <div className="msg-row">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="w-full px-2 md:px-5 py-1 flex items-start gap-3 text-left hover:bg-hover/60 transition-colors"
+      >
+        <ActionAvatar message={first} members={members} />
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 min-h-[21px]">
+          {sameEvent ? (
+            <>
+              <span className="shrink-0 text-[length:var(--msg-font-size)] leading-[1.4] font-bold text-fg">
+                {first.author_display_name}
+              </span>
+              <span className="min-w-0 truncate text-footnote text-fg-2">{actionText(last)}</span>
+              <span className="shrink-0 font-mono text-caption text-fg-3">{items.length}×</span>
+            </>
           ) : (
             <>
-              <span className="min-w-0 truncate">
-                {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
-              </span>
-              <span title={`${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}`} className="shrink-0">
-                {actionSpan(first, last)}
-              </span>
+              <span className="shrink-0 text-footnote font-medium text-fg">{lines.length} updates</span>
+              {summaryAuthors && <span className="min-w-0 truncate text-caption text-fg-4">· {summaryAuthors}</span>}
             </>
           )}
-        </button>
-        {open && (
-          <div className="mt-1 ml-[5px] pl-4 border-l border-line flex flex-col gap-2 animate-fade-in">
+          <span className="ml-auto shrink-0 pl-2 flex items-center gap-1.5">
+            <span
+              title={`${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}`}
+              className="font-mono text-caption text-fg-4"
+            >
+              {actionSpan(first, last)}
+            </span>
+            <ChevronRight className={`size-3 text-fg-4 transition-transform ${open ? "rotate-90" : ""}`} />
+          </span>
+        </span>
+      </button>
+      {open && (
+        <div className="px-2 md:px-5 pb-1">
+          <div className="ml-[47px] flex flex-col gap-1 animate-fade-in">
             {detailGroups.map((group) => (
               <div key={group.day} className="flex flex-col gap-0.5">
-                {detailGroups.length > 1 && (
-                  <div className="font-mono text-caption text-fg-4">{formatDay(group.day)}</div>
-                )}
+                {spansDays && <div className="pt-0.5 text-caption text-fg-4">{formatDay(group.day)}</div>}
                 {group.lines.map((line) => (
-                  <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
-                    <ActionLineText line={line} />
+                  <div key={line.first.id} className="flex items-baseline gap-2 min-h-[20px] text-footnote">
+                    {sameEvent ? (
+                      <span className="ml-auto font-mono text-caption text-fg-4">
+                        {spansDays ? actionRange(line.first, line.last, line.count) : formatClock(line.first.created_at)}
+                      </span>
+                    ) : (
+                      <ActionLineText line={line} />
+                    )}
                   </div>
                 ))}
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1323,8 +1368,9 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-2 md:px-5 py-1">
-          <div className="ml-[47px] flex items-center gap-2 font-mono text-caption text-fg-4">
+        <div className="msg-row px-2 md:px-5 py-1 flex items-start gap-3">
+          <ActionAvatar message={m} members={boot.members} />
+          <div className="min-w-0 flex-1 flex items-baseline gap-1.5 min-h-[21px] text-footnote">
             <ActionLineText line={{ first: m, last: m, count: 1 }} />
           </div>
         </div>
@@ -2625,6 +2671,7 @@ export function ConversationView({
                       {showNew && <UnreadDivider />}
                       <ActionMessageGroup
                         items={entry.items}
+                        members={boot.members}
                         onOpenChange={(open) =>
                           setOpenActionGroups((prev) => {
                             const next = new Set(prev);
