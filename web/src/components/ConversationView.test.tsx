@@ -286,6 +286,8 @@ describe("message stream", () => {
     const toggle = screen.getByRole("button", { name: /4×/ });
     expect(screen.getAllByRole("button", { name: /ran schedule/ })).toHaveLength(1);
     expect(screen.getByText(/Nov 19–Nov 20/)).toBeTruthy();
+    // The collapsed group hides its last day label, so the following message restores it.
+    expect(screen.getByText(formatDay(messages[5].created_at))).toBeTruthy();
     fireEvent.click(toggle);
 
     expect(screen.getByText(formatDay(messages[1].created_at))).toBeTruthy();

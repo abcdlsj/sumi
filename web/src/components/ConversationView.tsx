@@ -450,8 +450,13 @@ function groupByDay(items: Message[]): Message[][] {
 }
 
 /** Consecutive system events form one quiet disclosure, with per-day detail when expanded. */
-function ActionMessageGroup({ items }: { items: Message[] }) {
+function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    onOpenChange?.(next);
+  };
   const lines = collapseRepeats(items);
   const first = items[0];
   const last = items[items.length - 1];
@@ -475,7 +480,7 @@ function ActionMessageGroup({ items }: { items: Message[] }) {
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           className="-ml-2 h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
         >
           <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
@@ -1662,6 +1667,7 @@ export function ConversationView({
   const taskInputSpellCheck = useSpellCheckAttr();
   const [reactionPickerMsgID, setReactionPickerMsgID] = useState<string | null>(null);
   const [moreMenuMsgID, setMoreMenuMsgID] = useState<string | null>(null);
+  const [openActionGroups, setOpenActionGroups] = useState<Set<string>>(() => new Set());
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocusNonce, setSearchFocusNonce] = useState(0);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -2596,25 +2602,44 @@ export function ConversationView({
           ) : (
             <div data-message-stream="true" className="pb-7">
               <LoadEarlierButton hasMore={history.hasMore} loading={history.loading} onClick={() => void history.loadEarlier()} />
-              {streamEntries.map((entry) => {
+              {streamEntries.map((entry, entryIdx) => {
+                const prevEntry = entryIdx > 0 ? streamEntries[entryIdx - 1] : undefined;
+                const prevSpansDays =
+                  prevEntry?.kind === "action_group" &&
+                  !sameDay(prevEntry.items[0].created_at, prevEntry.items[prevEntry.items.length - 1].created_at);
+                const prevGroupOpen = prevEntry?.kind === "action_group" && openActionGroups.has(prevEntry.key);
+                // A collapsed multi-day group hides its last day label, so the next entry restores it.
+                const dayAfterGroup = prevSpansDays && !prevGroupOpen;
                 if (entry.kind === "action_group") {
                   const first = entry.items[0];
                   const last = entry.items[entry.items.length - 1];
                   const prev = messages[entry.firstIdx - 1];
                   // A multi-day group already carries its own date range and per-day labels.
-                  const showDay = sameDay(first.created_at, last.created_at) && (!prev || !sameDay(prev.created_at, first.created_at));
+                  const showDay =
+                    sameDay(first.created_at, last.created_at) &&
+                    (!prev || !sameDay(prev.created_at, first.created_at) || dayAfterGroup);
                   const showNew = newSeq > 0 && first.seq === newSeq;
                   return (
                     <div key={entry.key}>
                       {showDay && <DayDivider iso={first.created_at} />}
                       {showNew && <UnreadDivider />}
-                      <ActionMessageGroup items={entry.items} />
+                      <ActionMessageGroup
+                        items={entry.items}
+                        onOpenChange={(open) =>
+                          setOpenActionGroups((prev) => {
+                            const next = new Set(prev);
+                            if (open) next.add(entry.key);
+                            else next.delete(entry.key);
+                            return next;
+                          })
+                        }
+                      />
                     </div>
                   );
                 }
                 const m = entry.msg;
                 const prev = messages[entry.idx - 1];
-                const showDay = !prev || !sameDay(prev.created_at, m.created_at);
+                const showDay = !prev || !sameDay(prev.created_at, m.created_at) || dayAfterGroup;
                 const showNew = newSeq > 0 && m.seq === newSeq;
                 const grouped = !showNew && continuesMessageGroup(prev, m);
                 const creatingTask = creatingTaskOnMsg === m.id;
