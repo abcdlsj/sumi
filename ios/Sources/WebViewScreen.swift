@@ -5,13 +5,18 @@ import SwiftUI
 import UserNotifications
 import WebKit
 
+struct WebLoadError: Equatable {
+    let message: String
+    let autoRetryable: Bool
+}
+
 struct WebViewScreen: View {
     let loadURL: URL?
     let displayURL: URL
     let reloadToken: UUID
     let resumeToken: UUID
     @Binding var isReady: Bool
-    @Binding var loadError: String?
+    @Binding var loadError: WebLoadError?
     let onSwitchServer: () -> Void
     let onReload: () -> Void
 
@@ -38,7 +43,7 @@ private struct SumiWebView: UIViewRepresentable {
     let reloadToken: UUID
     let resumeToken: UUID
     @Binding var isReady: Bool
-    @Binding var loadError: String?
+    @Binding var loadError: WebLoadError?
     let onSwitchServer: () -> Void
     let onReload: () -> Void
 
@@ -196,14 +201,14 @@ private struct SumiWebView: UIViewRepresentable {
         var lastResumeToken: UUID?
         var needsReloadOnResume = false
         @Binding var isReady: Bool
-        @Binding var loadError: String?
+        @Binding var loadError: WebLoadError?
         var onSwitchServer: () -> Void
         var onReload: () -> Void
 
         init(
             serverOrigin: String,
             isReady: Binding<Bool>,
-            loadError: Binding<String?>,
+            loadError: Binding<WebLoadError?>,
             onSwitchServer: @escaping () -> Void,
             onReload: @escaping () -> Void
         ) {
@@ -273,30 +278,49 @@ private struct SumiWebView: UIViewRepresentable {
         /// WebKit builds navigation errors in its network process, which localizes them to the
         /// device language (e.g. Chinese) even though the app UI is English. Map the common
         /// cases to fixed English text instead of using `localizedDescription`.
-        static func loadErrorText(_ error: Error) -> String {
+        static func loadError(for error: Error) -> WebLoadError {
             let nsErr = error as NSError
             switch nsErr.domain {
             case NSURLErrorDomain:
                 switch nsErr.code {
-                case NSURLErrorTimedOut: return "The request timed out."
-                case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Server not found."
-                case NSURLErrorCannotConnectToHost: return "Could not connect to the server."
-                case NSURLErrorNetworkConnectionLost: return "The network connection was lost."
-                case NSURLErrorNotConnectedToInternet: return "No internet connection."
+                case NSURLErrorTimedOut:
+                    return WebLoadError(message: "The request timed out.", autoRetryable: false)
+                case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+                    return WebLoadError(message: "Server not found.", autoRetryable: false)
+                case NSURLErrorCannotConnectToHost:
+                    return WebLoadError(message: "Could not connect to the server.", autoRetryable: true)
+                case NSURLErrorNetworkConnectionLost:
+                    return WebLoadError(message: "The network connection was lost.", autoRetryable: true)
+                case NSURLErrorNotConnectedToInternet:
+                    return WebLoadError(message: "No internet connection.", autoRetryable: false)
                 case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
                      NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateNotYetValid,
                      NSURLErrorServerCertificateHasUnknownRoot:
-                    return "A secure connection to the server could not be made."
+                    return WebLoadError(message: "A secure connection to the server could not be made.", autoRetryable: false)
                 case NSURLErrorBadServerResponse, NSURLErrorCannotParseResponse, NSURLErrorZeroByteResource:
-                    return "The server sent an invalid response."
-                default: return "Network error (\(nsErr.code))."
+                    return WebLoadError(message: "The server sent an invalid response.", autoRetryable: true)
+                default:
+                    return WebLoadError(message: "Network error (\(nsErr.code)).", autoRetryable: true)
                 }
             case "WebKitErrorDomain":
-                return "The page could not be loaded (WebKit \(nsErr.code))."
+                return WebLoadError(message: "The page could not be loaded (WebKit \(nsErr.code)).", autoRetryable: true)
             case NSPOSIXErrorDomain:
-                return "Network error (POSIX \(nsErr.code))."
+                return WebLoadError(message: "Network error (POSIX \(nsErr.code)).", autoRetryable: true)
             default:
-                return "Connection failed (\(nsErr.domain) \(nsErr.code))."
+                return WebLoadError(message: "Connection failed (\(nsErr.domain) \(nsErr.code)).", autoRetryable: true)
+            }
+        }
+
+        static func proxyError(_ code: String, statusCode: Int) -> WebLoadError {
+            switch code {
+            case "peer_offline":
+                return WebLoadError(message: "Server appears offline or asleep on your Tailnet.", autoRetryable: false)
+            case "dial_timeout":
+                return WebLoadError(message: "Timed out reaching the server over Tailnet.", autoRetryable: false)
+            case "connection_refused":
+                return WebLoadError(message: "Host is reachable, but Sumi server is not running.", autoRetryable: false)
+            default:
+                return WebLoadError(message: "Server returned HTTP \(statusCode)", autoRetryable: true)
             }
         }
 
@@ -319,14 +343,14 @@ private struct SumiWebView: UIViewRepresentable {
             if Self.shouldIgnoreNavigationError(error) {
                 return
             }
-            loadError = Self.loadErrorText(error)
+            loadError = Self.loadError(for: error)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             if Self.shouldIgnoreNavigationError(error) {
                 return
             }
-            loadError = Self.loadErrorText(error)
+            loadError = Self.loadError(for: error)
         }
 
         func webView(
@@ -338,7 +362,11 @@ private struct SumiWebView: UIViewRepresentable {
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 500 {
                 self.isReady = false
-                self.loadError = "Server returned HTTP \(http.statusCode)"
+                if let code = http.value(forHTTPHeaderField: "X-Sumi-Proxy-Error"), !code.isEmpty {
+                    self.loadError = Self.proxyError(code, statusCode: http.statusCode)
+                } else {
+                    self.loadError = WebLoadError(message: "Server returned HTTP \(http.statusCode)", autoRetryable: true)
+                }
                 decisionHandler(.cancel)
                 return
             }

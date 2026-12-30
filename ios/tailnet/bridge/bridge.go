@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"tailscale.com/client/local"
@@ -33,6 +34,22 @@ const (
 	StateNeedsLogin = "needs_login"
 	StateRunning    = "running"
 	StateError      = "error"
+
+	defaultTSNetDialTimeout       = 10 * time.Second
+	defaultOfflinePeerDialTimeout = 3 * time.Second
+	defaultRecoveryProbeTimeout   = 4 * time.Second
+	defaultRestartCooldown        = 20 * time.Second
+
+	proxyErrorHeader            = "X-Sumi-Proxy-Error"
+	proxyErrorPeerOffline       = "peer_offline"
+	proxyErrorDialTimeout       = "dial_timeout"
+	proxyErrorConnectionRefused = "connection_refused"
+	proxyErrorGeneric           = "proxy_error"
+)
+
+var (
+	errTargetPeerOffline   = errors.New("tailnet peer is offline")
+	errUpstreamDialTimeout = errors.New("timed out connecting to upstream over tailnet")
 )
 
 // StartupMetrics records timing and route diagnostics for the current Tailnet session.
@@ -123,6 +140,14 @@ type Manager struct {
 	// Recovery state for self-healing defunct tsnet sockets after suspension or network drops.
 	recovering    bool
 	lastRecoverAt time.Time
+	lastRestartAt time.Time
+
+	// Optional overrides for deterministic unit tests.
+	peerOfflineCheck               func(ctx context.Context, host string) bool
+	tsnetDialTimeoutOverride       time.Duration
+	offlinePeerDialTimeoutOverride time.Duration
+	recoveryProbeTimeoutOverride   time.Duration
+	restartCooldownOverride        time.Duration
 
 	// Direct-race state: when the target is directly reachable (e.g. home Wi-Fi or system VPN),
 	// traffic bypasses tsnet startup latency while tsnet warms up in the background as failover.
@@ -505,6 +530,7 @@ func (m *Manager) Stop() error {
 	m.directRaced = ""
 	m.recovering = false
 	m.lastRecoverAt = time.Time{}
+	m.lastRestartAt = time.Time{}
 	m.status = Status{State: StateStopped}
 	m.broadcastLocked()
 	m.mu.Unlock()
@@ -674,6 +700,154 @@ func (m *Manager) triggerRecovery(gen uint64, force bool) bool {
 	return true
 }
 
+func (m *Manager) tsnetDialTimeout() time.Duration {
+	m.mu.RLock()
+	d := m.tsnetDialTimeoutOverride
+	m.mu.RUnlock()
+	if d > 0 {
+		return d
+	}
+	return defaultTSNetDialTimeout
+}
+
+func (m *Manager) offlinePeerDialTimeout() time.Duration {
+	m.mu.RLock()
+	d := m.offlinePeerDialTimeoutOverride
+	m.mu.RUnlock()
+	if d > 0 {
+		return d
+	}
+	return defaultOfflinePeerDialTimeout
+}
+
+func (m *Manager) recoveryProbeTimeout() time.Duration {
+	m.mu.RLock()
+	d := m.recoveryProbeTimeoutOverride
+	m.mu.RUnlock()
+	if d > 0 {
+		return d
+	}
+	return defaultRecoveryProbeTimeout
+}
+
+func (m *Manager) restartCooldown() time.Duration {
+	m.mu.RLock()
+	d := m.restartCooldownOverride
+	m.mu.RUnlock()
+	if d > 0 {
+		return d
+	}
+	return defaultRestartCooldown
+}
+
+func isConnectionRefused(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "connection refused")
+}
+
+func normalizeHostForPeerLookup(raw string) string {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return ""
+	}
+	if parsedHost, _, err := net.SplitHostPort(h); err == nil {
+		h = parsedHost
+	}
+	h = strings.TrimPrefix(strings.TrimSuffix(h, "]"), "[")
+	h = strings.TrimSuffix(h, ".")
+	return strings.ToLower(h)
+}
+
+// isPeerOfflineInStatus returns true only when at least one Tailscale peer matches host
+// and every matching peer is reported offline.
+func isPeerOfflineInStatus(st *ipnstate.Status, host string) bool {
+	host = normalizeHostForPeerLookup(host)
+	if st == nil || host == "" {
+		return false
+	}
+	isShortName := !strings.Contains(host, ".") && !strings.Contains(host, ":")
+	matched := false
+	for _, peer := range st.Peer {
+		if peer == nil {
+			continue
+		}
+		peerMatch := false
+		dnsName := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(peer.DNSName), "."))
+		if dnsName != "" && dnsName == host {
+			peerMatch = true
+		} else if isShortName {
+			if strings.EqualFold(strings.TrimSpace(peer.HostName), host) {
+				peerMatch = true
+			} else if dnsName != "" {
+				if first, _, ok := strings.Cut(dnsName, "."); ok && first == host {
+					peerMatch = true
+				}
+			}
+		} else {
+			for _, addr := range peer.TailscaleIPs {
+				if strings.EqualFold(addr.String(), host) {
+					peerMatch = true
+					break
+				}
+			}
+		}
+		if !peerMatch {
+			continue
+		}
+		if peer.Online {
+			return false
+		}
+		matched = true
+	}
+	return matched
+}
+
+func (m *Manager) isTargetPeerOffline(ctx context.Context, host string) bool {
+	host = normalizeHostForPeerLookup(host)
+	if host == "" {
+		return false
+	}
+	m.mu.RLock()
+	hook := m.peerOfflineCheck
+	lc := m.lc
+	m.mu.RUnlock()
+	if hook != nil {
+		return hook(ctx, host)
+	}
+	if lc == nil {
+		return false
+	}
+	base := ctx
+	if base == nil {
+		base = context.Background()
+	}
+	qctx, cancel := context.WithTimeout(base, 500*time.Millisecond)
+	st, err := lc.Status(qctx)
+	cancel()
+	if err != nil || st == nil {
+		return false
+	}
+	return isPeerOfflineInStatus(st, host)
+}
+
+func classifyProxyError(err error) (string, int) {
+	switch {
+	case errors.Is(err, errTargetPeerOffline):
+		return proxyErrorPeerOffline, http.StatusServiceUnavailable
+	case errors.Is(err, errUpstreamDialTimeout), errors.Is(err, context.DeadlineExceeded):
+		return proxyErrorDialTimeout, http.StatusGatewayTimeout
+	case isConnectionRefused(err):
+		return proxyErrorConnectionRefused, http.StatusBadGateway
+	default:
+		return proxyErrorGeneric, http.StatusBadGateway
+	}
+}
+
 // verifyAndRecoverUpstream probes the upstream server after foreground resume or dial failure.
 // If the probe succeeds, a warm keep-alive connection is ready for WKWebView;
 // if it fails while tsnet claims Running (defunct UDP/DERP sockets after iOS suspension),
@@ -687,7 +861,7 @@ func (m *Manager) verifyAndRecoverUpstream(gen uint64, watchCtx context.Context,
 	}()
 
 	probeBase := context.WithValue(watchCtx, recoveryProbeKey{}, true)
-	ctx, cancel := context.WithTimeout(probeBase, 2500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(probeBase, m.recoveryProbeTimeout())
 	defer cancel()
 
 	probeURL := *target
@@ -704,12 +878,23 @@ func (m *Manager) verifyAndRecoverUpstream(gen uint64, watchCtx context.Context,
 	if watchCtx.Err() != nil {
 		return
 	}
+	if isConnectionRefused(err) {
+		return
+	}
+	if m.isTargetPeerOffline(watchCtx, target.Hostname()) {
+		return
+	}
 
 	m.mu.Lock()
 	if m.startGen != gen || m.starting || m.srv == nil || m.directOK || m.stateDir == "" {
 		m.mu.Unlock()
 		return
 	}
+	if !m.lastRestartAt.IsZero() && time.Since(m.lastRestartAt) < m.restartCooldown() {
+		m.mu.Unlock()
+		return
+	}
+	m.lastRestartAt = time.Now()
 	oldSrv := m.srv
 	oldCancel := m.cancelWatch
 	stateDir := m.stateDir
@@ -787,7 +972,13 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 		}
 
 		if state == StateRunning && (srv != nil || tsDial != nil) {
-			dialCtx, cancelDial := mergeDialContext(ctx, watchCtx)
+			baseDialCtx, cancelBase := mergeDialContext(ctx, watchCtx)
+			peerOffline := !isRecoveryProbe(ctx) && m.isTargetPeerOffline(baseDialCtx, addr)
+			dialTimeout := m.tsnetDialTimeout()
+			if peerOffline {
+				dialTimeout = m.offlinePeerDialTimeout()
+			}
+			dialCtx, cancelDial := context.WithTimeout(baseDialCtx, dialTimeout)
 			var conn net.Conn
 			var err error
 			if tsDial != nil {
@@ -795,7 +986,9 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 			} else {
 				conn, err = srv.Dial(dialCtx, network, addr)
 			}
+			dialTimedOut := dialCtx.Err() == context.DeadlineExceeded && baseDialCtx.Err() == nil
 			cancelDial()
+			cancelBase()
 			if err == nil {
 				return conn, nil
 			}
@@ -814,6 +1007,12 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 			if restarting {
 				continue
 			}
+			if isConnectionRefused(err) {
+				return nil, err
+			}
+			if peerOffline || m.isTargetPeerOffline(ctx, addr) {
+				return nil, fmt.Errorf("%w: %v", errTargetPeerOffline, err)
+			}
 			// If a dial fails while tsnet claims Running, trigger/await a recovery probe once
 			// so transient defunct sockets after iOS suspension heal transparently instead of 502.
 			if !waitedRecovery && m.triggerRecovery(gen, false) {
@@ -829,6 +1028,9 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 						break
 					}
 					if !stillProbing {
+						if dialTimedOut {
+							return nil, fmt.Errorf("%w: %v", errUpstreamDialTimeout, err)
+						}
 						return nil, err
 					}
 					select {
@@ -838,6 +1040,9 @@ func (m *Manager) dialUpstream(ctx context.Context, network, addr string) (net.C
 					}
 				}
 				continue
+			}
+			if dialTimedOut {
+				return nil, fmt.Errorf("%w: %v", errUpstreamDialTimeout, err)
 			}
 			return nil, err
 		}
@@ -1202,8 +1407,11 @@ func (m *Manager) prewarmTarget(target *url.URL, transport *http.Transport) {
 	m.prewarmed = key
 	m.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), recoveryProbeKey{}, true), 4*time.Second)
 	defer cancel()
+	if m.isTargetPeerOffline(ctx, target.Hostname()) {
+		return
+	}
 
 	probeURL := *target
 	probeURL.Path = singleJoiningSlash(target.Path, "/api/v1/health")
@@ -1374,8 +1582,10 @@ func (m *Manager) newProxyServer(dial dialFunc) (*http.Server, *http.Transport) 
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			code, status := classifyProxyError(err)
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.WriteHeader(http.StatusBadGateway)
+			w.Header().Set(proxyErrorHeader, code)
+			w.WriteHeader(status)
 			_, _ = fmt.Fprintf(w, "tailnet proxy error: %v", err)
 		},
 	}

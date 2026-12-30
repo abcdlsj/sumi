@@ -6,18 +6,17 @@ struct ContentView: View {
     let foregroundResumeToken: UUID
     @State private var showSwitcher = false
     @State private var webReady = false
-    @State private var webError: String?
+    @State private var webError: WebLoadError?
     @State private var webReloadToken = UUID()
     @State private var webResumeToken = UUID()
     @State private var autoRetryCount = 0
     @State private var autoRetryTask: Task<Void, Never>?
     @State private var resumeTask: Task<Void, Never>?
 
-    private static let maxAutoRetries = 3
+    private static let maxAutoRetries = 2
     private static let autoRetryDelaysNs: [UInt64] = [
         800_000_000,
         1_600_000_000,
-        3_000_000_000,
     ]
 
     private var showLaunchOverlay: Bool {
@@ -90,8 +89,8 @@ struct ContentView: View {
             }
         }
         .onChange(of: webError) { err in
-            guard err != nil, store.activeURL != nil else { return }
-            handleWebLoadError()
+            guard let err, store.activeURL != nil else { return }
+            handleWebLoadError(err)
         }
         .onChange(of: tailnet.enabled) { _ in
             cancelAutoRetry()
@@ -132,7 +131,7 @@ struct ContentView: View {
         autoRetryTask = nil
     }
 
-    private func handleWebLoadError() {
+    private func handleWebLoadError(_ error: WebLoadError) {
         // If Built-in Tailnet is still starting or recovering, keep the smooth connecting
         // state instead of flashing a red failure card; onChange(tailnet.status.isReady)
         // will reload automatically the moment the tunnel comes up.
@@ -140,6 +139,7 @@ struct ContentView: View {
             webError = nil
             return
         }
+        guard error.autoRetryable else { return }
         guard autoRetryCount < Self.maxAutoRetries else { return }
 
         let delayNs = Self.autoRetryDelaysNs[min(autoRetryCount, Self.autoRetryDelaysNs.count - 1)]
@@ -215,7 +215,7 @@ private struct LaunchOverlayView: View {
     let displayURL: URL
     @ObservedObject var store: ServerStore
     @ObservedObject var tailnet: TailnetManager
-    let webError: String?
+    let webError: WebLoadError?
     let onRetry: () -> Void
     let onSwitchServer: () -> Void
 
@@ -228,7 +228,7 @@ private struct LaunchOverlayView: View {
 
     private var activeError: String? {
         if needsLogin { return nil }
-        return store.tailnetPrepError ?? webError
+        return store.tailnetPrepError ?? webError?.message
     }
 
     private var isConnecting: Bool {
@@ -580,17 +580,32 @@ private struct LaunchOverlayView: View {
                 }
             }
         } else if showSlowFallback {
-            Button(action: onSwitchServer) {
-                Text("Switch server")
-                    .font(SumiFont.ui(15, weight: .medium))
-                    .foregroundStyle(SumiTheme.fgSecondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(SumiTheme.line, lineWidth: 1)
-                    )
+            HStack(spacing: 10) {
+                Button(action: onSwitchServer) {
+                    Text("Switch server")
+                        .font(SumiFont.ui(15, weight: .medium))
+                        .foregroundStyle(SumiTheme.fgSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(SumiTheme.line, lineWidth: 1)
+                        )
+                }
+
+                Button(action: onRetry) {
+                    Text("Retry")
+                        .font(SumiFont.ui(15, weight: .medium))
+                        .foregroundStyle(SumiTheme.fg)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(SumiTheme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(SumiTheme.lineStrong, lineWidth: 1)
+                        )
+                }
             }
             .transition(.opacity)
         } else {

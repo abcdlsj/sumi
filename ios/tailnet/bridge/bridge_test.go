@@ -8,15 +8,18 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/types/key"
 )
 
 func TestRewriteSetCookie(t *testing.T) {
@@ -684,5 +687,208 @@ func TestDialUpstreamUnblocksHungDialWhenWatchCtxCancels(t *testing.T) {
 	}
 	if attempts.Load() < 2 {
 		t.Fatalf("expected dialUpstream to retry after watchCtx cancel, attempts=%d", attempts.Load())
+	}
+}
+
+func TestIsPeerOfflineInStatus(t *testing.T) {
+	kOffline := key.NewNode().Public()
+	kDupOffline := key.NewNode().Public()
+	kDupOnline := key.NewNode().Public()
+	st := &ipnstate.Status{
+		Peer: map[key.NodePublic]*ipnstate.PeerStatus{
+			kOffline: {
+				HostName:     "bilibili",
+				DNSName:      "bilibili.tail3d6e0.ts.net.",
+				TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.82.34.26")},
+				Online:       false,
+			},
+			kDupOffline: {
+				HostName: "workbox",
+				DNSName:  "workbox-1.tail3d6e0.ts.net.",
+				Online:   false,
+			},
+			kDupOnline: {
+				HostName: "workbox",
+				DNSName:  "workbox-2.tail3d6e0.ts.net.",
+				Online:   true,
+			},
+		},
+	}
+
+	if !isPeerOfflineInStatus(st, "bilibili.tail3d6e0.ts.net:8087") {
+		t.Fatal("expected FQDN with port to match offline peer")
+	}
+	if !isPeerOfflineInStatus(st, "bilibili") {
+		t.Fatal("expected short hostname to match offline peer")
+	}
+	if !isPeerOfflineInStatus(st, "100.82.34.26:8087") {
+		t.Fatal("expected Tailscale IP to match offline peer")
+	}
+	if isPeerOfflineInStatus(st, "workbox") {
+		t.Fatal("expected duplicate short hostname with one online peer to return false")
+	}
+	if isPeerOfflineInStatus(st, "192.168.1.50:8087") {
+		t.Fatal("expected unknown non-tailnet host to return false")
+	}
+}
+
+func TestDialUpstreamFailsFastWhenPeerOfflineWithoutRecovery(t *testing.T) {
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	defer cancelWatch()
+
+	var dialCalls atomic.Int32
+	mgr.mu.Lock()
+	mgr.startGen = 1
+	mgr.watchCtx = watchCtx
+	mgr.cancelWatch = cancelWatch
+	mgr.status.State = StateRunning
+	mgr.tsnetDialTimeoutOverride = 2 * time.Second
+	mgr.offlinePeerDialTimeoutOverride = 120 * time.Millisecond
+	mgr.peerOfflineCheck = func(_ context.Context, host string) bool {
+		return host == "bilibili.tail3d6e0.ts.net"
+	}
+	mgr.dialTSNet = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dialCalls.Add(1)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	mgr.mu.Unlock()
+
+	proxyURL, err := mgr.startProxyOnly(0, mgr.dialUpstream)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	if res := mgr.SetTarget("https://bilibili.tail3d6e0.ts.net:8087"); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	start := time.Now()
+	resp, err := http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("GET via proxy: %v", err)
+	}
+	_ = resp.Body.Close()
+	elapsed := time.Since(start)
+
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for offline peer, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get(proxyErrorHeader); got != proxyErrorPeerOffline {
+		t.Fatalf("expected %s=%q, got %q", proxyErrorHeader, proxyErrorPeerOffline, got)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("expected fast fail using offline timeout, took %v", elapsed)
+	}
+	if dialCalls.Load() != 1 {
+		t.Fatalf("expected single dial without recovery probe loop, got %d", dialCalls.Load())
+	}
+	mgr.mu.RLock()
+	recoveredAt := mgr.lastRecoverAt
+	mgr.mu.RUnlock()
+	if !recoveredAt.IsZero() {
+		t.Fatalf("expected no recovery probe triggered for offline peer, got lastRecoverAt=%v", recoveredAt)
+	}
+}
+
+func TestDialUpstreamTimesOutAndSurfacesDialTimeoutHeader(t *testing.T) {
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	defer cancelWatch()
+
+	mgr.mu.Lock()
+	mgr.startGen = 1
+	mgr.watchCtx = watchCtx
+	mgr.cancelWatch = cancelWatch
+	mgr.status.State = StateRunning
+	mgr.tsnetDialTimeoutOverride = 120 * time.Millisecond
+	mgr.recoveryProbeTimeoutOverride = 100 * time.Millisecond
+	mgr.dialTSNet = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	mgr.mu.Unlock()
+
+	proxyURL, err := mgr.startProxyOnly(0, mgr.dialUpstream)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	if res := mgr.SetTarget("https://bilibili.tail3d6e0.ts.net:8087"); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+
+	start := time.Now()
+	resp, err := http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("GET via proxy: %v", err)
+	}
+	_ = resp.Body.Close()
+	elapsed := time.Since(start)
+
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("expected 504 for dial timeout, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get(proxyErrorHeader); got != proxyErrorDialTimeout {
+		t.Fatalf("expected %s=%q, got %q", proxyErrorHeader, proxyErrorDialTimeout, got)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected bounded dial timeout, took %v", elapsed)
+	}
+}
+
+func TestDialUpstreamConnectionRefusedSkipsRecovery(t *testing.T) {
+	mgr := NewManager()
+	defer func() { _ = mgr.Stop() }()
+
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	defer cancelWatch()
+
+	var dialCalls atomic.Int32
+	mgr.mu.Lock()
+	mgr.startGen = 1
+	mgr.watchCtx = watchCtx
+	mgr.cancelWatch = cancelWatch
+	mgr.status.State = StateRunning
+	mgr.dialTSNet = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dialCalls.Add(1)
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	}
+	mgr.mu.Unlock()
+
+	proxyURL, err := mgr.startProxyOnly(0, mgr.dialUpstream)
+	if err != nil {
+		t.Fatalf("startProxyOnly: %v", err)
+	}
+	if res := mgr.SetTarget("https://bilibili.tail3d6e0.ts.net:8087"); !res.OK {
+		t.Fatalf("SetTarget: %+v", res)
+	}
+	// Reset counter after any background prewarm from SetTarget.
+	time.Sleep(20 * time.Millisecond)
+	dialCalls.Store(0)
+
+	resp, err := http.Get(proxyURL + "/")
+	if err != nil {
+		t.Fatalf("GET via proxy: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected 502 for connection refused, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get(proxyErrorHeader); got != proxyErrorConnectionRefused {
+		t.Fatalf("expected %s=%q, got %q", proxyErrorHeader, proxyErrorConnectionRefused, got)
+	}
+	if dialCalls.Load() != 1 {
+		t.Fatalf("expected single dial without recovery probe on ECONNREFUSED, got %d", dialCalls.Load())
+	}
+	mgr.mu.RLock()
+	recoveredAt := mgr.lastRecoverAt
+	mgr.mu.RUnlock()
+	if !recoveredAt.IsZero() {
+		t.Fatalf("expected no recovery probe triggered on ECONNREFUSED, got lastRecoverAt=%v", recoveredAt)
 	}
 }
