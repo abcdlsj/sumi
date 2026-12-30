@@ -546,7 +546,7 @@ function ActionMessageGroup({
                 {group.lines.map((line) => (
                   <div key={line.first.id} className="flex items-baseline gap-2 min-h-[20px] text-footnote">
                     {sameEvent ? (
-                      <span className="ml-auto font-mono text-caption text-fg-4">
+                      <span className={`${spansDays ? "ml-auto " : ""}font-mono text-caption text-fg-4`}>
                         {spansDays ? actionRange(line.first, line.last, line.count) : formatClock(line.first.created_at)}
                       </span>
                     ) : (
