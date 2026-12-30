@@ -11,59 +11,85 @@ import (
 	"github.com/abcdlsj/sumi/internal/store"
 )
 
-// TaskIdleReminderAfter is how long an Agent-owned in_progress / in_review task may go without any
-// activity before Sumi nudges its assignee once. Any later message or status change resets it.
+// Idle continuation: when an Agent goes idle with an in_progress task still assigned to it,
+// Sumi posts a task message and wakes it to continue. The Agent's own activity resets the
+// short settle window; a reminder it ignored backs off to one hour instead of repeating.
+// TaskIdleReminderAfter is kept for compatibility; idle continuation uses the shorter
+// settle and backoff windows below.
 const TaskIdleReminderAfter = 24 * time.Hour
 
-const taskReminderCheckInterval = 10 * time.Minute
+const (
+	taskReminderCheckInterval  = time.Minute
+	taskContinuationSettle     = 2 * time.Minute
+	taskContinuationRetryAfter = time.Hour
+)
 
 type idleTaskCandidate struct {
 	id, spaceID, assigneeID string
 }
 
-// RunTaskIdleReminders posts one task_reminder system message (authored by the assignee, so it only
-// counts toward that Agent's own unread) on each Agent-owned in_progress / in_review task that has
-// been idle for TaskIdleReminderAfter, and wakes the assignee. It never changes task status.
+// RunTaskIdleReminders continues Agent-owned in_progress tasks after the assignee goes idle.
+// It never changes task status. The message is authored by the assignee, so it only counts
+// toward that Agent's own unread.
 func (s *Service) RunTaskIdleReminders(ctx context.Context, now time.Time) (int, error) {
 	if s.store == nil {
 		return 0, nil
 	}
 	now = now.UTC()
 	rows, err := s.store.ReadDB().QueryContext(ctx,
-		`SELECT t.id, t.space_id, t.assignee_member_id, t.updated_at,
-		        COALESCE(lm.created_at, ''), COALESCE(lm.action_kind, '')
+		`SELECT t.id, t.space_id, t.assignee_member_id,
+		        COALESCE(t.updated_at, ''),
+		        COALESCE((SELECT MAX(m.created_at) FROM messages m
+		                  WHERE m.conversation_id = t.conversation_id AND m.deleted_at IS NULL
+		                    AND m.action_kind <> 'task_reminder'), ''),
+		        COALESCE((SELECT MAX(m.created_at) FROM messages m
+		                  WHERE m.conversation_id = t.conversation_id AND m.deleted_at IS NULL
+		                    AND m.action_kind = 'task_reminder'), ''),
+		        COALESCE(a.runtime_state_updated_at, '')
 		 FROM tasks t
 		 JOIN conversations ch ON ch.id = t.channel_id
 		 JOIN members am ON am.id = t.assignee_member_id
-		 LEFT JOIN messages lm ON lm.conversation_id = t.conversation_id
-		   AND lm.seq = (SELECT MAX(m2.seq) FROM messages m2 WHERE m2.conversation_id = t.conversation_id AND m2.deleted_at IS NULL)
-		 WHERE t.status IN ('in_progress', 'in_review')
+		 JOIN agents a ON a.member_id = t.assignee_member_id
+		 WHERE t.status = 'in_progress'
 		   AND am.kind = 'agent' AND am.retired_at IS NULL
-		   AND ch.archived_at IS NULL`,
+		   AND ch.archived_at IS NULL
+		   AND a.runtime_state = 'idle'
+		 ORDER BY t.updated_at ASC`,
 	)
 	if err != nil {
 		return 0, domain.WrapError(domain.CodeInternal, "query idle tasks", err)
 	}
 	var due []idleTaskCandidate
+	remindedAgents := map[string]bool{}
 	for rows.Next() {
 		var c idleTaskCandidate
-		var updatedAt, lastMsgAt, lastAction string
-		if err := rows.Scan(&c.id, &c.spaceID, &c.assigneeID, &updatedAt, &lastMsgAt, &lastAction); err != nil {
+		var updatedAt, lastWorkAt, lastReminderAt, idleSince string
+		if err := rows.Scan(&c.id, &c.spaceID, &c.assigneeID, &updatedAt, &lastWorkAt, &lastReminderAt, &idleSince); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
-		if lastAction == string(domain.ActionTaskReminder) {
-			continue // already reminded; wait for new activity
+		if idleSince != "" && now.Sub(store.ParseTime(idleSince)) < taskContinuationSettle {
+			continue // let the Agent settle after its last turn
 		}
-		last := store.ParseTime(updatedAt)
-		if lastMsgAt != "" {
-			if t := store.ParseTime(lastMsgAt); t.After(last) {
-				last = t
+		last := latestTaskTime(updatedAt, lastWorkAt)
+		if last != "" && now.Sub(store.ParseTime(last)) < taskContinuationSettle {
+			continue // fresh activity; the Agent is already on it
+		}
+		if lastReminderAt != "" {
+			reminded := store.ParseTime(lastReminderAt)
+			wait := taskContinuationRetryAfter
+			if last != "" && store.ParseTime(last).After(reminded) {
+				// It did something after the last nudge; keep the work moving.
+				wait = taskContinuationSettle
+			}
+			if now.Sub(reminded) < wait {
+				continue
 			}
 		}
-		if now.Sub(last) < TaskIdleReminderAfter {
-			continue
+		if remindedAgents[c.assigneeID] {
+			continue // one continuation per Agent per pass
 		}
+		remindedAgents[c.assigneeID] = true
 		due = append(due, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -74,7 +100,7 @@ func (s *Service) RunTaskIdleReminders(ctx context.Context, now time.Time) (int,
 
 	sent := 0
 	for _, c := range due {
-		ok, err := s.remindIdleTask(ctx, c)
+		ok, err := s.remindIdleTask(ctx, c, now)
 		if err != nil {
 			return sent, err
 		}
@@ -85,7 +111,22 @@ func (s *Service) RunTaskIdleReminders(ctx context.Context, now time.Time) (int,
 	return sent, nil
 }
 
-func (s *Service) remindIdleTask(ctx context.Context, c idleTaskCandidate) (bool, error) {
+func latestTaskTime(values ...string) string {
+	latest := ""
+	var latestTime time.Time
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		t := store.ParseTime(v)
+		if latest == "" || t.After(latestTime) {
+			latest, latestTime = v, t
+		}
+	}
+	return latest
+}
+
+func (s *Service) remindIdleTask(ctx context.Context, c idleTaskCandidate, now time.Time) (bool, error) {
 	var events []domain.SpaceEvent
 	var wakes []wakeTarget
 	sent := false
@@ -94,32 +135,38 @@ func (s *Service) remindIdleTask(ctx context.Context, c idleTaskCandidate) (bool
 		if err != nil {
 			return err
 		}
-		if (t.Status != domain.TaskInProgress && t.Status != domain.TaskInReview) || t.AssigneeMemberID != c.assigneeID {
+		if t.Status != domain.TaskInProgress || t.AssigneeMemberID != c.assigneeID {
 			return nil
 		}
 		assignee, err := loadMember(ctx, tx, c.assigneeID)
 		if err != nil || assignee.RetiredAt != nil || assignee.Kind != domain.MemberKindAgent {
 			return nil
 		}
+		var state string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT runtime_state FROM agents WHERE member_id = ?`, assignee.ID,
+		).Scan(&state); err != nil || state != string(domain.RuntimeIdle) {
+			return nil
+		}
 		conv, _, err := ensureTaskConversationTx(ctx, tx, &t)
 		if err != nil {
 			return err
 		}
-		var lastAction string
+		var lastReminderAt string
 		_ = tx.QueryRowContext(ctx,
-			`SELECT COALESCE(action_kind, '') FROM messages WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1`,
+			`SELECT COALESCE(MAX(created_at), '') FROM messages
+			 WHERE conversation_id = ? AND deleted_at IS NULL AND action_kind = 'task_reminder'`,
 			conv.ID,
-		).Scan(&lastAction)
-		if lastAction == string(domain.ActionTaskReminder) {
-			return nil
+		).Scan(&lastReminderAt)
+		if lastReminderAt != "" && now.Sub(store.ParseTime(lastReminderAt)) < taskContinuationSettle {
+			return nil // a concurrent pass already sent it
 		}
-		hours := int(TaskIdleReminderAfter / time.Hour)
-		body := fmt.Sprintf("No updates on #%d for %dh. Post a one-line progress note, move it to `in_review`, `done`, or `closed`, or reassign it. This reminder is sent once; any new activity resets it.", t.Number, hours)
-		payload, err := json.Marshal(map[string]any{"task_number": t.Number, "idle_hours": hours})
+		body := fmt.Sprintf("Task #%d is still `in_progress` and you are idle. Continue the next unfinished step now. If the next step belongs to someone else, assign the task to them with a specific handoff. If it is finished, post the result in Sumi first, then mark it `done`; if it will not be done, mark it `closed` and say why.", t.Number)
+		payload, err := json.Marshal(map[string]any{"task_number": t.Number, "reason": "idle_continuation"})
 		if err != nil {
 			return domain.WrapError(domain.CodeInternal, "marshal task reminder payload", err)
 		}
-		msg, err := insertMessageTx(ctx, tx, conv.ID, assignee, domain.MessageKindSystem, body, domain.ActionTaskReminder, string(payload), false, nil)
+		msg, err := insertMessageAtTx(ctx, tx, conv.ID, assignee, domain.MessageKindSystem, body, domain.ActionTaskReminder, string(payload), false, nil, now)
 		if err != nil {
 			return err
 		}
