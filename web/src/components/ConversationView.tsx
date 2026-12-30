@@ -1215,6 +1215,7 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen,
   quickEmoji,
   readAgents,
+  threadUnreadCount,
   onOpenDetail,
   onOpenDM,
   onReviewAgentProposal,
@@ -1258,6 +1259,7 @@ const MessageRow = memo(function MessageRow({
   moreMenuOpen: boolean;
   quickEmoji: ReactionEmoji;
   readAgents?: Member[];
+  threadUnreadCount?: number;
   onOpenDetail: (t: DetailTarget) => void;
   onOpenDM?: (memberID: string) => void;
   onReviewAgentProposal?: (proposal: AgentCreateProposal) => void;
@@ -1583,6 +1585,7 @@ const MessageRow = memo(function MessageRow({
             {m.reply_count && m.reply_count > 0 && m.thread_conversation_id ? (
               <ThreadReplySummary
                 replyCount={m.reply_count}
+                unreadCount={threadUnreadCount}
                 lastReplyAt={m.last_reply_at}
                 replies={m.latest_replies}
                 onOpen={() =>
@@ -2008,6 +2011,13 @@ export function ConversationView({
     }
     return { activeCount, hasUnread, hasWorking };
   }, [channelThreadsQ.data, workingByThread]);
+  const threadUnreadByID = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of channelThreadsQ.data ?? []) {
+      if (t.unread_count > 0) map.set(t.thread_conversation_id, t.unread_count);
+    }
+    return map;
+  }, [channelThreadsQ.data]);
   const quickEmoji = useQuickReactionEmoji();
   const memberByID = useMemo(() => new Map(boot.members.map((m) => [m.id, m])), [boot.members]);
   const newSeq = useMemo(() => (messages ? firstUnreadSeq(messages, boundary, boot.current_member.id) : 0), [messages, boundary, boot.current_member.id]);
@@ -2806,6 +2816,7 @@ export function ConversationView({
                     moreMenuOpen={moreMenuMsgID === m.id}
                     quickEmoji={quickEmoji}
                     readAgents={agentReadMap.get(m.id)}
+                    threadUnreadCount={m.thread_conversation_id ? threadUnreadByID.get(m.thread_conversation_id) ?? 0 : 0}
                     onOpenDetail={onOpenDetail}
                     onOpenDM={onOpenDM}
                     onReviewAgentProposal={onReviewAgentProposal}

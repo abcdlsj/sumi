@@ -343,7 +343,7 @@ export function MessageReactions({
           className={`h-[26px] pl-1.5 pr-2 rounded-chip inline-flex items-center gap-1.5 text-footnote transition-colors ${
             g.reacted
               ? "bg-accent-soft text-fg hover:brightness-95 active:brightness-90"
-              : "bg-hover text-fg-2 hover:bg-press active:bg-press"
+              : "quote-surface text-fg-2 active:bg-press"
           }`}
         >
           <EmojiIcon emoji={g.emoji} size={15} />

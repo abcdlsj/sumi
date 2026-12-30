@@ -1,5 +1,5 @@
 import { Component, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Check, ChevronRight, Copy, FileText, Quote } from "lucide-react";
+import { Check, ChevronRight, Copy, FileText } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
@@ -1198,15 +1198,6 @@ function InlineFilePath({
   );
 }
 
-function ChatBlockquote({ children }: { children?: ReactNode }) {
-  return (
-    <blockquote className="quote-surface chat-quote flex items-start gap-1.5 px-2 py-1">
-      <Quote aria-hidden className="size-3.5 shrink-0 mt-0.5" />
-      <div className="min-w-0 self-center space-y-1">{children}</div>
-    </blockquote>
-  );
-}
-
 export const MessageBody = memo(function MessageBody({
   body,
   members,
@@ -1364,7 +1355,7 @@ export const MessageBody = memo(function MessageBody({
 
   const components = useMemo<Components>(
     () => ({
-      blockquote: variant === "chat" ? ChatBlockquote : "blockquote",
+      blockquote: "blockquote",
       pre({ children }) {
         return (
           <CodeBlock searchQuery={highlightQuery} searchCaseSensitive={highlightCaseSensitive}>
@@ -1547,13 +1538,13 @@ export const MessageBody = memo(function MessageBody({
           const content =
             art && !highlightQuery ? (
               <>
-                <FileText className="size-3 text-fg-3 shrink-0" />
+                <FileText className="size-3 shrink-0" />
                 <span className="truncate">{art.title}</span>
                 <span className="font-mono text-[0.86em] text-fg-3 shrink-0">v{art.current_version}</span>
               </>
             ) : (
               <>
-                <FileText className="size-3 text-fg-3 shrink-0" />
+                <FileText className="size-3 shrink-0" />
                 <span className="font-mono truncate">{children}</span>
               </>
             );

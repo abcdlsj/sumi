@@ -564,10 +564,12 @@ describe("MessageBody verified file resolution and copy-path interaction", () =>
     expect(absCopyBtn?.getAttribute("data-copied")).toBe("true");
   });
 
-  it("keeps unlinked quotes in place with full text and limits the shared quote style to chat", () => {
+  it("renders unlinked quotes in place with no-fill blockquote markup across chat and documents", () => {
     const body = "First\n\n> **One**\n>\n> Two\n\nLast";
     const { container, rerender } = render(<MessageBody body={body} members={members} />);
-    const quote = container.querySelector("blockquote.quote-surface.chat-quote")!;
+    const quote = container.querySelector("blockquote")!;
+    expect(quote).toBeTruthy();
+    expect(container.querySelector(".quote-surface")).toBeNull();
     expect(quote.querySelectorAll("p")).toHaveLength(2);
     expect(quote.querySelector("strong")).toBeTruthy();
     expect(quote.previousElementSibling?.textContent).toBe("First");

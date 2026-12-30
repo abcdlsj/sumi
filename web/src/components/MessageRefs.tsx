@@ -9,7 +9,7 @@ export function MessageQuote({ quote, onOpen, onRemove }: {
   onRemove?: () => void;
 }) {
   const content = quote.missing ? (
-    <span className="truncate">Message no longer available</span>
+    <span className="truncate text-fg-3">Message no longer available</span>
   ) : (
     <>
       {quote.author_member_id && (
@@ -17,21 +17,21 @@ export function MessageQuote({ quote, onOpen, onRemove }: {
           <MemberAvatar id={quote.author_member_id} name={quote.author_display_name ?? "?"} kind={quote.author_kind ?? "human"} size="xxs" />
         </span>
       )}
-      <span className="max-w-[min(144px,45%)] truncate font-semibold text-fg shrink-0">{quote.author_display_name}</span>
-      <span className="min-w-0 truncate">{quote.quote_range ? "…" : ""}{quote.excerpt}</span>
+      <span className="max-w-36 shrink-0 truncate font-semibold text-fg-2">{quote.author_display_name}</span>
+      <span className="min-w-0 truncate text-fg-3">{quote.quote_range ? "…" : ""}{quote.excerpt}</span>
     </>
   );
-  const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-2 text-left rounded-chip";
+  const row = "flex flex-1 items-center gap-1.5 h-full min-w-0 px-1.5 text-left rounded-chip";
   return (
-    <div className="flex shrink-0 items-center quote-surface chat-quote h-[30px] md:pointer-fine:h-7">
+    <div className="flex shrink-0 items-center quote-surface chat-quote">
       {onOpen && !quote.missing ? (
-        <button type="button" data-ref-kind="message" title={quote.excerpt} className={`${row} hover:text-fg`} onClick={() => onOpen(quote)}>
+        <button type="button" data-ref-kind="message" title={quote.excerpt} className={row} onClick={() => onOpen(quote)}>
           {content}
         </button>
       ) : <div data-ref-kind="message" className={row}>{content}</div>}
       {onRemove && (
         <button type="button" aria-label={`Remove quote from ${quote.author_display_name}`}
-          className="relative shrink-0 h-full w-9 md:pointer-fine:w-6 rounded-chip grid place-items-center hover:bg-press hover:text-fg pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:inset-x-0"
+          className="relative shrink-0 h-full w-8 md:pointer-fine:w-6 rounded-chip grid place-items-center text-fg-3 hover:bg-press hover:text-fg pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:inset-x-0"
           onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
           <X className="size-3.5" />
         </button>
@@ -61,8 +61,8 @@ export function MessageRefs({
       ) : (
         <button key={ref.id} type="button" data-ref-kind="artifact" disabled={!onOpenArtifact}
           title={ref.title} onClick={() => onOpenArtifact?.(ref.id)}
-          className="artifact-link inline-flex items-center gap-1.5 rounded-chip min-w-0 max-w-[min(560px,100%)] px-2 min-h-8 md:pointer-fine:min-h-7 text-footnote text-left">
-          <FileText className="size-4 shrink-0" />
+          className="artifact-link inline-flex items-center gap-1.5 rounded-chip min-w-0 max-w-[min(360px,100%)] px-1.5 min-h-[30px] md:pointer-fine:min-h-[26px] text-footnote text-left">
+          <FileText className="size-3.5 shrink-0" />
           <span className="truncate font-medium">{ref.title}</span>
           {!!ref.version && <span className="shrink-0 font-mono text-caption text-fg-3">v{ref.version}</span>}
         </button>

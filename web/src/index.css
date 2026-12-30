@@ -835,7 +835,10 @@ button.task-mark:hover { background: color-mix(in srgb, var(--tint) 92%, var(--i
   font-size: 1em;
   padding: 1px 4px;
   border-radius: 4px;
-  background: var(--hover);
+  background: color-mix(in srgb, var(--ink) 5.5%, transparent);
+}
+.dark .md code {
+  background: color-mix(in srgb, var(--ink) 8.5%, transparent);
 }
 .md pre {
   padding: 10px 14px;
@@ -855,10 +858,13 @@ button.task-mark:hover { background: color-mix(in srgb, var(--tint) 92%, var(--i
   background: transparent;
   font-size: inherit;
 }
-.md blockquote:not(.chat-quote) {
+.md blockquote {
   padding-left: 10px;
   border-left: 2px solid var(--line-seam);
   color: var(--text-3);
+}
+.md blockquote > * + * {
+  margin-top: 0.35em;
 }
 .md h1,
 .md h2,
@@ -1460,15 +1466,28 @@ mark[data-artifact-annotation][data-active="true"] {
 }
 
 .chat-quote {
-  @apply rounded-chip text-footnote text-fg-2 w-full min-w-0 min-h-[30px] md:pointer-fine:min-h-7 md:pointer-fine:w-fit md:pointer-fine:max-w-[min(560px,100%)];
+  @apply rounded-chip text-footnote text-fg-3 w-full min-w-0 h-[30px] md:pointer-fine:h-[26px] md:pointer-fine:w-fit md:pointer-fine:max-w-[min(360px,100%)];
 }
-/* Layer the quote on its parent so a hovered message still has a distinct excerpt. */
+/* Translucent neutral fills layer cleanly over both idle and hovered message rows. */
 .quote-surface {
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
   transition: background-color 100ms;
 }
-.dark .quote-surface { background: color-mix(in srgb, var(--ink) 10%, transparent); }
-.quote-surface:has(button:hover) { background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.dark .quote-surface { background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
+.quote-surface:has(button:hover),
+button.quote-surface:enabled:hover { background: color-mix(in srgb, var(--ink) 8.5%, transparent); }
+.dark .quote-surface:has(button:hover),
+.dark button.quote-surface:enabled:hover { background: color-mix(in srgb, var(--ink) 11.5%, transparent); }
+
+.reply-surface {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  transition: background-color 100ms;
+}
+.dark .reply-surface { background: color-mix(in srgb, var(--ink) 5.5%, transparent); }
+.reply-surface:hover { background: color-mix(in srgb, var(--ink) 7.5%, transparent); }
+.dark .reply-surface:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.reply-surface:active { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.dark .reply-surface:active { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 
 .space-tile {
   border-color: var(--avatar-edge);
