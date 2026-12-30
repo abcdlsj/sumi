@@ -130,6 +130,30 @@ describe("message stream", () => {
     expect(onOpenDetail).toHaveBeenCalledWith({ kind: "task", taskID: "t-7" });
   });
 
+  it("edits the viewer's own text message inline without offering edit on others", async () => {
+    messages = [msg(1, sam, "Sam's message"), msg(2, lisi, "my typo")];
+    vi.spyOn(api, "updateMessage").mockImplementation(async (_s, id, body) => ({
+      message: { ...msg(2, lisi, body), id, edited_at: "2026-11-19T10:30:00.000Z" },
+    }));
+    renderView();
+
+    const ownRow = (await screen.findByText("my typo")).closest("[data-message-id]") as HTMLElement;
+    fireEvent.click(within(ownRow).getByRole("button", { name: "More message actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit message" }));
+    const editor = await screen.findByRole("textbox", { name: "Edit message" });
+    fireEvent.change(editor, { target: { value: "my typo fixed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.updateMessage).toHaveBeenCalledWith("studio", "msg-2", "my typo fixed"));
+    expect(await screen.findByText("my typo fixed")).toBeTruthy();
+    expect(screen.getByText("edited")).toBeTruthy();
+
+    const otherRow = screen.getByText("Sam's message").closest("[data-message-id]") as HTMLElement;
+    fireEvent.click(within(otherRow).getByRole("button", { name: "More message actions" }));
+    await screen.findByRole("menuitem", { name: "Quote in reply" });
+    expect(screen.queryByRole("menuitem", { name: "Edit message" })).toBeNull();
+  });
+
   it("opens at the end and follows new messages", async () => {
     const { box, qc } = renderView();
     sizeStream(box, 600);

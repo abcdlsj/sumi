@@ -184,6 +184,7 @@ func (s *Server) registerRoutes() {
 		r.Post("/dm", s.asHuman(s.handleCreateDM))
 		r.Get("/conversations/{convID}/messages", s.asHuman(s.handleListMessages))
 		r.Post("/conversations/{convID}/messages", s.asHuman(s.handleSendMessage))
+		r.Patch("/messages/{messageID}", s.asHuman(s.handleEditMessage))
 		r.Get("/conversations/{convID}/threads", s.asHuman(s.handleListChannelThreads))
 		r.Put("/messages/{messageID}/reactions/{emoji}", s.asHuman(s.handleAddReaction))
 		r.Delete("/messages/{messageID}/reactions/{emoji}", s.asHuman(s.handleRemoveReaction))

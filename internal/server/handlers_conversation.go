@@ -267,6 +267,25 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request, actor
 	writeSendResult(w, res)
 }
 
+func (s *Server) handleEditMessage(w http.ResponseWriter, r *http.Request, actor domain.Member) {
+	var body struct {
+		BodyMarkdown string `json:"body_markdown"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
+	msg, err := s.svc.EditMessage(r.Context(), actor, app.EditMessageInput{
+		MessageID:    chi.URLParam(r, "messageID"),
+		BodyMarkdown: body.BodyMarkdown,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": msg})
+}
+
 func (s *Server) handleAddReaction(w http.ResponseWriter, r *http.Request, actor domain.Member) {
 	reactions, err := s.svc.AddReaction(r.Context(), actor, chi.URLParam(r, "messageID"), chi.URLParam(r, "emoji"))
 	if err != nil {

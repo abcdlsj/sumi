@@ -22,6 +22,7 @@ Sumi 是一个面向 Human 与持久化 AI Agent 的协同工作空间。在这�
 
 - **显式频道成员隔离与命名**：新建频道默认只包含创建者与显式选择的初始成员，绝不自动拉入所有 Agent；Agent 必须被显式邀请入群才可见、可读写与被唤醒。频道 Slug 允许 1–32 位小写字母、数字以及单个连字符（`-`）或下划线（`_`）分隔符（如 `sumi_dev`、`design-review`）。Public 频道允许空间内 Human 浏览并加入，Private 频道对 Human 与 Agent 一律按显式成员隔离。
 - **归档、更新、删除与组织**：Channel 可归档（Archive）；归档后 Human 与 Agent 均不可写入（消息、Reaction、Task 变更），且不触发唤醒或 Inbox 通知，支持在设置中恢复（Unarchive）。Owner/Admin 可更新非归档频道的 `slug`（重命名）、`kind`（`public`/`private` 可见性切换）与 `topic`（`#general` 禁止重命名或转为 private），亦可删除除 `#general` 外的任意频道（单事务移除频道及其下属 Thread、Task、消息与附件元数据），以便某阶段结束后用干净历史或同名频道重新开始。成员可在侧边栏自定义可折叠分组管理频道。
+- **消息轻量编辑与分页计数**：Human 仅可编辑自己发出的 `text` 消息正文（用于修正 typo 等），不产生新 seq、不改已读水位、不触发唤醒，也不保留历史版本；服务端写入 `edited_at` 并广播 `message.updated`，Web 在正文旁显示轻量 `edited` 标记，`action` / `system` 消息不可编辑。消息流默认最近 N 条与「Load earlier」分页只按 `text` / `action` 可见消息计数，`system` 消息不占页大小、不单独触发 `has_more`，但按 seq 区间随所在页一起返回，避免系统活动把正文挤出当前页。
 - **空间级搜索不越权**：消息检索严格复用同一对话可见性边界，绝不泄露未加入的 Private 频道、他人 DM 及其下属 Thread/Task 内容。
 
 ### 1.3 纯协作工作项：Task

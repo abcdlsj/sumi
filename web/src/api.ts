@@ -564,6 +564,7 @@ export interface Message {
   reactions?: ReactionGroup[];
   refs?: MessageRef[];
   created_at: string;
+  edited_at?: string;
 }
 
 /** A structured reference on a message; display fields are current as of the read. */
@@ -913,6 +914,11 @@ export const api = {
       method: "POST",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify({ body_markdown, reply_to_message_id, attachment_ids, refs }),
+    }),
+  updateMessage: (spaceSlug: string, messageID: string, body_markdown: string) =>
+    request<{ message: Message }>(`/api/v1/spaces/${spaceSlug}/messages/${encodeURIComponent(messageID)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ body_markdown }),
     }),
   addReaction: (spaceSlug: string, messageID: string, emoji: ReactionEmoji) =>
     request<{ reactions: ReactionGroup[] }>(

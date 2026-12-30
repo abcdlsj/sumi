@@ -1206,6 +1206,8 @@ const MessageRow = memo(function MessageRow({
   isMobile,
   canGovern,
   creatingTask,
+  editing,
+  canEdit,
   newTaskTitle,
   taskBusy,
   taskInputSpellCheck,
@@ -1222,6 +1224,9 @@ const MessageRow = memo(function MessageRow({
   onChangeTaskTitle,
   onCancelTask,
   onSubmitTask,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
   onToggleReaction,
   onReactionPickerChange,
   onMoreMenuChange,
@@ -1244,6 +1249,8 @@ const MessageRow = memo(function MessageRow({
   isMobile: boolean;
   canGovern: boolean;
   creatingTask: boolean;
+  editing: boolean;
+  canEdit: boolean;
   newTaskTitle: string;
   taskBusy: boolean;
   taskInputSpellCheck?: boolean;
@@ -1260,6 +1267,9 @@ const MessageRow = memo(function MessageRow({
   onChangeTaskTitle: (title: string) => void;
   onCancelTask: () => void;
   onSubmitTask: (e: FormEvent, sourceMsgID: string) => void;
+  onStartEdit: (messageID: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (messageID: string, body: string) => Promise<void>;
   onToggleReaction: (messageID: string, emoji: ReactionEmoji, reacted: boolean) => void;
   onReactionPickerChange: (messageID: string, open: boolean) => void;
   onMoreMenuChange: (messageID: string, open: boolean) => void;
@@ -1272,6 +1282,50 @@ const MessageRow = memo(function MessageRow({
   const retiredAuthor = !author ? boot.retired_members?.find((rm) => rm.id === m.author_member_id) : undefined;
   const [localPreviewPath, setLocalPreviewPath] = useState<string | null>(null);
   const openAttachmentRef = useRef<((attachmentID: string) => void) | null>(null);
+  const toast = useToast();
+  const [sendKey] = useSendKey();
+  const editSpellCheck = useSpellCheckAttr();
+  const [editText, setEditText] = useState(m.body_markdown);
+  const [editSaving, setEditSaving] = useState(false);
+  const editRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    setEditText(m.body_markdown);
+    const frame = requestAnimationFrame(() => {
+      const el = editRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editing, m.id]);
+
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const el = editRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+  }, [editing, editText]);
+
+  const submitEdit = async () => {
+    const body = editText.trim();
+    if (!body || editSaving) return;
+    if (body === m.body_markdown.trim()) {
+      onCancelEdit();
+      return;
+    }
+    setEditSaving(true);
+    try {
+      await onSaveEdit(m.id, body);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Couldn’t edit message. Try again.", "error");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
   return (
     <div
       data-message-id={m.id}
@@ -1383,6 +1437,11 @@ const MessageRow = memo(function MessageRow({
                 <span title={formatTimestamp(m.created_at)} className="font-mono text-caption text-fg-3 shrink-0 whitespace-nowrap">
                   {formatClock(m.created_at)}
                 </span>
+                {m.edited_at && (
+                  <span title={`Edited ${formatTimestamp(m.edited_at)}`} className="font-mono text-caption text-fg-4 shrink-0 whitespace-nowrap">
+                    edited
+                  </span>
+                )}
               </div>
             )}
             <MessageRefs
@@ -1390,7 +1449,38 @@ const MessageRow = memo(function MessageRow({
               onOpenMessage={onJumpToRef}
               onOpenArtifact={(artifactID) => onOpenDetail({ kind: "artifact", artifactID })}
             />
-            {m.body_markdown.trim() !== "" && (
+            {editing ? (
+              <div className="mt-0.5">
+                <textarea
+                  ref={editRef}
+                  value={editText}
+                  spellCheck={editSpellCheck}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      onCancelEdit();
+                    } else if (isComposerSendEvent(e, sendKey)) {
+                      e.preventDefault();
+                      void submitEdit();
+                    }
+                  }}
+                  aria-label="Edit message"
+                  className="w-full min-h-[84px] resize-y rounded-container border border-line bg-card px-3 py-2 text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg outline-none focus:border-accent focus:shadow-[var(--ring)] transition-colors"
+                />
+                <div className="mt-1.5 flex items-center gap-2">
+                  <Button size="sm" loading={editSaving} disabled={!editText.trim() || editSaving} onClick={() => void submitEdit()}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={onCancelEdit} disabled={editSaving}>
+                    Cancel
+                  </Button>
+                  <span className="text-caption text-fg-4">
+                    {sendKey === "mod_enter" ? `${isMacPlatform() ? "⌘" : "Ctrl"}+Enter` : "Enter"} to save · Esc to cancel
+                  </span>
+                </div>
+              </div>
+            ) : m.body_markdown.trim() !== "" ? (
               <div data-quote-source="true" className="text-[length:var(--msg-font-size)] leading-[var(--msg-line-height)] text-fg md">
                 <CollapsibleMessage messageID={m.id}>
                   <MessageBody
@@ -1432,6 +1522,11 @@ const MessageRow = memo(function MessageRow({
                     onOpenLocalFile={m.author_kind === "agent" ? (filePath) => setLocalPreviewPath(filePath) : undefined}
                   />
                 </CollapsibleMessage>
+              </div>
+            ) : null}
+            {grouped && m.edited_at && !editing && (
+              <div title={`Edited ${formatTimestamp(m.edited_at)}`} className="text-caption text-fg-4">
+                edited
               </div>
             )}
             {isArtifactRefMessage(m) && (
@@ -1567,6 +1662,17 @@ const MessageRow = memo(function MessageRow({
               >
                 {(close) => (
                   <>
+                    {canEdit && (
+                      <MenuItem
+                        icon={<Pencil />}
+                        onSelect={() => {
+                          close();
+                          onStartEdit(m.id);
+                        }}
+                      >
+                        Edit message
+                      </MenuItem>
+                    )}
                     <MenuItem
                       icon={<MessageSquareQuote />}
                       onSelect={() => {
@@ -1663,6 +1769,7 @@ export function ConversationView({
   const qc = useQueryClient();
   const toast = useToast();
   const [creatingTaskOnMsg, setCreatingTaskOnMsg] = useState<string | null>(null);
+  const [editingMessageID, setEditingMessageID] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const taskInputSpellCheck = useSpellCheckAttr();
   const [reactionPickerMsgID, setReactionPickerMsgID] = useState<string | null>(null);
@@ -1749,6 +1856,7 @@ export function ConversationView({
 
   useEffect(() => {
     setCreatingTaskOnMsg(null);
+    setEditingMessageID(null);
     setReactionPickerMsgID(null);
     setSearchOpen(false);
   }, [conv.id]);
@@ -1949,6 +2057,35 @@ export function ConversationView({
       void navigator.clipboard?.writeText(link).then(() => toast("Copied message link", "success"));
     },
     [spaceSlug, conv.id, toast],
+  );
+  const handleStartEdit = useCallback((messageID: string) => {
+    setCreatingTaskOnMsg(null);
+    setReactionPickerMsgID(null);
+    setMoreMenuMsgID(null);
+    setEditingMessageID(messageID);
+  }, []);
+  const handleCancelEdit = useCallback(() => setEditingMessageID(null), []);
+  const handleSaveEdit = useCallback(
+    async (messageID: string, body: string) => {
+      const res = await api.updateMessage(spaceSlug, messageID, body);
+      const patch = (m: Message): Message =>
+        m.id === messageID ? { ...m, body_markdown: res.message.body_markdown, edited_at: res.message.edited_at } : m;
+      qc.setQueryData<MessagePage>(["messages", spaceSlug, conv.id], (old) =>
+        old ? { ...old, messages: old.messages.map(patch) } : old,
+      );
+      history.patchMessage(messageID, (m) => ({
+        ...m,
+        body_markdown: res.message.body_markdown,
+        edited_at: res.message.edited_at,
+      }));
+      setEditingMessageID(null);
+    },
+    [spaceSlug, conv.id, qc, history.patchMessage],
+  );
+  const canEditMessage = useCallback(
+    (m: Message) =>
+      m.kind === "text" && m.author_kind === "human" && m.author_member_id === boot.current_member.id,
+    [boot.current_member.id],
   );
 
   const handleCreateTask = useCallback(
@@ -2660,6 +2797,8 @@ export function ConversationView({
                     isMobile={isMobile}
                     canGovern={canGovern}
                     creatingTask={creatingTask}
+                    editing={editingMessageID === m.id}
+                    canEdit={canEditMessage(m)}
                     newTaskTitle={creatingTask ? newTaskTitle : ""}
                     taskBusy={creatingTask ? taskAction.busy : false}
                     taskInputSpellCheck={creatingTask ? taskInputSpellCheck : undefined}
@@ -2676,6 +2815,9 @@ export function ConversationView({
                     onChangeTaskTitle={setNewTaskTitle}
                     onCancelTask={handleCancelTask}
                     onSubmitTask={handleCreateTask}
+                    onStartEdit={handleStartEdit}
+                    onCancelEdit={handleCancelEdit}
+                    onSaveEdit={handleSaveEdit}
                     onToggleReaction={handleToggleReaction}
                     onReactionPickerChange={handleReactionPickerChange}
                     onMoreMenuChange={handleMoreMenuChange}
@@ -2886,6 +3028,7 @@ export function ConversationView({
           onStartTask={handleStartTask}
           onCopyText={handleCopyText}
           onCopyLink={handleCopyLink}
+          onEdit={mobileSheetMsg && canEditMessage(mobileSheetMsg) ? (msg) => handleStartEdit(msg.id) : undefined}
         />
       )}
       {isChannel && !isArchived && canGovern && (

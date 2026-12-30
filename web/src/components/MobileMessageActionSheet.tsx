@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Copy, CornerUpLeft, Link2, ListPlus, MessageSquareQuote, X } from "lucide-react";
+import { Copy, CornerUpLeft, Link2, ListPlus, MessageSquareQuote, Pencil, X } from "lucide-react";
 import { type Message } from "../api";
 import { REACTION_EMOJIS, type ReactionEmoji } from "../emojis";
 import { isTopLayer, pushLayer, releaseLayer } from "../layers";
@@ -15,6 +15,7 @@ export function MobileMessageActionSheet({
   onStartTask,
   onCopyText,
   onCopyLink,
+  onEdit,
 }: {
   message: Message | null;
   onClose: () => void;
@@ -24,6 +25,7 @@ export function MobileMessageActionSheet({
   onStartTask: (messageID: string) => void;
   onCopyText: (body: string) => void;
   onCopyLink: (messageID: string) => void;
+  onEdit?: (message: Message) => void;
 }) {
   useEffect(() => {
     if (!message) return;
@@ -113,6 +115,16 @@ export function MobileMessageActionSheet({
               onClick={() => {
                 onClose();
                 onQuote(message);
+              }}
+            />
+          )}
+          {preview && onEdit && (
+            <SheetButton
+              icon={<Pencil className="size-4" />}
+              label="Edit message"
+              onClick={() => {
+                onClose();
+                onEdit(message);
               }}
             />
           )}

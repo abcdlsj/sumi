@@ -642,7 +642,7 @@ func queryMessages(ctx context.Context, q queryer, convID string, afterSeq int64
 	if excludeAuthorID != "" {
 		rows, err = q.QueryContext(ctx,
 			`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
-			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
 			 FROM messages msg
 			 JOIN members m ON m.id = msg.author_member_id
 			 WHERE msg.conversation_id = ? AND msg.seq > ? AND msg.author_member_id <> ? AND msg.deleted_at IS NULL
@@ -652,7 +652,7 @@ func queryMessages(ctx context.Context, q queryer, convID string, afterSeq int64
 	} else {
 		rows, err = q.QueryContext(ctx,
 			`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
-			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
 			 FROM messages msg
 			 JOIN members m ON m.id = msg.author_member_id
 			 WHERE msg.conversation_id = ? AND msg.seq > ? AND msg.deleted_at IS NULL
@@ -670,9 +670,10 @@ func queryMessages(ctx context.Context, q queryer, convID string, afterSeq int64
 		var msg domain.Message
 		var authorKind, kind, actionKind, createdAt string
 		var mentionAll int
+		var editedAt sql.NullString
 		if err := rows.Scan(
 			&msg.ID, &msg.SpaceID, &msg.ConversationID, &msg.Seq, &msg.AuthorMemberID, &msg.AuthorName, &authorKind,
-			&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt,
+			&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt, &editedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -681,13 +682,18 @@ func queryMessages(ctx context.Context, q queryer, convID string, afterSeq int64
 		msg.ActionKind = domain.ActionKind(actionKind)
 		msg.MentionAll = mentionAll == 1
 		msg.CreatedAt = store.ParseTime(createdAt)
+		if editedAt.Valid && editedAt.String != "" {
+			t := store.ParseTime(editedAt.String)
+			msg.EditedAt = &t
+		}
 		msgs = append(msgs, msg)
 	}
 	return msgs, rows.Err()
 }
 
-// queryMessagesTail fetches the newest `limit` messages (or those strictly before `beforeSeq`),
-// returning them in ascending seq order along with whether older messages remain.
+// queryMessagesTail fetches the newest `limit` visible messages (or those strictly before `beforeSeq`),
+// returning them in ascending seq order along with whether older visible messages remain. System
+// activity rides along in the selected seq range without consuming the page size.
 func queryMessagesTail(ctx context.Context, q queryer, convID string, beforeSeq int64, limit int) ([]domain.Message, bool, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -697,20 +703,20 @@ func queryMessagesTail(ctx context.Context, q queryer, convID string, beforeSeq 
 	if beforeSeq > 0 {
 		rows, err = q.QueryContext(ctx,
 			`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
-			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
 			 FROM messages msg
 			 JOIN members m ON m.id = msg.author_member_id
-			 WHERE msg.conversation_id = ? AND msg.seq < ? AND msg.deleted_at IS NULL
+			 WHERE msg.conversation_id = ? AND msg.seq < ? AND msg.deleted_at IS NULL AND msg.kind <> 'system'
 			 ORDER BY msg.seq DESC LIMIT ?`,
 			convID, beforeSeq, limit+1,
 		)
 	} else {
 		rows, err = q.QueryContext(ctx,
 			`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
-			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+			        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
 			 FROM messages msg
 			 JOIN members m ON m.id = msg.author_member_id
-			 WHERE msg.conversation_id = ? AND msg.deleted_at IS NULL
+			 WHERE msg.conversation_id = ? AND msg.deleted_at IS NULL AND msg.kind <> 'system'
 			 ORDER BY msg.seq DESC LIMIT ?`,
 			convID, limit+1,
 		)
@@ -718,27 +724,8 @@ func queryMessagesTail(ctx context.Context, q queryer, convID string, beforeSeq 
 	if err != nil {
 		return nil, false, domain.WrapError(domain.CodeInternal, "query messages tail", err)
 	}
-	defer rows.Close()
-
-	msgs := make([]domain.Message, 0)
-	for rows.Next() {
-		var msg domain.Message
-		var authorKind, kind, actionKind, createdAt string
-		var mentionAll int
-		if err := rows.Scan(
-			&msg.ID, &msg.SpaceID, &msg.ConversationID, &msg.Seq, &msg.AuthorMemberID, &msg.AuthorName, &authorKind,
-			&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt,
-		); err != nil {
-			return nil, false, err
-		}
-		msg.AuthorKind = domain.MemberKind(authorKind)
-		msg.Kind = domain.MessageKind(kind)
-		msg.ActionKind = domain.ActionKind(actionKind)
-		msg.MentionAll = mentionAll == 1
-		msg.CreatedAt = store.ParseTime(createdAt)
-		msgs = append(msgs, msg)
-	}
-	if err := rows.Err(); err != nil {
+	msgs, err := scanMessageRows(rows)
+	if err != nil {
 		return nil, false, err
 	}
 	hasMore := false
@@ -749,7 +736,88 @@ func queryMessagesTail(ctx context.Context, q queryer, convID string, beforeSeq 
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
-	return msgs, hasMore, nil
+	if len(msgs) == 0 {
+		if beforeSeq > 0 {
+			return msgs, hasMore, nil
+		}
+		system, err := querySystemMessages(ctx, q, convID, 0, int64(^uint64(0)>>1))
+		if err != nil {
+			return nil, false, err
+		}
+		if len(system) > limit {
+			system = system[len(system)-limit:]
+		}
+		return system, false, nil
+	}
+	upperSeq := int64(^uint64(0) >> 1)
+	if beforeSeq > 0 {
+		upperSeq = beforeSeq - 1
+	}
+	system, err := querySystemMessages(ctx, q, convID, msgs[0].Seq, upperSeq)
+	if err != nil {
+		return nil, false, err
+	}
+	return mergeMessagesBySeq(msgs, system), hasMore, nil
+}
+
+func scanMessageRows(rows *sql.Rows) ([]domain.Message, error) {
+	defer rows.Close()
+	msgs := make([]domain.Message, 0)
+	for rows.Next() {
+		var msg domain.Message
+		var authorKind, kind, actionKind, createdAt string
+		var mentionAll int
+		var editedAt sql.NullString
+		if err := rows.Scan(
+			&msg.ID, &msg.SpaceID, &msg.ConversationID, &msg.Seq, &msg.AuthorMemberID, &msg.AuthorName, &authorKind,
+			&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt, &editedAt,
+		); err != nil {
+			return nil, err
+		}
+		msg.AuthorKind = domain.MemberKind(authorKind)
+		msg.Kind = domain.MessageKind(kind)
+		msg.ActionKind = domain.ActionKind(actionKind)
+		msg.MentionAll = mentionAll == 1
+		msg.CreatedAt = store.ParseTime(createdAt)
+		if editedAt.Valid && editedAt.String != "" {
+			t := store.ParseTime(editedAt.String)
+			msg.EditedAt = &t
+		}
+		msgs = append(msgs, msg)
+	}
+	return msgs, rows.Err()
+}
+
+// querySystemMessages fills the system activity inside a visible page's seq range.
+func querySystemMessages(ctx context.Context, q queryer, convID string, fromSeq, toSeq int64) ([]domain.Message, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
+		        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
+		 FROM messages msg
+		 JOIN members m ON m.id = msg.author_member_id
+		 WHERE msg.conversation_id = ? AND msg.seq >= ? AND msg.seq <= ? AND msg.kind = 'system' AND msg.deleted_at IS NULL
+		 ORDER BY msg.seq ASC`,
+		convID, fromSeq, toSeq,
+	)
+	if err != nil {
+		return nil, domain.WrapError(domain.CodeInternal, "query system messages", err)
+	}
+	return scanMessageRows(rows)
+}
+
+func mergeMessagesBySeq(a, b []domain.Message) []domain.Message {
+	out := make([]domain.Message, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if a[i].Seq < b[j].Seq {
+			out = append(out, a[i])
+			i++
+		} else {
+			out = append(out, b[j])
+			j++
+		}
+	}
+	return append(append(out, a[i:]...), b[j:]...)
 }
 
 // loadBoundAttachmentsTx reads attachments just bound inside the same transaction.
@@ -873,16 +941,17 @@ func (s *Service) loadThreadRoot(ctx context.Context, viewer domain.Member, mess
 	var msg domain.Message
 	var authorKind, kind, actionKind, createdAt string
 	var mentionAll int
+	var editedAt sql.NullString
 	err := s.store.ReadDB().QueryRowContext(ctx,
 		`SELECT msg.id, msg.space_id, msg.conversation_id, msg.seq, msg.author_member_id, m.display_name, m.kind,
-		        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at
+		        msg.kind, msg.body_markdown, msg.action_kind, msg.payload_json, msg.mention_all, msg.created_at, msg.edited_at
 		 FROM messages msg
 		 JOIN members m ON m.id = msg.author_member_id
 		 WHERE msg.id = ? AND msg.space_id = ? AND msg.deleted_at IS NULL`,
 		messageID, viewer.SpaceID,
 	).Scan(
 		&msg.ID, &msg.SpaceID, &msg.ConversationID, &msg.Seq, &msg.AuthorMemberID, &msg.AuthorName, &authorKind,
-		&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt,
+		&kind, &msg.BodyMarkdown, &actionKind, &msg.PayloadJSON, &mentionAll, &createdAt, &editedAt,
 	)
 	if err != nil {
 		return nil
@@ -892,6 +961,10 @@ func (s *Service) loadThreadRoot(ctx context.Context, viewer domain.Member, mess
 	msg.ActionKind = domain.ActionKind(actionKind)
 	msg.MentionAll = mentionAll == 1
 	msg.CreatedAt = store.ParseTime(createdAt)
+	if editedAt.Valid && editedAt.String != "" {
+		t := store.ParseTime(editedAt.String)
+		msg.EditedAt = &t
+	}
 	one := []domain.Message{msg}
 	s.loadMessageAttachments(ctx, one)
 	s.loadMessageReactions(ctx, viewer.ID, one)

@@ -370,13 +370,25 @@ func TestListMessagesTailPagination(t *testing.T) {
 			t.Fatalf("send %d: %v", i, err)
 		}
 	}
+	// System activity must not consume the visible page window or has_more.
+	for i := 0; i < 3; i++ {
+		if err := svc.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := insertMessageAtTx(ctx, tx, convID, owner, domain.MessageKindSystem, "system activity", "", "{}", false, nil, time.Now().UTC())
+			return err
+		}); err != nil {
+			t.Fatalf("insert system message: %v", err)
+		}
+	}
 
 	latest, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: convID, Latest: true, Limit: 2})
 	if err != nil {
 		t.Fatalf("latest: %v", err)
 	}
-	if !latest.HasMore || len(latest.Messages) != 2 || latest.Messages[0].Seq != 4 || latest.Messages[1].Seq != 5 {
-		t.Fatalf("expected seqs [4,5] has_more=true, got %d msgs has_more=%v", len(latest.Messages), latest.HasMore)
+	if !latest.HasMore || len(latest.Messages) != 5 || latest.Messages[0].Seq != 4 || latest.Messages[1].Seq != 5 {
+		t.Fatalf("expected seqs [4,5] plus trailing system activity, has_more=true, got %d msgs has_more=%v", len(latest.Messages), latest.HasMore)
+	}
+	if latest.Messages[2].Kind != domain.MessageKindSystem || latest.Messages[4].Seq != 8 {
+		t.Fatalf("expected trailing system messages to ride along, got %+v", latest.Messages)
 	}
 
 	prev, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: convID, BeforeSeq: 4, Limit: 2})
@@ -393,6 +405,31 @@ func TestListMessagesTailPagination(t *testing.T) {
 	}
 	if oldest.HasMore || len(oldest.Messages) != 1 || oldest.Messages[0].Seq != 1 {
 		t.Fatalf("expected seq [1] has_more=false, got %d msgs has_more=%v", len(oldest.Messages), oldest.HasMore)
+	}
+}
+
+func TestListMessagesTailKeepsSystemOnlyActivity(t *testing.T) {
+	svc, _, _, owner, _ := setupTestService(t)
+	ctx := context.Background()
+	convs, err := svc.ListConversations(ctx, owner)
+	if err != nil || len(convs) == 0 {
+		t.Fatalf("list conversations: %v", err)
+	}
+	convID := convs[0].ID
+	for i := 0; i < 3; i++ {
+		if err := svc.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := insertMessageAtTx(ctx, tx, convID, owner, domain.MessageKindSystem, "system activity", "", "{}", false, nil, time.Now().UTC())
+			return err
+		}); err != nil {
+			t.Fatalf("insert system message: %v", err)
+		}
+	}
+	page, err := svc.ListMessages(ctx, owner, ListMessagesInput{ConversationID: convID, Latest: true, Limit: 2})
+	if err != nil {
+		t.Fatalf("latest: %v", err)
+	}
+	if page.HasMore || len(page.Messages) != 2 || page.Messages[0].Kind != domain.MessageKindSystem {
+		t.Fatalf("expected latest system activity without has_more, got %+v has_more=%v", page.Messages, page.HasMore)
 	}
 }
 
