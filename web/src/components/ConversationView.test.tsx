@@ -253,14 +253,12 @@ describe("message stream", () => {
 
     expect(screen.queryByRole("button", { name: /updates/ })).toBeNull();
     const toggle = screen.getByRole("button", { name: /ran schedule hourly-check/ });
-    const summary = screen.getByText("ran schedule hourly-check");
+    const summary = screen.getByText("Lin ran schedule hourly-check");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByText("4\u00d7")).toBeTruthy();
-    expect(screen.getByText(`${formatClock(messages[1].created_at)}\u2013${formatClock(messages[4].created_at)}`)).toBeTruthy();
+    expect(screen.getByText(`4\u00d7 \u00b7 ${formatClock(messages[1].created_at)}\u2013${formatClock(messages[4].created_at)}`)).toBeTruthy();
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const group = within(toggle.parentElement as HTMLElement);
-    expect(group.getAllByText(/^\d{2}:\d{2}$/)).toHaveLength(4);
+    expect(screen.getAllByText(/ran schedule hourly-check/)).toHaveLength(5);
     const divider = screen.getByText("New messages");
     expect(divider.compareDocumentPosition(screen.getByText("after")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(divider.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
@@ -696,7 +694,7 @@ describe("live agent status and DM header details", () => {
     expect(onOpenDetail).toHaveBeenCalledWith({ kind: "agent", memberID: errLin.id });
   });
 
-  it("renders channel_member_joined as a compact system row", async () => {
+  it("renders channel_member_joined as a compact system divider bar", async () => {
     messages = [
       msg(1),
       {
@@ -707,10 +705,10 @@ describe("live agent status and DM header details", () => {
       },
     ];
     renderView();
-    expect(await screen.findByText(/added Sam/)).toBeTruthy();
+    expect(await screen.findByText(/Lisi added Sam/)).toBeTruthy();
   });
 
-  it("renders channel_renamed as a compact system row", async () => {
+  it("renders channel_renamed as a compact system divider bar", async () => {
     messages = [
       msg(1),
       {
@@ -721,7 +719,7 @@ describe("live agent status and DM header details", () => {
       },
     ];
     renderView();
-    expect(await screen.findByText(/renamed #eng to #eng_core/)).toBeTruthy();
+    expect(await screen.findByText(/Lisi renamed #eng to #eng_core/)).toBeTruthy();
   });
 
   it("shows a Hide keyboard button in mobile composer only while focused and blurs on click", async () => {
