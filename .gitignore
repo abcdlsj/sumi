@@ -16,3 +16,4 @@
 xcuserdata/
 /internal/webui/assets/dist/
 /ios/Frameworks/SumiTailnet.xcframework/
+.wrangler/

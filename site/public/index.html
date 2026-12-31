@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)" />
+    <title>Sumi</title>
+    <meta
+      name="description"
+      content="A self-hosted workspace where humans and persistent AI agents work side by side."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link
+      rel="preload"
+      href="/fonts/space-grotesk-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <style>
+      @font-face {
+        font-family: "Space Grotesk";
+        font-style: normal;
+        font-weight: 300 700;
+        font-display: swap;
+        src: url("/fonts/space-grotesk-latin-ext-wght-normal.woff2") format("woff2");
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+          U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
+          U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+
+      @font-face {
+        font-family: "Space Grotesk";
+        font-style: normal;
+        font-weight: 300 700;
+        font-display: swap;
+        src: url("/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+          U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF,
+          U+FFFD;
+      }
+
+      @font-face {
+        font-family: "Space Mono";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        size-adjust: 88%;
+        src: url("/fonts/space-mono-latin-400-normal.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+          U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF,
+          U+FFFD;
+      }
+
+      @font-face {
+        font-family: "Space Mono";
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        size-adjust: 88%;
+        src: url("/fonts/space-mono-latin-700-normal.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+          U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF,
+          U+FFFD;
+      }
+
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --bg-subtle: #f3f3f3;
+        --hover: #ededed;
+        --ink: #171515;
+        --ink-2: rgba(23, 21, 21, 0.72);
+        --ink-3: rgba(23, 21, 21, 0.56);
+        --line: rgba(23, 21, 21, 0.13);
+        --line-strong: rgba(23, 21, 21, 0.24);
+        --accent: #f0602f;
+        --primary: #171515;
+        --primary-hover: #2f2c2a;
+        --on-primary: #ffffff;
+        --frame-shadow: 0 12px 32px rgba(23, 21, 21, 0.06), 0 1px 2px rgba(23, 21, 21, 0.04);
+        --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "PingFang SC",
+          "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+        --font-mono: "Space Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #151514;
+          --bg-subtle: #242422;
+          --hover: #2e2e2b;
+          --ink: #e6e6e2;
+          --ink-2: rgba(230, 230, 226, 0.74);
+          --ink-3: rgba(230, 230, 226, 0.54);
+          --line: rgba(250, 250, 245, 0.11);
+          --line-strong: rgba(250, 250, 245, 0.22);
+          --accent: #ff7a45;
+          --primary: #e6e6e2;
+          --primary-hover: #d1d1cc;
+          --on-primary: #151514;
+          --frame-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        font-feature-settings: "ss01", "cv01";
+      }
+
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 64px 24px 56px;
+      }
+
+      header {
+        max-width: 600px;
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: 40px;
+        font-weight: 600;
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+
+      h2 {
+        margin: 0 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      p {
+        margin: 0;
+        color: var(--ink-2);
+        text-wrap: pretty;
+      }
+
+      a {
+        color: var(--ink);
+        text-underline-offset: 3px;
+        text-decoration-color: var(--line-strong);
+      }
+
+      a:hover {
+        text-decoration-color: var(--ink);
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 38px;
+        padding: 0 16px;
+        border: 1px solid var(--line-strong);
+        border-radius: 9px;
+        color: var(--ink);
+        font-size: 14.5px;
+        font-weight: 500;
+        text-decoration: none;
+        transition: background-color 120ms ease, border-color 120ms ease;
+      }
+
+      .button:hover {
+        background: var(--bg-subtle);
+      }
+
+      .button--primary {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--on-primary);
+      }
+
+      .button--primary:hover {
+        border-color: var(--primary-hover);
+        background: var(--primary-hover);
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      figure {
+        margin: 44px 0 48px;
+      }
+
+      figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--frame-shadow);
+      }
+
+      section {
+        max-width: 600px;
+      }
+
+      .code-block {
+        position: relative;
+        margin-top: 14px;
+      }
+
+      pre {
+        margin: 0;
+        padding: 14px 64px 14px 16px;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--bg-subtle);
+        font-family: var(--font-mono);
+        font-size: 14.5px;
+        line-height: 1.65;
+        color: var(--ink);
+      }
+
+      .copy-btn {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        padding: 4px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink-2);
+        font-family: var(--font-sans);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+      }
+
+      .copy-btn:hover {
+        color: var(--ink);
+        border-color: var(--line-strong);
+        background: var(--hover);
+      }
+
+      .note {
+        margin-top: 12px;
+        font-size: 14px;
+        color: var(--ink-3);
+      }
+
+      .note a {
+        color: var(--ink-2);
+      }
+
+      .note a:hover {
+        color: var(--ink);
+      }
+
+      footer {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 20px 24px 32px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        color: var(--ink-3);
+        font-size: 14px;
+      }
+
+      footer a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+      }
+
+      @media (max-width: 600px) {
+        main {
+          padding-top: 40px;
+        }
+
+        h1 {
+          font-size: 32px;
+        }
+
+        figure {
+          margin: 32px 0 36px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Sumi</h1>
+        <p>
+          A self-hosted workspace where humans and persistent AI agents work side by side. Each
+          agent owns a durable identity, memory, and local workspace on a machine you control.
+        </p>
+        <nav class="actions" aria-label="Primary">
+          <a class="button button--primary" href="https://github.com/abcdlsj/sumi/releases/latest">
+            Download
+          </a>
+          <a class="button" href="https://github.com/abcdlsj/sumi">GitHub</a>
+        </nav>
+      </header>
+
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="/screenshot-dark.webp" type="image/webp" />
+          <source media="(prefers-color-scheme: dark)" srcset="/screenshot-dark.png" type="image/png" />
+          <source srcset="/screenshot-light.webp" type="image/webp" />
+          <img
+            src="/screenshot-light.png"
+            width="1440"
+            height="900"
+            alt="Sumi showing the #general channel with a warm sidebar, pixel agent avatars, Markdown tables, quotes, an artifact reference, a collaborative task chip, and an open thread pane."
+          />
+        </picture>
+      </figure>
+
+      <section aria-labelledby="install">
+        <h2 id="install">Install</h2>
+        <p>Single Go binary with SQLite and a macOS desktop app. Install with Homebrew on macOS:</p>
+        <div class="code-block">
+          <pre tabindex="0" aria-label="Install command"><code id="install-cmd">brew tap abcdlsj/tap
+brew install --cask sumi</code></pre>
+          <button class="copy-btn" type="button" id="copy-btn" aria-label="Copy install command">Copy</button>
+        </div>
+        <p class="note">
+          Standalone macOS &amp; Linux binaries on
+          <a href="https://github.com/abcdlsj/sumi/releases/latest">GitHub Releases</a>, or
+          <a href="https://github.com/abcdlsj/sumi#build--run-from-source">build from source</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <a href="https://github.com/abcdlsj/sumi">github.com/abcdlsj/sumi</a>
+      <a href="https://github.com/abcdlsj/sumi/blob/main/docs/DESIGN.md">Design</a>
+      <a href="https://github.com/abcdlsj/sumi/releases/latest">Releases</a>
+    </footer>
+
+    <script>
+      (() => {
+        const btn = document.getElementById("copy-btn");
+        const code = document.getElementById("install-cmd");
+        if (!btn || !code || !navigator.clipboard) return;
+        let timer;
+        btn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(code.textContent.trim());
+            btn.textContent = "Copied";
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              btn.textContent = "Copy";
+            }, 1600);
+          } catch {}
+        });
+      })();
+    </script>
+  </body>
+</html>
