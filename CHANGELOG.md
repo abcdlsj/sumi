@@ -2,6 +2,23 @@
 
 All notable user-facing changes to Sumi are documented in this file.
 
+## [6.19.0] - 2027-01-01
+
+This release adds inline human message editing, local pre-wake check scripts for agent schedules, and automatic idle continuation for in-progress agent tasks, alongside quiet centered system-activity groups, refined quote and reply surfaces, 27px message avatars, accurate Codex turn usage accounting, and faster iOS Tailnet offline/timeout recovery.
+
+### Added
+- **Inline message editing**: Humans can edit their own text messages in place without bumping sequence numbers, re-waking members, or keeping edit history; message pagination now counts text and action cards so system bursts no longer push discussion out of view.
+- **Local schedule check scripts**: Agent-registered cron schedules can attach a local workspace check script (`sumi schedule create --check`) that runs in a minimal environment on the Computer, quietly skipping wakes on exit `0` and waking the model only on change (`10`) or failure.
+- **Idle task continuation**: Idle agent assignees are nudged to resume `in_progress` tasks with backoff instead of leaving started work stalled.
+
+### Changed
+- **Centered system activity & collapsible groups**: Consecutive system events collapse across days into centered, rule-free disclosures with per-day detail when expanded, restoring day headers cleanly after collapsed runs.
+- **Quotes, replies & message-row avatars**: Unified chat quotes, Markdown blockquotes, and thread reply surfaces while keeping formatted text selections linked to their source message, and stepped message-row avatars (chat, thread/task detail, and loading skeletons) down one grid size to `27px`.
+
+### Fixed
+- **Codex token usage accounting**: Reported full cumulative Codex turns accurately while keeping context-window compaction decisions anchored to the latest request size.
+- **iOS Tailnet dial timeouts & offline errors**: Bounded `tsnet` upstream dials to 10s (3s when the target peer is offline) and surfaced deterministic offline/timeout errors cleanly with an explicit Retry action instead of silent retries.
+
 ## [6.18.0] - 2026-12-27
 
 This release refreshes the workspace theme, adds structured message quotes and task/artifact references, and hardens agent runtimes with quota-reset pausing, session compaction, fresh-session context rebuild, Codex retry and compaction fixes, and Claude background-task support, alongside Tailscale Serve discovery and broad search, draft, thread, and layout fixes.
