@@ -188,13 +188,13 @@ export const CompactMessage = memo(function CompactMessage({
           type="button"
           onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
           aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
-          className="shrink-0"
+          className="shrink-0 mt-0.5"
         >
           <MemberAvatar
             id={m.author_member_id}
             name={m.author_display_name ?? "?"}
             kind={m.author_kind ?? "human"}
-            size="md"
+            size="sm"
             state={author?.agent?.runtime_state}
           />
         </button>
@@ -240,20 +240,20 @@ export const CompactMessage = memo(function CompactMessage({
   return (
     <article className="msg-row relative group flex items-start gap-3">
       {grouped ? (
-        <span className="w-[35px] shrink-0 text-label text-fg-3 text-right leading-[var(--msg-line-height)] opacity-0 group-hover:opacity-100"
+        <span className="w-[27px] shrink-0 flex justify-end whitespace-nowrap text-label text-fg-3 leading-[var(--msg-line-height)] opacity-0 group-hover:opacity-100"
           title={formatTimestamp(m.created_at)}>{formatClock(m.created_at)}</span>
       ) : (
         <button
           type="button"
           onClick={() => onSelectTarget(memberDetailTarget({ id: m.author_member_id, kind: m.author_kind ?? "human" }))}
           aria-label={m.author_kind === "agent" ? `Inspect ${m.author_display_name}` : `View ${m.author_display_name}`}
-          className="shrink-0"
+          className="shrink-0 mt-0.5"
         >
           <MemberAvatar
             id={m.author_member_id}
             name={m.author_display_name ?? "?"}
             kind={m.author_kind ?? "human"}
-            size="md"
+            size="sm"
             state={author?.agent?.runtime_state}
           />
         </button>
