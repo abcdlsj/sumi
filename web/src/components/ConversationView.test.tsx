@@ -289,20 +289,21 @@ describe("message stream", () => {
   });
 
   it("groups consecutive schedule firings across days into one disclosure with per-day detail", async () => {
+    const year = new Date().getFullYear();
     const fired = (seq: number, day: number, hour: number): Message => ({
       ...msg(seq, lin, ""),
       kind: "system",
       action_kind: "schedule_fired",
       payload_json: JSON.stringify({ schedule_id: "sc-1", name: "hourly-check" }),
-      created_at: new Date(2026, 10, day, hour).toISOString(),
+      created_at: new Date(year, 10, day, hour).toISOString(),
     });
     messages = [
-      { ...msg(1, sam, "hello"), created_at: "2026-11-18T10:00:00.000Z" },
+      { ...msg(1, sam, "hello"), created_at: new Date(year, 10, 18, 10).toISOString() },
       fired(2, 19, 9),
       fired(3, 19, 10),
       fired(4, 20, 9),
       fired(5, 20, 10),
-      { ...msg(6, sam, "after"), created_at: "2026-11-20T11:00:00.000Z" },
+      { ...msg(6, sam, "after"), created_at: new Date(year, 10, 20, 11).toISOString() },
     ];
     renderView();
     await screen.findByText("after");
@@ -317,6 +318,31 @@ describe("message stream", () => {
     expect(screen.getByText(formatDay(messages[1].created_at))).toBeTruthy();
     expect(screen.getByText(formatDay(messages[3].created_at))).toBeTruthy();
     expect(screen.getAllByText(/^2× · /)).toHaveLength(2);
+  });
+
+  it("centers standalone system messages and collapsed activity groups without left stream indentation", async () => {
+    messages = [
+      msg(1, sam, "hello"),
+      { ...msg(2, lisi, ""), kind: "system", action_kind: "channel_member_joined", payload_json: JSON.stringify({ display_name: "F" }) },
+      msg(3, sam, "middle"),
+      { ...msg(4, lin, ""), kind: "action", action_kind: "task_event", payload_json: JSON.stringify({ op: "claimed", task_number: 3 }) },
+      { ...msg(5, sam, ""), kind: "action", action_kind: "task_event", payload_json: JSON.stringify({ op: "status_changed", task_number: 3, from: "todo", to: "in_progress" }) },
+    ];
+    renderView();
+    await screen.findByText("middle");
+
+    const singleRow = screen.getByText("Lisi added F").closest(".msg-row") as HTMLElement;
+    expect(singleRow.className).toContain("justify-center");
+    expect(singleRow.innerHTML).not.toContain("ml-[47px]");
+
+    const groupBtn = screen.getByRole("button", { name: /2 updates/ });
+    const groupWrap = groupBtn.parentElement as HTMLElement;
+    expect(groupWrap.className).toContain("items-center");
+    expect(groupWrap.className).not.toContain("ml-[47px]");
+    fireEvent.click(groupBtn);
+    const detail = screen.getByText(/claimed #3/).parentElement?.parentElement?.parentElement as HTMLElement;
+    expect(detail.className).toContain("items-center");
+    expect(detail.className).not.toContain("border-l");
   });
 
   it("lists different schedules as separate lines inside the updates disclosure", async () => {

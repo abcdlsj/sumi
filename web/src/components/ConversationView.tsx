@@ -475,45 +475,43 @@ function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenC
   }));
 
   return (
-    <div className="px-2 md:px-5 py-1">
-      <div className="ml-[47px]">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={toggle}
-          className="-ml-2 h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
-        >
-          <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          {lines.length === 1 ? (
-            <ActionLineText line={{ first, last, count: items.length }} />
-          ) : (
-            <>
-              <span className="min-w-0 truncate">
-                {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
-              </span>
-              <span title={`${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}`} className="shrink-0">
-                {actionSpan(first, last)}
-              </span>
-            </>
-          )}
-        </button>
-        {open && (
-          <div className="mt-1 ml-[5px] pl-4 border-l border-line flex flex-col gap-2 animate-fade-in">
-            {detailGroups.map((group) => (
-              <div key={group.day} className="flex flex-col gap-0.5">
-                {detailGroups.length > 1 && (
-                  <div className="font-mono text-caption text-fg-4">{formatDay(group.day)}</div>
-                )}
-                {group.lines.map((line) => (
-                  <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
-                    <ActionLineText line={line} />
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+    <div className="px-3.5 md:px-6 py-1 flex flex-col items-center">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="h-7 px-2 rounded-control max-w-full flex items-center gap-1.5 font-mono text-caption text-fg-4 hover:bg-hover hover:text-fg transition-colors"
+      >
+        <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        {lines.length === 1 ? (
+          <ActionLineText line={{ first, last, count: items.length }} />
+        ) : (
+          <>
+            <span className="min-w-0 truncate">
+              {lines.length} updates{summaryAuthors ? ` · ${summaryAuthors}` : ""}
+            </span>
+            <span title={`${formatTimestamp(first.created_at)} – ${formatTimestamp(last.created_at)}`} className="shrink-0">
+              {actionSpan(first, last)}
+            </span>
+          </>
         )}
-      </div>
+      </button>
+      {open && (
+        <div className="pt-1 pb-1 max-w-full flex flex-col items-center gap-2 animate-fade-in">
+          {detailGroups.map((group) => (
+            <div key={group.day} className="max-w-full flex flex-col items-center gap-0.5">
+              {detailGroups.length > 1 && (
+                <div className="font-mono text-caption text-fg-4">{formatDay(group.day)}</div>
+              )}
+              {group.lines.map((line) => (
+                <div key={line.first.id} className="max-w-full flex items-center gap-2 font-mono text-caption text-fg-4">
+                  <ActionLineText line={line} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1379,10 +1377,8 @@ const MessageRow = memo(function MessageRow({
           </div>
         </article>
       ) : m.kind !== "text" ? (
-        <div className="msg-row px-2 md:px-5 py-1">
-          <div className="ml-[47px] flex items-center gap-2 font-mono text-caption text-fg-4">
-            <ActionLineText line={{ first: m, last: m, count: 1 }} />
-          </div>
+        <div className="msg-row px-3.5 md:px-6 py-1 flex items-center justify-center gap-2 font-mono text-caption text-fg-4">
+          <ActionLineText line={{ first: m, last: m, count: 1 }} />
         </div>
       ) : (
         <article
