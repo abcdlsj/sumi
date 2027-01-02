@@ -72,6 +72,8 @@ export function useReactionToggle(
 ) {
   const qc = useQueryClient();
   const act = useAction();
+  const onPatchedRef = useRef(onPatched);
+  onPatchedRef.current = onPatched;
 
   const toggle = useCallback(
     async (messageID: string, emoji: ReactionEmoji, currentlyReacted: boolean) => {
@@ -87,7 +89,7 @@ export function useReactionToggle(
           messages: prevPage.messages.map((m) => (m.id === messageID ? { ...m, reactions: optimistic } : m)),
         });
       }
-      onPatched?.(messageID, optimistic);
+      onPatchedRef.current?.(messageID, optimistic);
 
       await act.run(async () => {
         try {
@@ -105,15 +107,15 @@ export function useReactionToggle(
                 : old,
             );
           }
-          onPatched?.(messageID, next);
+          onPatchedRef.current?.(messageID, next);
         } catch (err) {
           if (key && prevPage) qc.setQueryData<CachePage>(key, prevPage);
-          if (prevMsg) onPatched?.(messageID, prevMsg.reactions ?? []);
+          if (prevMsg) onPatchedRef.current?.(messageID, prevMsg.reactions ?? []);
           throw err;
         }
       });
     },
-    [act, convID, onPatched, qc, selfID, spaceSlug],
+    [act.run, convID, qc, selfID, spaceSlug],
   );
 
   return { toggle, busy: act.busy };

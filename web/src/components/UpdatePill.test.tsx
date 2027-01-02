@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { clearAllDraftsForTests, readAllDrafts, readDraft } from "../drafts";
 import { clearPreferencesForTests, readLastSpace, readLastSpaceView } from "../preferences";
-import { type DesktopUpdateStatus } from "../shell";
+import { getDesktopBridge, type DesktopUpdateStatus } from "../shell";
 import {
   clearStartupHandoff,
   clearUpdateHandoffForTests,
@@ -256,5 +256,57 @@ describe("updateHandoff and Smart Restart Gate", () => {
         scroll_top: 180,
       },
     });
+  });
+
+  it("caches getDesktopBridge reference and polls /desktop/update once without re-render loops", async () => {
+    enableDesktopBridge();
+    const first = getDesktopBridge();
+    expect(first).not.toBeNull();
+    expect(getDesktopBridge()).toBe(first);
+
+    sessionStorage.setItem("sumi.desktop.token", "tok456");
+    const updated = getDesktopBridge();
+    expect(updated).not.toBe(first);
+    expect(updated?.token).toBe("tok456");
+
+    let pollCount = 0;
+    let renders = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/desktop/update")) {
+        pollCount++;
+        return new Response(
+          JSON.stringify({
+            current: "6.19.0",
+            available: false,
+            state: "idle",
+            progress: 0,
+            can_apply: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    function Harness({ tick }: { tick: number }) {
+      renders++;
+      const { status } = useAutoUpdate({
+        captureRootState: () => ({ tick }),
+      });
+      return <div data-testid="state">{status.state}:{status.current}:{tick}</div>;
+    }
+
+    const { rerender } = render(<Harness tick={1} />);
+    await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("idle:6.19.0:1"));
+    // Let any accidental microtask/effect feedback loop surface if present.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(pollCount).toBe(1);
+    const rendersAfterFirstPoll = renders;
+
+    // Unrelated parent re-render must not restart the polling effect.
+    rerender(<Harness tick={2} />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(pollCount).toBe(1);
+    expect(renders).toBe(rendersAfterFirstPoll + 1);
   });
 });

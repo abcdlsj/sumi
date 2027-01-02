@@ -25,6 +25,21 @@ const INITIAL_STATUS: DesktopUpdateStatus = {
   can_apply: false,
 };
 
+function sameDesktopUpdateStatus(a: DesktopUpdateStatus, b: DesktopUpdateStatus): boolean {
+  return (
+    a.current === b.current &&
+    a.latest === b.latest &&
+    a.available === b.available &&
+    a.local_replaced === b.local_replaced &&
+    a.state === b.state &&
+    a.progress === b.progress &&
+    a.can_apply === b.can_apply &&
+    a.release_url === b.release_url &&
+    a.notes === b.notes &&
+    a.error === b.error
+  );
+}
+
 interface UseAutoUpdateOptions {
   registry?: FlushRegistry;
   captureRootState: () => Record<string, unknown>;
@@ -79,7 +94,7 @@ export function useAutoUpdate({
 
   const handleStatus = useCallback(
     (next: DesktopUpdateStatus) => {
-      setStatus(next);
+      setStatus((prev) => (sameDesktopUpdateStatus(prev, next) ? prev : next));
 
       if (next.state === "error" && next.error && next.error !== lastErrRef.current) {
         lastErrRef.current = next.error;
@@ -103,6 +118,8 @@ export function useAutoUpdate({
     },
     [commitRestart, registry],
   );
+  const handleStatusRef = useRef(handleStatus);
+  handleStatusRef.current = handleStatus;
 
   // Poll the local desktop control bridge (no-op outside Sumi desktop shell).
   useEffect(() => {
@@ -124,7 +141,7 @@ export function useAutoUpdate({
       try {
         const next = await fetchDesktopUpdateStatus(bridge);
         if (!active) return;
-        handleStatus(next);
+        handleStatusRef.current(next);
         if (next.state === "downloading" || next.state === "verifying" || next.state === "checking") {
           nextDelay = ACTIVE_POLL_MS;
         }
@@ -151,7 +168,7 @@ export function useAutoUpdate({
       document.removeEventListener("visibilitychange", onReveal);
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [bridge?.controlUrl, bridge?.token, handleStatus]);
+  }, [bridge]);
 
   const triggerUpdate = useCallback(async () => {
     if (!bridge) return;

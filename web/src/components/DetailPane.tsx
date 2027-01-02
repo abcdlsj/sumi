@@ -2648,11 +2648,15 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
+const STEP_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const STEP_DATE_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const STEP_DATE_YEAR_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
 function formatStepTime(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return STEP_TIME_FMT.format(d);
 }
 
 function stepLocalDayKey(iso?: string): string {
@@ -2672,9 +2676,9 @@ function formatStepDateLabel(iso?: string): string {
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
   if (d.getFullYear() === today.getFullYear()) {
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return STEP_DATE_FMT.format(d);
   }
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return STEP_DATE_YEAR_FMT.format(d);
 }
 
 function formatRecentActivityTime(iso?: string): string {

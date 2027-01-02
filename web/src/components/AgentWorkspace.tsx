@@ -70,6 +70,8 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const MTIME_DATE_FMT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 function formatMtime(ms: number): string {
   if (!ms) return "";
   const d = new Date(ms);
@@ -77,7 +79,7 @@ function formatMtime(ms: number): string {
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return MTIME_DATE_FMT.format(d);
 }
 
 function EntryIcon({ entry, open }: { entry: WorkspaceFileNode; open: boolean }) {

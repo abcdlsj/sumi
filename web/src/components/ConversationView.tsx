@@ -402,12 +402,13 @@ export function collapseRepeats(items: Message[]): ActionLine[] {
   return lines;
 }
 
+const ACTION_DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const ACTION_DAY_YEAR_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
 function formatActionDay(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
-  return d.toLocaleDateString("en-US", opts);
+  return d.getFullYear() === new Date().getFullYear() ? ACTION_DAY_FMT.format(d) : ACTION_DAY_YEAR_FMT.format(d);
 }
 
 function actionSpan(first: Message, last: Message): string {
@@ -450,12 +451,20 @@ function groupByDay(items: Message[]): Message[][] {
 }
 
 /** Consecutive system events form one quiet disclosure, with per-day detail when expanded. */
-function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenChange?: (open: boolean) => void }) {
+const ActionMessageGroup = memo(function ActionMessageGroup({
+  entryKey,
+  items,
+  onOpenChange,
+}: {
+  entryKey: string;
+  items: Message[];
+  onOpenChange?: (key: string, open: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    onOpenChange?.(next);
+    onOpenChange?.(entryKey, next);
   };
   const lines = collapseRepeats(items);
   const first = items[0];
@@ -514,7 +523,7 @@ function ActionMessageGroup({ items, onOpenChange }: { items: Message[]; onOpenC
       )}
     </div>
   );
-}
+});
 
 /**
  * Seq of the first message that is unread for the viewer, or 0. Mirrors ListInbox: another member's
@@ -2094,12 +2103,15 @@ export function ConversationView({
     [boot.current_member.id],
   );
 
+  const newTaskTitleRef = useRef(newTaskTitle);
+  newTaskTitleRef.current = newTaskTitle;
   const handleCreateTask = useCallback(
     (e: FormEvent, sourceMsgID: string) => {
       e.preventDefault();
-      if (!newTaskTitle.trim()) return;
+      const title = newTaskTitleRef.current.trim();
+      if (!title) return;
       void taskAction.run(async () => {
-        const res = await api.createTask(spaceSlug, { channel_id: conv.id, source_message_id: sourceMsgID, title: newTaskTitle.trim() });
+        const res = await api.createTask(spaceSlug, { channel_id: conv.id, source_message_id: sourceMsgID, title });
         setNewTaskTitle("");
         setCreatingTaskOnMsg(null);
         onOpenDetail({ kind: "task", taskID: res.task.id });
@@ -2107,8 +2119,16 @@ export function ConversationView({
         void qc.invalidateQueries({ queryKey: ["bootstrap", spaceSlug] });
       });
     },
-    [newTaskTitle, taskAction, spaceSlug, conv.id, onOpenDetail, qc],
+    [taskAction.run, spaceSlug, conv.id, onOpenDetail, qc],
   );
+  const handleActionGroupOpenChange = useCallback((key: string, open: boolean) => {
+    setOpenActionGroups((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const switchableChannels = useMemo(
     () =>
@@ -2767,15 +2787,9 @@ export function ConversationView({
                       {showDay && <DayDivider iso={first.created_at} />}
                       {showNew && <UnreadDivider />}
                       <ActionMessageGroup
+                        entryKey={entry.key}
                         items={entry.items}
-                        onOpenChange={(open) =>
-                          setOpenActionGroups((prev) => {
-                            const next = new Set(prev);
-                            if (open) next.add(entry.key);
-                            else next.delete(entry.key);
-                            return next;
-                          })
-                        }
+                        onOpenChange={handleActionGroupOpenChange}
                       />
                     </div>
                   );

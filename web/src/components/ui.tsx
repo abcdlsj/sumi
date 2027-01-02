@@ -964,7 +964,7 @@ export function useAction() {
     },
     [toast],
   );
-  return { busy, run };
+  return useMemo(() => ({ busy, run }), [busy, run]);
 }
 
 /** Portal-backed anchored menu; auto-flips near viewport edges and closes on outside click or Escape. */

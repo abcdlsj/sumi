@@ -139,11 +139,20 @@ export function isDesktopShell(): boolean {
   return sessionStorage.getItem(SHELL_KEY) === "desktop";
 }
 
+let cachedBridge: DesktopBridge | null = null;
+
 export function getDesktopBridge(): DesktopBridge | null {
   const controlUrl = sessionStorage.getItem(CONTROL_KEY);
   const token = sessionStorage.getItem(TOKEN_KEY);
-  if (!controlUrl || !token) return null;
-  return { controlUrl, token };
+  if (!controlUrl || !token) {
+    cachedBridge = null;
+    return null;
+  }
+  if (cachedBridge && cachedBridge.controlUrl === controlUrl && cachedBridge.token === token) {
+    return cachedBridge;
+  }
+  cachedBridge = { controlUrl, token };
+  return cachedBridge;
 }
 
 export function formatServerLabel(serverUrl: string, isLocal: boolean): string {

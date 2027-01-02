@@ -1314,6 +1314,21 @@ export function ownComputers(boot: BootstrapData): Computer[] {
   return boot.computers.filter((c) => c.owner_member_id === boot.current_member.id);
 }
 
+// Reuse Intl.DateTimeFormat instances so rendering large message lists never rebuilds ICU formatters per row.
+const CLOCK_FMT = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+const TIMESTAMP_FMT = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+const MONTH_DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const MONTH_DAY_YEAR_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const WEEKDAY_MONTH_DAY_FMT = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
+
 /** Short resume time of a paused Agent: "Resumes 15:52", with the date when it is not today. */
 export function resumeLabel(iso?: string, now: Date = new Date()): string {
   if (!iso) return "Paused";
@@ -1322,30 +1337,22 @@ export function resumeLabel(iso?: string, now: Date = new Date()): string {
   // The probe is due or running; a past time would read as stuck.
   if (d.getTime() <= now.getTime()) return "Resuming…";
   const sameDay = d.toDateString() === now.toDateString();
-  const day = sameDay ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} `;
-  return `Resumes ${day}${formatClock(iso)}`;
+  const day = sameDay ? "" : `${MONTH_DAY_FMT.format(d)} `;
+  return `Resumes ${day}${CLOCK_FMT.format(d)}`;
 }
 
 export function formatClock(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return CLOCK_FMT.format(d);
 }
 
 export function formatTimestamp(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+  return TIMESTAMP_FMT.format(d);
 }
 
 export function formatShortTime(iso?: string): string {
@@ -1353,14 +1360,14 @@ export function formatShortTime(iso?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return formatClock(iso);
+  if (d.toDateString() === now.toDateString()) return CLOCK_FMT.format(d);
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
   if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return MONTH_DAY_FMT.format(d);
   }
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return MONTH_DAY_YEAR_FMT.format(d);
 }
 
 export function formatDay(iso?: string): string {
@@ -1372,7 +1379,7 @@ export function formatDay(iso?: string): string {
   yesterday.setDate(today.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return WEEKDAY_MONTH_DAY_FMT.format(d);
 }
 
 /** Display names are letters, digits and underscores only. */
